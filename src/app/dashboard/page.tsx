@@ -451,13 +451,6 @@ export default function DashboardPage() {
             <Gauge className="h-4 w-4" />
             {isAr ? "الرئيسية" : "Dashboard"}
           </Link>
-          <Link 
-            href="/dashboard/invoices" 
-            className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-600/40 text-slate-300 font-medium text-sm hover:border-slate-500/60 hover:text-white transition-all"
-          >
-            <FileText className="h-4 w-4" />
-            {isAr ? "الفواتير والاشتراكات" : "Invoices & Subscriptions"}
-          </Link>
         </div>
         <div className="text-xs text-slate-400">
           {isAr ? "مركز التحكم الرئيسي" : "Main Control Center"}
