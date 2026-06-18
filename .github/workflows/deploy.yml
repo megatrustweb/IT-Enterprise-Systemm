@@ -15,7 +15,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-node-version: '20' # أو الـ Version الـ LTS اللي شغال بيه
+        node-version: '20'
         cache: 'npm'
 
     - name: Install Dependencies
@@ -35,8 +35,17 @@ jobs:
         password: ${{ secrets.SERVER_PASSWORD }}
         port: ${{ secrets.SERVER_PORT || 22 }}
         script: |
-          cd /var/www/html/IT-Enterprise-System # مسار المشروع على السيرفر بتاعك
-          git pull origin main
+          cd /var/www/html/IT-Enterprise-System
+          
+          # إجبار السيرفر على سحب الكود الجديد بدون طلب يوزر وباسورد
+          git fetch --all
+          git reset --hard origin/main
+          
+          # بناء المشروع على نضيف
           npm install --omit=dev
           npm run build
-          pm2 restart it-enterprise-app || pm2 start npm --name "it-enterprise-app" -- start
+          
+          # ريستارت حقيقي للـ PM2 بمسح الكاش القديم
+          pm2 delete it-enterprise-app || true
+          pm2 start npm --name "it-enterprise-app" -- start
+          pm2 save
