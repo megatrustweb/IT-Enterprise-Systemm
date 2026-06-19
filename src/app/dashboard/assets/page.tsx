@@ -154,6 +154,9 @@ type DisbursementRequest = {
   amount_number: number;
   amount_words: string;
   description: string;
+  beneficiary_name?: string | null;
+  beneficiary_department?: string | null;
+  currency?: string | null;
   status: string;
 };
 
@@ -161,6 +164,12 @@ type DisbursementFormData = {
   disbursement_type: string;
   applicant_name: string;
   job_title: string;
+  beneficiary_employee_id: string;
+  beneficiary_department_id: string;
+  beneficiary_name: string;
+  beneficiary_department: string;
+  beneficiary_scope: "employee" | "department";
+  currency: string;
   amount_number: string;
   amount_words: string;
   description: string;
@@ -194,6 +203,12 @@ const initialDisbursementForm: DisbursementFormData = {
   disbursement_type: "نقداً",
   applicant_name: "المهندس سمير",
   job_title: "IT Engineer",
+  beneficiary_employee_id: "",
+  beneficiary_department_id: "",
+  beneficiary_name: "",
+  beneficiary_department: "",
+  beneficiary_scope: "employee",
+  currency: "EGP",
   amount_number: "",
   amount_words: "",
   description: "",
@@ -273,6 +288,100 @@ const formatMoney = (value: number | null) => {
     currency: "EGP",
     maximumFractionDigits: 0,
   }).format(value);
+};
+
+const currencyLabels: Record<string, string> = {
+  EGP: "جنيه مصري",
+  USD: "دولار أمريكي",
+  SAR: "ريال سعودي",
+  EUR: "يورو",
+};
+
+const arabicOnes = [
+  "",
+  "واحد",
+  "اثنان",
+  "ثلاثة",
+  "أربعة",
+  "خمسة",
+  "ستة",
+  "سبعة",
+  "ثمانية",
+  "تسعة",
+  "عشرة",
+  "أحد عشر",
+  "اثنا عشر",
+  "ثلاثة عشر",
+  "أربعة عشر",
+  "خمسة عشر",
+  "ستة عشر",
+  "سبعة عشر",
+  "ثمانية عشر",
+  "تسعة عشر",
+];
+
+const arabicTens = [
+  "",
+  "",
+  "عشرون",
+  "ثلاثون",
+  "أربعون",
+  "خمسون",
+  "ستون",
+  "سبعون",
+  "ثمانون",
+  "تسعون",
+];
+
+const arabicHundreds = [
+  "",
+  "مائة",
+  "مائتان",
+  "ثلاثمائة",
+  "أربعمائة",
+  "خمسمائة",
+  "ستمائة",
+  "سبعمائة",
+  "ثمانمائة",
+  "تسعمائة",
+];
+
+const wordsUnderThousand = (value: number): string => {
+  const hundred = Math.floor(value / 100);
+  const remainder = value % 100;
+  const parts: string[] = [];
+
+  if (hundred) parts.push(arabicHundreds[hundred]);
+  if (remainder) {
+    if (remainder < 20) {
+      parts.push(arabicOnes[remainder]);
+    } else {
+      const ten = Math.floor(remainder / 10);
+      const one = remainder % 10;
+      parts.push(one ? `${arabicOnes[one]} و${arabicTens[ten]}` : arabicTens[ten]);
+    }
+  }
+
+  return parts.join(" و");
+};
+
+const numberToArabicWords = (rawAmount: string, currency: string) => {
+  const amount = Math.floor(Number(rawAmount || 0));
+  if (!amount || Number.isNaN(amount)) return "";
+
+  const thousands = Math.floor(amount / 1000);
+  const remainder = amount % 1000;
+  const parts: string[] = [];
+
+  if (thousands) {
+    if (thousands === 1) parts.push("ألف");
+    else if (thousands === 2) parts.push("ألفان");
+    else parts.push(`${wordsUnderThousand(thousands)} ألف`);
+  }
+
+  if (remainder) parts.push(wordsUnderThousand(remainder));
+
+  return `# ${parts.join(" و")} ${currencyLabels[currency] ?? currency} فقط لا غير #`;
 };
 
 const resolveStatus = (status?: string | null) => {
@@ -355,6 +464,8 @@ export default function AssetsPage() {
   };
   const [assets, setAssets] = useState<Asset[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAssigningCustody, setIsAssigningCustody] = useState(false);
@@ -373,6 +484,9 @@ export default function AssetsPage() {
   const [liveNow, setLiveNow] = useState(new Date());
   const [disbursementForm, setDisbursementForm] =
     useState<DisbursementFormData>(initialDisbursementForm);
+  const [beneficiaryDepartmentPicker, setBeneficiaryDepartmentPicker] =
+    useState<Department | null>(null);
+  const isAdminUser = currentUserRole === "admin";
   const [tempFormData, setTempFormData] = useState({
     employee_id: "",
     source_type: "warehouse" as SourceType,
@@ -450,8 +564,181 @@ export default function AssetsPage() {
     }));
   };
 
+  useEffect(() => {
+    setCurrentUserRole(window.localStorage.getItem("user_role"));
+  }, []);
+
   const resetDisbursementForm = () => {
     setDisbursementForm(initialDisbursementForm);
+    setBeneficiaryDepartmentPicker(null);
+  };
+
+  const employeesInPickerDepartment = useMemo(() => {
+    if (!beneficiaryDepartmentPicker?.id) return [];
+
+    return employees.filter((employee) => {
+      const department = getDepartment(employee);
+      return Number(department?.id) === Number(beneficiaryDepartmentPicker.id);
+    });
+  }, [beneficiaryDepartmentPicker, employees]);
+
+  const handleBeneficiaryEmployeeSelect = (employeeId: string) => {
+    if (!employeeId) {
+      setDisbursementForm((current) => ({
+        ...current,
+        beneficiary_employee_id: "",
+        beneficiary_name: "",
+        beneficiary_scope: "employee",
+      }));
+      return;
+    }
+
+    const employee = employees.find((item) => String(item.id) === employeeId);
+    const department = getDepartment(employee);
+
+    setDisbursementForm((current) => ({
+      ...current,
+      beneficiary_employee_id: employeeId,
+      beneficiary_department_id: department?.id ? String(department.id) : "",
+      beneficiary_name: employee?.full_name ?? "",
+      beneficiary_department: department?.name ?? "",
+      beneficiary_scope: "employee",
+    }));
+  };
+
+  const handleBeneficiaryDepartmentSelect = (departmentId: string) => {
+    if (!departmentId) {
+      setDisbursementForm((current) => ({
+        ...current,
+        beneficiary_department_id: "",
+        beneficiary_department: "",
+      }));
+      return;
+    }
+
+    const department = departments.find((item) => String(item.id) === departmentId);
+
+    setDisbursementForm((current) => ({
+      ...current,
+      beneficiary_department_id: departmentId,
+      beneficiary_department: department?.name ?? "",
+      beneficiary_employee_id: "",
+      beneficiary_name: "",
+      beneficiary_scope: "department",
+    }));
+    setBeneficiaryDepartmentPicker(department ?? null);
+  };
+
+  const confirmWholeBeneficiaryDepartment = () => {
+    if (!beneficiaryDepartmentPicker) return;
+
+    setDisbursementForm((current) => ({
+      ...current,
+      beneficiary_department_id: beneficiaryDepartmentPicker.id
+        ? String(beneficiaryDepartmentPicker.id)
+        : current.beneficiary_department_id,
+      beneficiary_department: beneficiaryDepartmentPicker.name ?? current.beneficiary_department,
+      beneficiary_employee_id: "",
+      beneficiary_name: "",
+      beneficiary_scope: "department",
+    }));
+    setBeneficiaryDepartmentPicker(null);
+  };
+
+  const updateDisbursementStatus = async (
+    requestId: string,
+    status: "Approved" | "Rejected"
+  ) => {
+    if (!isAdminUser) {
+      showToast(
+        "error",
+        isArabic
+          ? "تغيير حالة طلب الصرف متاح للأدمن فقط."
+          : "Only admin can change disbursement request status."
+      );
+      return;
+    }
+
+    const { error } = await supabase
+      .from("disbursement_requests")
+      .update({ status })
+      .eq("id", requestId);
+
+    if (error) {
+      showToast(
+        "error",
+        isArabic
+          ? `تعذر تحديث حالة الطلب: ${error.message}`
+          : `Unable to update request status: ${error.message}`
+      );
+      return;
+    }
+
+    showToast(
+      "success",
+      status === "Approved"
+        ? isArabic
+          ? "تمت الموافقة على طلب الصرف."
+          : "Disbursement request approved."
+        : isArabic
+          ? "تم رفض طلب الصرف."
+          : "Disbursement request rejected."
+    );
+    void fetchDisbursementRequests();
+  };
+
+  const deleteDisbursementRequest = async (request: DisbursementRequest) => {
+    if (!isAdminUser) {
+      showToast(
+        "error",
+        isArabic
+          ? "الحذف متاح للأدمن فقط."
+          : "Only admin can delete disbursement requests."
+      );
+      return;
+    }
+
+    const password = window.prompt(
+      isArabic
+        ? "أدخل كلمة سر الأدمن لمسح طلب الصرف"
+        : "Enter admin password to delete this disbursement request"
+    );
+
+    if (password !== "5608300") {
+      showToast(
+        "error",
+        isArabic ? "كلمة سر الأدمن غير صحيحة." : "Invalid admin password."
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      isArabic
+        ? `تأكيد مسح طلب الصرف الخاص بـ ${request.applicant_name}؟`
+        : `Confirm deleting ${request.applicant_name}'s disbursement request?`
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("disbursement_requests")
+      .delete()
+      .eq("id", request.id);
+
+    if (error) {
+      showToast(
+        "error",
+        isArabic
+          ? `تعذر مسح طلب الصرف: ${error.message}`
+          : `Unable to delete request: ${error.message}`
+      );
+      return;
+    }
+
+    showToast(
+      "success",
+      isArabic ? "تم مسح طلب الصرف بنجاح." : "Disbursement request deleted."
+    );
+    void fetchDisbursementRequests();
   };
 
   const printDisbursementRequest = (request: Partial<DisbursementRequest>) => {
@@ -514,6 +801,7 @@ export default function AssetsPage() {
     if (
       !disbursementForm.applicant_name ||
       !disbursementForm.job_title ||
+      (!disbursementForm.beneficiary_name && !disbursementForm.beneficiary_department) ||
       !disbursementForm.amount_number ||
       !disbursementForm.amount_words ||
       !disbursementForm.description
@@ -523,27 +811,70 @@ export default function AssetsPage() {
     }
 
     setIsSavingDisbursement(true);
-    const payload = {
+
+    const descriptionWithMeta = [
+      `العملة: ${disbursementForm.currency}`,
+      `المستفيد / الإدارة المستفيدة: ${
+        disbursementForm.beneficiary_scope === "department"
+          ? disbursementForm.beneficiary_department
+          : disbursementForm.beneficiary_name
+      }`,
+      disbursementForm.beneficiary_department
+        ? `القسم / الإدارة: ${disbursementForm.beneficiary_department}`
+        : "",
+      "",
+      disbursementForm.description,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const basePayload = {
       disbursement_type: disbursementForm.disbursement_type,
       applicant_name: disbursementForm.applicant_name,
       job_title: disbursementForm.job_title,
       manager_name: "أحمد عشري",
       amount_number: Number(disbursementForm.amount_number),
       amount_words: disbursementForm.amount_words,
-      description: disbursementForm.description,
+      description: descriptionWithMeta,
       status: "Pending",
     };
 
-    const { error } = await supabase.from("disbursement_requests").insert(payload);
-    setIsSavingDisbursement(false);
+    const extendedPayload = {
+      ...basePayload,
+      beneficiary_name: disbursementForm.beneficiary_name,
+      beneficiary_department: disbursementForm.beneficiary_department || null,
+      beneficiary_employee_id: disbursementForm.beneficiary_employee_id
+        ? Number(disbursementForm.beneficiary_employee_id)
+        : null,
+      beneficiary_department_id: disbursementForm.beneficiary_department_id
+        ? Number(disbursementForm.beneficiary_department_id)
+        : null,
+      beneficiary_scope: disbursementForm.beneficiary_scope,
+      currency: disbursementForm.currency,
+    };
+
+    let { error } = await supabase.from("disbursement_requests").insert([extendedPayload]);
 
     if (error) {
-      console.error("Disbursement insert error:", error);
+      const retry = await supabase.from("disbursement_requests").insert([basePayload]);
+      error = retry.error;
+    }
+
+    setIsSavingDisbursement(false);
+
+        if (error) {
+      const errorMessage =
+        error.message ||
+        error.details ||
+        error.hint ||
+        error.code ||
+        "Unknown database error";
+      console.warn("Disbursement insert warning:", errorMessage);
       showToast(
         "error",
         isArabic
-          ? "تعذر حفظ طلب الصرف. تأكد من إنشاء جدول disbursement_requests في Supabase."
-          : "Unable to save disbursement request. Check disbursement_requests table."
+          ? `تعذر حفظ طلب الصرف: ${errorMessage}`
+          : `Unable to save disbursement request: ${errorMessage}`
       );
       return;
     }
@@ -651,6 +982,89 @@ export default function AssetsPage() {
       }
     },
     []
+  );
+
+  const handleDeleteTemporaryCustody = useCallback(
+    async (custody: TemporaryCustody) => {
+      const employee = Array.isArray(custody.employees)
+        ? custody.employees[0]
+        : custody.employees;
+      const asset = Array.isArray(custody.assets) ? custody.assets[0] : custody.assets;
+      const password = window.prompt(
+        isArabic
+          ? `للمسح النهائي لعهدة "${asset?.name || custody.asset_id}" الخاصة بـ "${employee?.full_name || custody.employee_id}" أدخل كلمة سر الأدمن`
+          : `Enter admin password to permanently delete this temporary custody record`
+      );
+
+      if (password !== "5608300") {
+        showToast(
+          "error",
+          isArabic
+            ? "كلمة سر الأدمن غير صحيحة. لم يتم مسح العهدة."
+            : "Invalid admin password. Custody was not deleted."
+        );
+        return;
+      }
+
+      const confirmed = window.confirm(
+        isArabic
+          ? "تأكيد المسح النهائي؟ سيتم حذف سجل العهدة المؤقتة وتحديث حالة الأصل إذا كانت العهدة نشطة."
+          : "Confirm permanent deletion? The temporary custody record will be deleted and the asset status will be updated if active."
+      );
+      if (!confirmed) return;
+
+      try {
+        const isActive =
+          custody.status === "نشط" ||
+          custody.status === "Ù†Ø´Ø·" ||
+          custody.status?.toLowerCase() === "active";
+
+        if (isActive) {
+          const assetPayload =
+            custody.source_type === "employee" && custody.source_employee_id
+              ? {
+                  status: "عهدة",
+                  employee_id: custody.source_employee_id,
+                }
+              : {
+                  status: "في المخزن",
+                  employee_id: null,
+                };
+
+          const { error: assetError } = await supabase
+            .from("assets")
+            .update(assetPayload)
+            .eq("id", custody.asset_id);
+
+          if (assetError) throw assetError;
+        }
+
+        const { error } = await supabase
+          .from("temporary_custodies")
+          .delete()
+          .eq("id", custody.id);
+
+        if (error) throw error;
+
+        showToast(
+          "success",
+          isArabic
+            ? "تم مسح العهدة المؤقتة بنجاح."
+            : "Temporary custody deleted successfully."
+        );
+        void fetchTemporaryCustodies();
+        void fetchAssets(false);
+      } catch (error) {
+        console.error("Delete temporary custody error:", error);
+        showToast(
+          "error",
+          isArabic
+            ? "تعذر مسح العهدة المؤقتة من قاعدة البيانات."
+            : "Unable to delete temporary custody."
+        );
+      }
+    },
+    [isArabic]
   );
 
   const printTempCustody = useCallback((custody: TemporaryCustody) => {
@@ -1211,9 +1625,10 @@ export default function AssetsPage() {
     if (showLoader) setIsLoading(true);
     setErrorMessage(null);
 
-    const [assetsResult, employeesResult] = await Promise.all([
+    const [assetsResult, employeesResult, departmentsResult] = await Promise.all([
       supabase.from("assets").select("*").order("id", { ascending: true }),
       supabase.from("employees").select("id, full_name, job_title, email, departments(id, name)"),
+      supabase.from("departments").select("id, name").order("name", { ascending: true }),
     ]);
 
     if (assetsResult.error) {
@@ -1222,6 +1637,9 @@ export default function AssetsPage() {
     } else {
       const loadedEmployees = (employeesResult.data as Employee[]) ?? [];
       setEmployees(loadedEmployees);
+      if (!departmentsResult.error) {
+        setDepartments((departmentsResult.data as Department[]) ?? []);
+      }
 
       const employeesById = new Map(
         loadedEmployees.map((employee) => [employee.id, employee])
@@ -1849,7 +2267,10 @@ export default function AssetsPage() {
                       const ast = Array.isArray(custody.assets)
                         ? custody.assets[0]
                         : custody.assets;
-                      const isActive = custody.status === "نشط";
+                      const isActive =
+                        custody.status === "نشط" ||
+                        custody.status === "Ù†Ø´Ø·" ||
+                        custody.status?.toLowerCase() === "active";
 
                       return (
                         <tr
@@ -1907,9 +2328,17 @@ export default function AssetsPage() {
                                   )}
                                   تأكيد الاسترداد
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteTemporaryCustody(custody)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300/30 bg-red-500/10 px-3 py-1.5 text-red-100 transition hover:border-red-300/60 hover:bg-red-500/20"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {isArabic ? "مسح" : "Delete"}
+                                </button>
                               </div>
                             ) : (
-                              <div className="flex flex-col gap-1">
+                              <div className="flex flex-col gap-2">
                                 <div className="flex items-center gap-2 rounded-lg border border-emerald-300/40 bg-emerald-500/15 px-3 py-1.5 w-fit">
                                   <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                                   <span className="text-xs font-semibold text-emerald-100">
@@ -1926,6 +2355,14 @@ export default function AssetsPage() {
                                     { hour: "2-digit", minute: "2-digit" }
                                   )}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteTemporaryCustody(custody)}
+                                  className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-red-300/30 bg-red-500/10 px-3 py-1.5 text-red-100 transition hover:border-red-300/60 hover:bg-red-500/20"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {isArabic ? "مسح" : "Delete"}
+                                </button>
                               </div>
                             )}
                           </td>
@@ -1985,48 +2422,95 @@ export default function AssetsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {disbursementRequests.map((request) => (
-                      <tr
-                        key={request.id}
-                        onMouseEnter={() => setHoveredDisbursement(request)}
-                        onMouseLeave={() => setHoveredDisbursement(null)}
-                        className="border-b border-white/5 text-xs transition hover:bg-indigo-400/[0.06]"
-                      >
-                        <td className="px-6 py-4 text-slate-300">
-                          {new Date(request.created_at).toLocaleString("ar-EG")}
-                        </td>
-                        <td className="px-6 py-4 font-semibold text-indigo-100">
-                          {request.disbursement_type}
-                        </td>
-                        <td className="px-6 py-4 text-slate-100">
-                          <div className="font-semibold">{request.applicant_name}</div>
-                          <div className="mt-1 text-[11px] text-slate-400">{request.job_title}</div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="font-mono font-black text-emerald-100">
-                            {Number(request.amount_number).toLocaleString("ar-EG")} ج.م
-                          </div>
-                          <div className="mt-1 max-w-[260px] truncate text-[11px] text-slate-400">
-                            {request.amount_words}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className="rounded-full border border-amber-300/35 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-100">
-                            {request.status ?? "Pending"}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4">
-                          <button
-                            type="button"
-                            onClick={() => printDisbursementRequest(request)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300/30 bg-indigo-500/10 px-3 py-1.5 text-indigo-100 transition hover:border-indigo-300/60 hover:bg-indigo-500/20"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                            طباعة الطلب
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {disbursementRequests.map((request) => {
+                      const status = request.status ?? "Pending";
+                      const isApproved = status === "Approved";
+                      const isRejected = status === "Rejected";
+                      const statusClass = isApproved
+                        ? "border-emerald-300/35 bg-emerald-500/10 text-emerald-100"
+                        : isRejected
+                          ? "border-rose-300/35 bg-rose-500/10 text-rose-100"
+                          : "border-amber-300/35 bg-amber-500/10 text-amber-100";
+
+                      return (
+                        <tr
+                          key={request.id}
+                          onMouseEnter={() => setHoveredDisbursement(request)}
+                          onMouseLeave={() => setHoveredDisbursement(null)}
+                          className="border-b border-white/5 text-xs transition hover:bg-indigo-400/[0.06]"
+                        >
+                          <td className="px-6 py-4 text-slate-300">
+                            {new Date(request.created_at).toLocaleString("ar-EG")}
+                          </td>
+                          <td className="px-6 py-4 font-semibold text-indigo-100">
+                            {request.disbursement_type}
+                          </td>
+                          <td className="px-6 py-4 text-slate-100">
+                            <div className="font-semibold">{request.applicant_name}</div>
+                            <div className="mt-1 text-[11px] text-slate-400">{request.job_title}</div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="font-mono font-black text-emerald-100">
+                              {Number(request.amount_number).toLocaleString("ar-EG")} ج.م
+                            </div>
+                            <div className="mt-1 max-w-[260px] truncate text-[11px] text-slate-400">
+                              {request.amount_words}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${statusClass}`}>
+                              {status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isAdminUser && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDisbursementStatus(request.id, "Approved")}
+                                    disabled={isApproved}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/30 bg-emerald-500/10 px-3 py-1.5 text-emerald-100 transition hover:border-emerald-300/60 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    موافقة
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDisbursementStatus(request.id, "Rejected")}
+                                    disabled={isRejected}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300/30 bg-rose-500/10 px-3 py-1.5 text-rose-100 transition hover:border-rose-300/60 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    رفض
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => printDisbursementRequest(request)}
+                                disabled={!isApproved}
+                                title={isApproved ? "طباعة الطلب" : "لا يمكن الطباعة إلا بعد الموافقة"}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300/30 bg-indigo-500/10 px-3 py-1.5 text-indigo-100 transition hover:border-indigo-300/60 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Printer className="h-3.5 w-3.5" />
+                                طباعة الطلب
+                              </button>
+                              {isAdminUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteDisbursementRequest(request)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300/30 bg-red-500/10 px-3 py-1.5 text-red-100 transition hover:border-red-300/60 hover:bg-red-500/20"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  مسح
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2137,15 +2621,27 @@ export default function AssetsPage() {
                             </Link>
                           </td>
                           <td className="px-6 py-4">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleReturnToInventory(asset.id)
-                              }
-                              className="rounded-xl border border-emerald-300/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-500/20 hover:shadow-[0_0_18px_rgba(16,185,129,0.2)]"
-                            >
-                              {t.returnToWarehouse}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReturnToInventory(asset.id)
+                                }
+                                className="rounded-xl border border-emerald-300/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-500/20 hover:shadow-[0_0_18px_rgba(16,185,129,0.2)]"
+                              >
+                                {t.returnToWarehouse}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteAsset(asset)}
+                                className="rounded-xl border border-rose-300/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 transition hover:-translate-y-0.5 hover:bg-rose-500/20 hover:shadow-[0_0_18px_rgba(244,63,94,0.18)]"
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {isArabic ? "مسح" : "Delete"}
+                                </span>
+                              </button>
+                            </div>
                           </td>
                         </>
                       )}
@@ -2477,31 +2973,80 @@ export default function AssetsPage() {
                   الوظيفة
                   <input
                     value={disbursementForm.job_title}
-                    onChange={(event) =>
-                      setDisbursementForm((current) => ({
-                        ...current,
-                        job_title: event.target.value,
-                      }))
-                    }
-                    className={`${fieldClass} print:border print:border-black print:bg-white print:text-black`}
+                    readOnly
+                    className={`${fieldClass} bg-slate-900/55 text-cyan-100 print:border print:border-black print:bg-white print:text-black`}
                   />
                 </label>
 
-                <div className="grid gap-3 md:grid-cols-[180px_1fr] print:grid-cols-2 print:gap-0">
+                <label className="text-sm text-slate-200 print:text-black">
+                  اسم الموظف المستفيد
+                  <select
+                    value={disbursementForm.beneficiary_employee_id}
+                    onChange={(event) => handleBeneficiaryEmployeeSelect(event.target.value)}
+                    className={`${fieldClass} print:border print:border-black print:bg-white print:text-black`}
+                  >
+                    <option value="">بدون موظف محدد / اختر موظف</option>
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-sm text-slate-200 print:text-black">
+                  الإدارة المستفيدة
+                  <select
+                    value={disbursementForm.beneficiary_department_id}
+                    onChange={(event) => handleBeneficiaryDepartmentSelect(event.target.value)}
+                    className={`${fieldClass} print:border print:border-black print:bg-white print:text-black`}
+                  >
+                    <option value="">اختر الإدارة المستفيدة</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid gap-3 md:col-span-2 md:grid-cols-[170px_150px_1fr] print:grid-cols-3 print:gap-0">
                   <label className="text-sm text-slate-200 print:text-black">
                     المبلغ رقماً
                     <input
                       type="number"
                       value={disbursementForm.amount_number}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const nextAmount = event.target.value;
                         setDisbursementForm((current) => ({
                           ...current,
-                          amount_number: event.target.value,
-                        }))
-                      }
+                          amount_number: nextAmount,
+                          amount_words: numberToArabicWords(nextAmount, current.currency),
+                        }));
+                      }}
                       className={`${fieldClass} print:border print:border-black print:bg-white print:text-black`}
                       placeholder="0"
                     />
+                  </label>
+                  <label className="text-sm text-slate-200 print:text-black">
+                    العملة
+                    <select
+                      value={disbursementForm.currency}
+                      onChange={(event) => {
+                        const nextCurrency = event.target.value;
+                        setDisbursementForm((current) => ({
+                          ...current,
+                          currency: nextCurrency,
+                          amount_words: numberToArabicWords(current.amount_number, nextCurrency),
+                        }));
+                      }}
+                      className={`${fieldClass} print:border print:border-black print:bg-white print:text-black`}
+                    >
+                      <option value="EGP">EGP - جنيه مصري</option>
+                      <option value="USD">USD - دولار</option>
+                      <option value="SAR">SAR - ريال سعودي</option>
+                      <option value="EUR">EUR - يورو</option>
+                    </select>
                   </label>
                   <label className="text-sm text-slate-200 print:text-black">
                     المبلغ كتابة
@@ -2551,25 +3096,6 @@ export default function AssetsPage() {
               <div className="no-print mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <button
                   type="button"
-                  onClick={() =>
-                    printDisbursementRequest({
-                      ...disbursementForm,
-                      id: "",
-                      created_at: liveNow.toISOString(),
-                      manager_name: "أحمد عشري",
-                      amount_number: Number(disbursementForm.amount_number || 0),
-                      status: "Pending",
-                    })
-                  }
-                  className="rounded-2xl border border-amber-300/45 bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-50 shadow-[0_0_24px_rgba(251,191,36,0.2)] transition hover:-translate-y-0.5 hover:bg-amber-500/25"
-                >
-                  <span className="inline-flex items-center justify-center gap-2">
-                    <Printer className="h-4 w-4" />
-                    طباعة الطلب
-                  </span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setIsDisbursementModalOpen(false)}
                   className="rounded-2xl border border-white/15 bg-white/5 px-5 py-2.5 text-sm text-slate-200 transition hover:bg-white/10"
                 >
@@ -2589,6 +3115,95 @@ export default function AssetsPage() {
                     )}
                     حفظ وإرسال
                   </span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {beneficiaryDepartmentPicker && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xl"
+            onClick={() => setBeneficiaryDepartmentPicker(null)}
+          >
+            <motion.div
+              initial={{ y: 18, opacity: 0, scale: 0.97 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: 10, opacity: 0, scale: 0.98 }}
+              onClick={(event) => event.stopPropagation()}
+              className="w-full max-w-xl rounded-3xl border border-cyan-300/20 bg-slate-950/95 p-5 text-right text-slate-100 shadow-[0_0_60px_rgba(34,211,238,0.18)]"
+              dir="rtl"
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-cyan-300">
+                    Beneficiary Department
+                  </p>
+                  <h3 className="mt-1 text-xl font-black text-white">
+                    {beneficiaryDepartmentPicker.name}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    اختر موظفاً من الإدارة أو اعتمد الطلب باسم الإدارة بالكامل.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBeneficiaryDepartmentPicker(null)}
+                  className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-200 transition hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {employeesInPickerDepartment.length === 0 ? (
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm text-slate-300">
+                    لا يوجد موظفين مسجلين داخل هذه الإدارة حالياً.
+                  </div>
+                ) : (
+                  employeesInPickerDepartment.map((employee) => (
+                    <button
+                      key={employee.id}
+                      type="button"
+                      onClick={() => {
+                        handleBeneficiaryEmployeeSelect(String(employee.id));
+                        setBeneficiaryDepartmentPicker(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-right transition hover:border-cyan-300/35 hover:bg-cyan-500/10"
+                    >
+                      <span>
+                        <span className="block font-bold text-white">{employee.full_name}</span>
+                        <span className="mt-1 block text-xs text-slate-400">
+                          {employee.job_title || "بدون وظيفة"}
+                        </span>
+                      </span>
+                      <span className="rounded-full border border-cyan-300/25 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-100">
+                        اختيار
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+
+              <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setBeneficiaryDepartmentPicker(null)}
+                  className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmWholeBeneficiaryDepartment}
+                  className="rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-4 py-2 text-sm font-bold text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  اعتماد الإدارة بالكامل بدون موظف
                 </button>
               </div>
             </motion.div>

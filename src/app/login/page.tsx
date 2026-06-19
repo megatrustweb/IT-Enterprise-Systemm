@@ -363,7 +363,7 @@ export default function LoginPage() {
 
       const { data: employee, error: employeeError } = await supabase
         .from("employees")
-        .select("*")
+        .select("*, departments(id, name)")
         .eq("username", inputUsername)
         .eq("password", password)
         .single();
@@ -382,12 +382,17 @@ export default function LoginPage() {
 
       console.log("🔒 Debugging Logged-in Employee:", employee);
 
+      const departmentRecord = Array.isArray(employee.departments)
+        ? employee.departments[0]
+        : employee.departments;
+      const departmentName = String(
+        departmentRecord?.name || employee.department || ""
+      ).toLowerCase();
       const isITStaff =
-        Number(employee.department_id) === 1 ||
-        employee.department === "تكنولوجيا المعلومات" ||
-        employee.department === "IT" ||
-        employee.job_title?.toLowerCase().includes("it") ||
-        employee.email_company?.toLowerCase().includes("it.");
+        departmentName.includes("تكنولوجيا المعلومات") ||
+        departmentName.includes("information technology") ||
+        departmentName === "it" ||
+        departmentName.includes("it department");
 
       localStorage.setItem("ops_matrix_auth", "true");
       if (isITStaff) {
@@ -396,7 +401,7 @@ export default function LoginPage() {
         localStorage.setItem("user_role", "employee");
       }
       localStorage.setItem("employee_id", String(employee.id));
-      router.push("/dashboard/support");
+      router.push(isITStaff ? "/dashboard/employees" : "/dashboard/support");
     }, 450);
   };
 
