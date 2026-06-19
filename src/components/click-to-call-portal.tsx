@@ -37,7 +37,6 @@ const extensionsList = [
   { ext: "556", name: "Toqa Marketing" },
   { ext: "557", name: "Mariam Office Manager" },
   { ext: "777", name: "CFO" },
-  { ext: "999", name: "WebRTC Guest" },
   { ext: "10009", name: "Mariem Mohamed" },
 ];
 

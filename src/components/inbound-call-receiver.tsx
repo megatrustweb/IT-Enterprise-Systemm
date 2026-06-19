@@ -1,11 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save } from "lucide-react";
 
 type CallerInfo = {
   name: string;
   ext: string;
+};
+
+type CallState = "idle" | "ringing" | "active";
+type CallDirection = "inbound" | "outbound";
+
+type OutboundCallDetail = {
+  ext: string;
+  name: string;
 };
 
 type SipModule = typeof import("sip.js");
@@ -20,6 +29,11 @@ type SipInvitation = {
   };
   accept: (options?: unknown) => Promise<void>;
   reject: () => Promise<void>;
+  bye?: () => Promise<void> | void;
+  cancel?: () => Promise<void> | void;
+  terminate?: () => Promise<void> | void;
+  dispose?: () => Promise<void> | void;
+  destroy?: () => Promise<void> | void;
   stateChange?: {
     addListener: (listener: (state: string) => void) => void;
   };
@@ -36,9 +50,34 @@ const defaultConfig = {
   displayName: "IT Agent",
 };
 
+const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
+  m_2030: "4444",
+  m_3002: "6666",
+};
+
+const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
+  "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
+  "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
+};
+
+function getMappedExtensionFromUsername() {
+  if (typeof window === "undefined") return "";
+  const username = window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim();
+  return username ? SIP_EXTENSION_BY_USERNAME[username] || "" : "";
+}
+
 function getStoredExtension() {
   if (typeof window === "undefined") return "102";
-  return window.localStorage.getItem("it_webrtc_inbound_extension") || "102";
+  return (
+    getMappedExtensionFromUsername() ||
+    window.localStorage.getItem("ops_matrix_sip_extension") ||
+    window.localStorage.getItem("it_webrtc_inbound_extension") ||
+    "102"
+  );
+}
+
+function getAuthorizationPassword(extension: string) {
+  return SIP_SECRET_BY_EXTENSION[extension] || defaultConfig.password;
 }
 
 function extractCaller(invitation: SipInvitation): CallerInfo {
@@ -69,51 +108,249 @@ function attachRemoteAudio(invitation: SipInvitation, audioElement: HTMLAudioEle
   void audioElement.play().catch(() => undefined);
 }
 
-export function InboundCallReceiver() {
+function formatCallDuration(totalSeconds: number) {
+  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
+  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+let sipCleanupBarrier: Promise<void> = Promise.resolve();
+let sharedUserAgent: unknown = null;
+let sharedRegisterer: unknown = null;
+let sharedRegisteredExtension: string | null = null;
+let activeUiHandlers:
+  | {
+      handleInvite: (invitation: SipInvitation, SIP: SipModule) => void;
+    }
+  | null = null;
+
+type InboundCallReceiverProps = {
+  showPanel?: boolean;
+};
+
+export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverProps) {
   const [incomingCall, setIncomingCall] = useState<SipInvitation | null>(null);
   const [callStatus, setCallStatus] = useState("Disconnected");
   const [callerInfo, setCallerInfo] = useState<CallerInfo>({ name: "", ext: "" });
   const [extension, setExtension] = useState(getStoredExtension);
   const [isRegistering, setIsRegistering] = useState(false);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
+  const [callState, setCallState] = useState<CallState>("idle");
+  const [callDirection, setCallDirection] = useState<CallDirection>("inbound");
+  const [callDuration, setCallDuration] = useState(0);
 
   const sipModuleRef = useRef<SipModule | null>(null);
   const userAgentRef = useRef<unknown>(null);
   const registererRef = useRef<unknown>(null);
   const incomingCallRef = useRef<SipInvitation | null>(null);
+  const currentSessionRef = useRef<SipInvitation | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const callTimerRef = useRef<number | null>(null);
+  const ringtoneContextRef = useRef<AudioContext | null>(null);
+  const ringtoneGainRef = useRef<GainNode | null>(null);
+  const ringtoneIntervalRef = useRef<number | null>(null);
+  const ringtoneStopTimeoutRef = useRef<number | null>(null);
+  const ringtoneOscillatorsRef = useRef<OscillatorNode[]>([]);
+  const hasInitializedRef = useRef(false);
+  const isRegisteringRef = useRef(false);
+  const registeredExtensionRef = useRef<string | null>(null);
 
-  const cleanupSip = async () => {
-    try {
-      const registerer = registererRef.current as
-        | { unregister?: () => Promise<void> }
-        | null;
-      await registerer?.unregister?.();
-    } catch (error) {
-      console.warn("[InboundCallReceiver] unregister failed", error);
+  const clearCallTimer = () => {
+    if (callTimerRef.current !== null) {
+      window.clearInterval(callTimerRef.current);
+      callTimerRef.current = null;
     }
-
-    try {
-      const userAgent = userAgentRef.current as { stop?: () => Promise<void> } | null;
-      await userAgent?.stop?.();
-    } catch (error) {
-      console.warn("[InboundCallReceiver] stop failed", error);
-    }
-
-    userAgentRef.current = null;
-    registererRef.current = null;
   };
 
-  const registerAgent = async (nextExtension = extension) => {
+  const startCallTimer = () => {
+    clearCallTimer();
+    setCallDuration(0);
+    callTimerRef.current = window.setInterval(() => {
+      setCallDuration((current) => current + 1);
+    }, 1000);
+  };
+
+  const stopCurrentRingBurst = () => {
+    ringtoneOscillatorsRef.current.forEach((oscillator) => {
+      try {
+        oscillator.stop();
+        oscillator.disconnect();
+      } catch {
+        // Oscillator may already be stopped by the browser audio graph.
+      }
+    });
+    ringtoneOscillatorsRef.current = [];
+
+    try {
+      ringtoneGainRef.current?.disconnect();
+    } catch {
+      // Gain node may already be disconnected.
+    }
+    ringtoneGainRef.current = null;
+  };
+
+  const stopRingtone = () => {
+    if (ringtoneIntervalRef.current !== null) {
+      window.clearInterval(ringtoneIntervalRef.current);
+      ringtoneIntervalRef.current = null;
+    }
+
+    if (ringtoneStopTimeoutRef.current !== null) {
+      window.clearTimeout(ringtoneStopTimeoutRef.current);
+      ringtoneStopTimeoutRef.current = null;
+    }
+
+    stopCurrentRingBurst();
+  };
+
+  const playRingBurst = () => {
+    if (typeof window === "undefined") return;
+
+    const AudioContextCtor =
+      window.AudioContext ||
+      (window as typeof window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+
+    if (!AudioContextCtor) return;
+
+    try {
+      if (!ringtoneContextRef.current || ringtoneContextRef.current.state === "closed") {
+        ringtoneContextRef.current = new AudioContextCtor();
+      }
+
+      const context = ringtoneContextRef.current;
+      void context.resume().catch(() => undefined);
+      stopCurrentRingBurst();
+
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.22, context.currentTime + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.82);
+      gain.connect(context.destination);
+      ringtoneGainRef.current = gain;
+
+      const oscillators = [440, 520].map((frequency) => {
+        const oscillator = context.createOscillator();
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, context.currentTime);
+        oscillator.connect(gain);
+        oscillator.start();
+        return oscillator;
+      });
+
+      ringtoneOscillatorsRef.current = oscillators;
+      ringtoneStopTimeoutRef.current = window.setTimeout(stopCurrentRingBurst, 900);
+    } catch (error) {
+      console.warn("[InboundCallReceiver] ringtone playback blocked", error);
+    }
+  };
+
+  const startRingtone = () => {
+    stopRingtone();
+    playRingBurst();
+    ringtoneIntervalRef.current = window.setInterval(playRingBurst, 1800);
+  };
+
+  const resetCallUi = () => {
+    clearCallTimer();
+    stopRingtone();
+    setCallDuration(0);
+    setCallState("idle");
+    setCallDirection("inbound");
+    setIncomingCall(null);
+    setHasActiveSession(false);
+    incomingCallRef.current = null;
+    currentSessionRef.current = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+  };
+
+  const cleanupSip = async (options?: { fullStop?: boolean }) => {
+    const runCleanup = async () => {
+      const activeInvitation = currentSessionRef.current || incomingCallRef.current;
+      if (activeInvitation) {
+        try {
+          await activeInvitation.reject();
+        } catch {
+          // The invitation may already be answered or terminated.
+        }
+
+        try {
+          await activeInvitation.dispose?.();
+          await activeInvitation.destroy?.();
+        } catch (error) {
+          console.warn("[InboundCallReceiver] invitation cleanup failed", error);
+        }
+      }
+
+      resetCallUi();
+
+      if (!options?.fullStop) return;
+
+      try {
+        const registerer = registererRef.current as
+          | { unregister?: () => Promise<void> }
+          | null;
+        await registerer?.unregister?.();
+      } catch (error) {
+        console.warn("[InboundCallReceiver] unregister failed", error);
+      }
+
+      try {
+        const userAgent = userAgentRef.current as { stop?: () => Promise<void> } | null;
+        await userAgent?.stop?.();
+      } catch (error) {
+        console.warn("[InboundCallReceiver] stop failed", error);
+      }
+
+      userAgentRef.current = null;
+      registererRef.current = null;
+      registeredExtensionRef.current = null;
+      sharedUserAgent = null;
+      sharedRegisterer = null;
+      sharedRegisteredExtension = null;
+    };
+
+    sipCleanupBarrier = sipCleanupBarrier.then(runCleanup, runCleanup);
+    await sipCleanupBarrier;
+  };
+
+  const registerAgent = async (nextExtension = extension, options?: { force?: boolean }) => {
+    const forcedMappedExtension = getMappedExtensionFromUsername();
+    const effectiveExtension = (forcedMappedExtension || nextExtension || "102").replace(/[^\d]/g, "");
+    const authorizationPassword = getAuthorizationPassword(effectiveExtension);
+
+    if (
+      !options?.force &&
+      sharedUserAgent &&
+      sharedRegisterer &&
+      sharedRegisteredExtension === effectiveExtension
+    ) {
+      userAgentRef.current = sharedUserAgent;
+      registererRef.current = sharedRegisterer;
+      registeredExtensionRef.current = sharedRegisteredExtension;
+      setExtension(effectiveExtension);
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+      return;
+    }
+
+    if (isRegisteringRef.current) return;
+    isRegisteringRef.current = true;
+
+    setExtension(effectiveExtension);
     setIsRegistering(true);
     setCallStatus("Connecting to FreePBX WebSocket...");
 
     try {
-      await cleanupSip();
+      await sipCleanupBarrier;
+      if (userAgentRef.current || registererRef.current || options?.force) {
+        await cleanupSip({ fullStop: true });
+      }
       const SIP = sipModuleRef.current ?? (await import("sip.js"));
       sipModuleRef.current = SIP;
 
       const uri = SIP.UserAgent.makeURI(
-        `sip:${nextExtension}@${defaultConfig.domain}`,
+        `sip:${effectiveExtension}@${defaultConfig.domain}`,
       );
 
       if (!uri) {
@@ -125,33 +362,13 @@ export function InboundCallReceiver() {
         transportOptions: {
           server: defaultConfig.websocketServer,
         },
-        authorizationUsername: nextExtension,
-        authorizationPassword: defaultConfig.password,
+        authorizationUsername: effectiveExtension,
+        authorizationPassword,
         displayName: defaultConfig.displayName,
         delegate: {
           onInvite: (invitation) => {
             const sipInvitation = invitation as unknown as SipInvitation;
-            incomingCallRef.current = sipInvitation;
-            setIncomingCall(sipInvitation);
-            setCallerInfo(extractCaller(sipInvitation));
-            setCallStatus(`Incoming call from Ring Group ${defaultConfig.ringGroup}`);
-
-            sipInvitation.stateChange?.addListener((state) => {
-              if (state === SIP.SessionState.Established) {
-                attachRemoteAudio(sipInvitation, remoteAudioRef.current);
-                setCallStatus("In Call (Active)");
-              }
-
-              if (
-                state === SIP.SessionState.Terminated ||
-                state === SIP.SessionState.Terminating
-              ) {
-                setIncomingCall(null);
-                incomingCallRef.current = null;
-                setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
-                if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-              }
-            });
+            activeUiHandlers?.handleInvite(sipInvitation, SIP);
           },
         },
         sessionDescriptionHandlerFactoryOptions: {
@@ -164,47 +381,195 @@ export function InboundCallReceiver() {
       const registerer = new SIP.Registerer(userAgent);
       userAgentRef.current = userAgent;
       registererRef.current = registerer;
+      sharedUserAgent = userAgent;
+      sharedRegisterer = registerer;
 
       await userAgent.start();
       await registerer.register();
 
-      window.localStorage.setItem("it_webrtc_inbound_extension", nextExtension);
+      registeredExtensionRef.current = effectiveExtension;
+      sharedRegisteredExtension = effectiveExtension;
+      window.localStorage.setItem("ops_matrix_sip_extension", effectiveExtension);
+      window.localStorage.setItem("it_webrtc_inbound_extension", effectiveExtension);
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown SIP error";
       console.error("[InboundCallReceiver] registration failed", error);
       setCallStatus(`Registration failed: ${message}`);
     } finally {
+      isRegisteringRef.current = false;
       setIsRegistering(false);
     }
   };
 
   useEffect(() => {
-    void registerAgent(extension);
+    setIsMounted(true);
+
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
+
+    activeUiHandlers = {
+      handleInvite: (sipInvitation, SIP) => {
+        incomingCallRef.current = sipInvitation;
+        currentSessionRef.current = sipInvitation;
+        setIncomingCall(sipInvitation);
+        setHasActiveSession(true);
+        setCallDirection("inbound");
+        setCallState("ringing");
+        setCallDuration(0);
+        setCallerInfo(extractCaller(sipInvitation));
+        setCallStatus(`Incoming call from Ring Group ${defaultConfig.ringGroup}`);
+        startRingtone();
+
+        sipInvitation.stateChange?.addListener((state) => {
+          if (currentSessionRef.current !== sipInvitation) return;
+
+          if (state === SIP.SessionState.Established) {
+            stopRingtone();
+            attachRemoteAudio(sipInvitation, remoteAudioRef.current);
+            setCallState("active");
+            startCallTimer();
+            setCallStatus("In Call (Active)");
+          }
+
+          if (
+            state === SIP.SessionState.Terminated ||
+            state === SIP.SessionState.Terminating
+          ) {
+            resetCallUi();
+            setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+          }
+        });
+      },
+    };
+
+    const storedExtension = getStoredExtension();
+    setExtension(storedExtension);
+    void registerAgent(storedExtension);
+
+    const handleSipLogout = () => {
+      void cleanupSip({ fullStop: true });
+    };
+
+    window.addEventListener("ops:sip-logout", handleSipLogout);
 
     return () => {
-      void cleanupSip();
+      hasInitializedRef.current = false;
+      if (activeUiHandlers?.handleInvite) activeUiHandlers = null;
+      clearCallTimer();
+      stopRingtone();
+      window.removeEventListener("ops:sip-logout", handleSipLogout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const handleOutboundCall = async (event: Event) => {
+      const detail = (event as CustomEvent<OutboundCallDetail>).detail;
+      const targetExtension = detail?.ext?.replace(/[^\d]/g, "");
+      if (!targetExtension) return;
+
+      try {
+        if (currentSessionRef.current) {
+          await handleHangup();
+        }
+
+        const SIP = sipModuleRef.current ?? (await import("sip.js"));
+        sipModuleRef.current = SIP;
+
+        const userAgent = userAgentRef.current || sharedUserAgent;
+        if (!userAgent) {
+          setCallStatus("Outbound call failed: SIP line is not registered yet.");
+          return;
+        }
+
+        const targetUri = SIP.UserAgent.makeURI(
+          `sip:${targetExtension}@${defaultConfig.domain}`,
+        );
+
+        if (!targetUri) {
+          throw new Error("Unable to build outbound SIP URI.");
+        }
+
+        await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+
+        const inviter = new SIP.Inviter(userAgent as never, targetUri, {
+          sessionDescriptionHandlerOptions: {
+            constraints: { audio: true, video: false },
+          },
+        }) as unknown as SipInvitation & { invite: () => Promise<void> };
+
+        currentSessionRef.current = inviter;
+        incomingCallRef.current = null;
+        setIncomingCall(null);
+        setHasActiveSession(true);
+        setCallDirection("outbound");
+        setCallState("ringing");
+        setCallDuration(0);
+        setCallerInfo({
+          name: detail.name || `Extension ${targetExtension}`,
+          ext: targetExtension,
+        });
+        setCallStatus(`Dialing extension ${targetExtension}...`);
+        startRingtone();
+
+        inviter.stateChange?.addListener((state) => {
+          if (currentSessionRef.current !== inviter) return;
+
+          if (state === SIP.SessionState.Established) {
+            stopRingtone();
+            attachRemoteAudio(inviter, remoteAudioRef.current);
+            setCallState("active");
+            startCallTimer();
+            setCallStatus("Outbound Call Connected");
+          }
+
+          if (
+            state === SIP.SessionState.Terminated ||
+            state === SIP.SessionState.Terminating
+          ) {
+            resetCallUi();
+            setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+          }
+        });
+
+        await inviter.invite();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Outbound call failed";
+        console.error("[InboundCallReceiver] outbound call failed", error);
+        resetCallUi();
+        setCallStatus(message);
+      }
+    };
+
+    window.addEventListener("ops:sip-outbound-call", handleOutboundCall);
+    return () => {
+      window.removeEventListener("ops:sip-outbound-call", handleOutboundCall);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSaveExtension = () => {
-    const cleaned = extension.replace(/[^\d]/g, "");
+    const forcedMappedExtension = getMappedExtensionFromUsername();
+    const cleaned = (forcedMappedExtension || extension).replace(/[^\d]/g, "");
     setExtension(cleaned || "102");
     void registerAgent(cleaned || "102");
   };
 
   const handleAnswer = async () => {
-    if (!incomingCallRef.current) return;
+    if (!currentSessionRef.current) return;
 
     try {
+      stopRingtone();
       setCallStatus("Requesting microphone access...");
       await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      await incomingCallRef.current.accept({
+      await currentSessionRef.current.accept({
         sessionDescriptionHandlerOptions: {
           constraints: { audio: true, video: false },
         },
       });
+      setCallState("active");
+      startCallTimer();
       setCallStatus("In Call (Active)");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Microphone access failed";
@@ -214,23 +579,155 @@ export function InboundCallReceiver() {
   };
 
   const handleReject = async () => {
-    if (!incomingCallRef.current) return;
+    if (!currentSessionRef.current) return;
 
     try {
-      await incomingCallRef.current.reject();
+      stopRingtone();
+      await currentSessionRef.current.reject();
     } catch (error) {
       console.warn("[InboundCallReceiver] reject failed", error);
     } finally {
-      incomingCallRef.current = null;
-      setIncomingCall(null);
+      resetCallUi();
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+    }
+  };
+
+  const handleHangup = async () => {
+    if (!currentSessionRef.current) return;
+
+    try {
+      stopRingtone();
+      if (callState === "active" && currentSessionRef.current.bye) {
+        await currentSessionRef.current.bye();
+      } else if (callDirection === "outbound" && currentSessionRef.current.cancel) {
+        await currentSessionRef.current.cancel();
+      } else if (currentSessionRef.current.terminate) {
+        await currentSessionRef.current.terminate();
+      } else if (currentSessionRef.current.bye) {
+        await currentSessionRef.current.bye();
+      } else {
+        await currentSessionRef.current.reject();
+      }
+    } catch (error) {
+      console.warn("[InboundCallReceiver] hangup failed", error);
+    } finally {
+      resetCallUi();
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
   };
 
   const isRegistered = callStatus.includes("Registered");
+  const incomingCallPortal =
+    isMounted && (incomingCall || hasActiveSession || callState === "active")
+      ? createPortal(
+          <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xl">
+            <div className="relative z-[2147483647] flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 border-emerald-400 bg-slate-950 p-6 text-center text-slate-100 shadow-[0_0_100px_rgba(16,185,129,0.55)]">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]">
+                <PhoneCall className="h-8 w-8 animate-pulse" />
+              </div>
+              <h3 className="text-xl font-black text-white">
+                {callDirection === "outbound"
+                  ? "مكالمة صادرة"
+                  : "مكالمة واردة للدعم الفني"}
+              </h3>
+              <p className="mt-3 font-mono text-lg font-bold text-emerald-300">
+                {callerInfo.name}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                {callDirection === "outbound" ? "الداخلي المطلوب:" : "الداخلي المتصل:"}{" "}
+                <span className="font-mono text-white">{callerInfo.ext}</span>
+              </p>
+              <p className="mt-5 rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-3 py-2 text-sm font-bold text-cyan-100">
+                {callDirection === "outbound" && callState === "ringing"
+                  ? "Dialing... waiting for the other side to answer"
+                  : callState === "active"
+                    ? "Call connected"
+                    : "اختر الإجراء الآن | Answer or Reject"}
+              </p>
+              {callState === "active" && (
+                <div className="mt-4 shrink-0 border-t border-slate-800 pt-4">
+                  <div className="rounded-3xl border border-emerald-300/30 bg-emerald-500/10 px-4 py-5 shadow-[0_0_34px_rgba(16,185,129,0.18)]">
+                    <p className="text-xs font-black uppercase tracking-[0.28em] text-emerald-200">
+                      Live Call Timer
+                    </p>
+                    <p className="mt-3 font-mono text-5xl font-black text-white">
+                      {formatCallDuration(callDuration)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleHangup()}
+                    className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl border border-rose-300/60 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_30px_rgba(244,63,94,0.38)] transition hover:bg-rose-500"
+                  >
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <PhoneOff className="h-5 w-5" />
+                      إنهاء المكالمة
+                    </span>
+                  </button>
+                </div>
+              )}
+              {callDirection === "outbound" && callState === "ringing" && (
+                <div className="mt-4 shrink-0 border-t border-slate-800 pt-4">
+                  <div className="rounded-3xl border border-amber-300/30 bg-amber-500/10 px-4 py-5 shadow-[0_0_34px_rgba(251,191,36,0.16)]">
+                    <p className="text-xs font-black uppercase tracking-[0.28em] text-amber-200">
+                      Ringback tone active
+                    </p>
+                    <p className="mt-2 text-sm font-bold text-slate-200">
+                      Calling {callerInfo.name}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleHangup()}
+                    className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl border border-rose-300/60 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_30px_rgba(244,63,94,0.38)] transition hover:bg-rose-500"
+                  >
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <PhoneOff className="h-5 w-5" />
+                      إلغاء الاتصال
+                    </span>
+                  </button>
+                </div>
+              )}
+              <div className={`${callState === "active" || callDirection === "outbound" ? "hidden" : "grid"} mt-4 shrink-0 grid-cols-2 gap-4 border-t border-slate-800 pt-4`}>
+                <button
+                  type="button"
+                  onClick={() => void handleAnswer()}
+                  className="flex min-h-14 items-center justify-center rounded-2xl border border-emerald-300/50 bg-emerald-600 px-4 py-3 text-base font-black text-white shadow-[0_0_26px_rgba(16,185,129,0.35)] transition hover:bg-emerald-500"
+                >
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <PhoneCall className="h-5 w-5" />
+                    رد 🟢
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleReject()}
+                  className="flex min-h-14 items-center justify-center rounded-2xl border border-rose-300/50 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_26px_rgba(244,63,94,0.28)] transition hover:bg-rose-500"
+                >
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <PhoneOff className="h-5 w-5" />
+                    رفض 🔴
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+
+  if (!showPanel) {
+    return (
+      <>
+        {incomingCallPortal}
+        <audio ref={remoteAudioRef} autoPlay className="hidden" />
+      </>
+    );
+  }
 
   return (
     <div className="mt-4 rounded-3xl border border-emerald-300/25 bg-slate-950/55 p-4 backdrop-blur-xl">
+      {incomingCallPortal}
       <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -284,7 +781,7 @@ export function InboundCallReceiver() {
             </button>
             <button
               type="button"
-              onClick={() => void registerAgent(extension)}
+              onClick={() => void registerAgent(extension, { force: true })}
               disabled={isRegistering}
               className="rounded-xl border border-emerald-300/30 bg-emerald-500/10 p-2 text-emerald-100 transition hover:bg-emerald-500/20 disabled:opacity-50"
               title="Reconnect"
@@ -295,14 +792,14 @@ export function InboundCallReceiver() {
         </div>
       </div>
 
-      {incomingCall && (
+      {false && (incomingCall || hasActiveSession) && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl">
-          <div className="w-full max-w-md rounded-3xl border-2 border-emerald-400 bg-slate-950/95 p-6 text-center text-slate-100 shadow-[0_0_80px_rgba(16,185,129,0.35)]">
+          <div className="flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 border-emerald-400 bg-slate-950/95 p-6 text-center text-slate-100 shadow-[0_0_80px_rgba(16,185,129,0.35)]">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]">
               <PhoneCall className="h-8 w-8 animate-pulse" />
             </div>
             <h3 className="text-xl font-black text-white">
-              مكالمة واردة للدعم الفني ({defaultConfig.ringGroup})
+              مكالمة واردة للدعم الفني
             </h3>
             <p className="mt-3 font-mono text-lg font-bold text-emerald-300">
               {callerInfo.name}
@@ -311,11 +808,14 @@ export function InboundCallReceiver() {
               الداخلي المتصل:{" "}
               <span className="font-mono text-white">{callerInfo.ext}</span>
             </p>
-            <div className="mt-6 flex justify-center gap-4 border-t border-slate-800 pt-4">
+            <p className="mt-5 rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-3 py-2 text-sm font-bold text-cyan-100">
+              اختر الإجراء الآن | Answer or Reject
+            </p>
+            <div className="mt-4 grid shrink-0 grid-cols-2 gap-4 border-t border-slate-800 pt-4">
               <button
                 type="button"
                 onClick={() => void handleAnswer()}
-                className="flex-1 rounded-2xl bg-emerald-600 px-4 py-3 font-bold text-white transition hover:bg-emerald-500"
+                className="flex min-h-14 items-center justify-center rounded-2xl border border-emerald-300/50 bg-emerald-600 px-4 py-3 text-base font-black text-white shadow-[0_0_26px_rgba(16,185,129,0.35)] transition hover:bg-emerald-500"
               >
                 <span className="inline-flex items-center justify-center gap-2">
                   <PhoneCall className="h-5 w-5" />
@@ -325,7 +825,7 @@ export function InboundCallReceiver() {
               <button
                 type="button"
                 onClick={() => void handleReject()}
-                className="flex-1 rounded-2xl bg-rose-600 px-4 py-3 font-bold text-white transition hover:bg-rose-500"
+                className="flex min-h-14 items-center justify-center rounded-2xl border border-rose-300/50 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_26px_rgba(244,63,94,0.28)] transition hover:bg-rose-500"
               >
                 <span className="inline-flex items-center justify-center gap-2">
                   <PhoneOff className="h-5 w-5" />
