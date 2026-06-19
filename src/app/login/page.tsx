@@ -12,6 +12,11 @@ import { supabase } from "@/lib/supabase";
 const ADMIN_EMAIL = "it.megatrust@gmail.com";
 const ADMIN_PASSWORD = "REMOVED";
 
+const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
+  m_2030: "4444",
+  m_3002: "6666",
+};
+
 const createParticles = () => Array.from({ length: 60 }, (_, index) => ({
   id: index,
   left: `${Math.random() * 100}%`,
@@ -357,6 +362,9 @@ export default function LoginPage() {
         localStorage.setItem("ops_matrix_auth", "true");
         localStorage.setItem("user_role", "admin");
         localStorage.removeItem("employee_id");
+        localStorage.removeItem("ops_matrix_username");
+        localStorage.removeItem("ops_matrix_sip_extension");
+        localStorage.removeItem("it_webrtc_inbound_extension");
         router.push("/dashboard");
         return;
       }
@@ -401,6 +409,16 @@ export default function LoginPage() {
         localStorage.setItem("user_role", "employee");
       }
       localStorage.setItem("employee_id", String(employee.id));
+      localStorage.setItem("ops_matrix_username", inputUsername);
+
+      const mappedSipExtension = SIP_EXTENSION_BY_USERNAME[inputUsername.toLowerCase()];
+      if (mappedSipExtension) {
+        localStorage.setItem("ops_matrix_sip_extension", mappedSipExtension);
+        localStorage.setItem("it_webrtc_inbound_extension", mappedSipExtension);
+      } else {
+        localStorage.removeItem("ops_matrix_sip_extension");
+        localStorage.removeItem("it_webrtc_inbound_extension");
+      }
       router.push(isITStaff ? "/dashboard/employees" : "/dashboard/support");
     }, 450);
   };

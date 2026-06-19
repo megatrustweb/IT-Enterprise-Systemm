@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,7 +14,6 @@ import {
   Monitor,
   Package,
   Phone,
-  PhoneCall,
   Send,
   ShieldCheck,
   Smartphone,
@@ -23,8 +22,6 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase";
-import { ClickToCallPortal } from "@/components/click-to-call-portal";
-import { InboundCallReceiver } from "@/components/inbound-call-receiver";
 
 type Employee = {
   id: number;
@@ -76,19 +73,6 @@ type Toast = {
   type: "success" | "error";
   message: string;
 } | null;
-
-type SipSession = {
-  on: (event: string, callback: (...args: any[]) => void) => void;
-  terminate: () => void;
-  connection?: RTCPeerConnection;
-};
-
-type SipUa = {
-  start: () => void;
-  stop: () => void;
-  on: (event: string, callback: (...args: any[]) => void) => void;
-  call: (target: string, options: Record<string, unknown>) => SipSession;
-};
 
 const deviceTypes = [
   { value: "laptop", label: "Ù„Ø§Ø¨ØªÙˆØ¨ | Laptop", icon: Laptop },
@@ -253,14 +237,7 @@ export default function SupportPage() {
   const [issueDetail, setIssueDetail] = useState(issueDetails[issueTypes[0]][0]);
   const [notes, setNotes] = useState("");
   const [toast, setToast] = useState<Toast>(null);
-  const [sipStatus, setSipStatus] = useState(
-    language === "en" ? "Initializing SIP gateway..." : "Ø¬Ø§Ø± ØªÙ‡ÙŠØ¦Ø© Ø¨ÙˆØ§Ø¨Ø© SIP..."
-  );
-  const [callState, setCallState] = useState("Idle");
-  const [currentSession, setCurrentSession] = useState<SipSession | null>(null);
-  const uaRef = useRef<SipUa | null>(null);
-  const currentSessionRef = useRef<SipSession | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [mobileDialNumber, setMobileDialNumber] = useState("");
 
   const copy = {
     pageTitle: isAr
@@ -271,7 +248,6 @@ export default function SupportPage() {
       : `Welcome ${employee?.full_name ?? "there"}, choose the issue type and submit your request so the IT team can track the SLA in real time.`,
     operationalState: isAr ? "Ø§Ù„Ø­Ø§Ù„Ø© Ø§Ù„ØªØ´ØºÙŠÙ„ÙŠØ©" : "Operational Status",
     itsmConnected: isAr ? "Ù…ØªØµÙ„ Ø¨Ù…Ù†ØµØ© ITSM" : "Connected to ITSM Platform",
-    gatewayStatus: isAr ? "Ø­Ø§Ù„Ø© Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø§ØªØµØ§Ù„" : "Gateway status",
     agentDashboard: isAr ? "Ù„ÙˆØ­Ø© Ø¹Ù…Ù„ÙŠØ§Øª Ø§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ" : "IT Agent Operations Dashboard",
     allTickets: isAr ? "ÙƒÙ„ ØªØ°Ø§ÙƒØ± Ø§Ù„Ø´Ø±ÙƒØ©" : "All Company Tickets",
     incomingTickets: isAr ? "ØªØ°ÙƒØ±Ø© ÙˆØ§Ø±Ø¯Ø©" : "incoming tickets",
@@ -464,167 +440,6 @@ export default function SupportPage() {
   };
 
   useEffect(() => {
-    let isMounted = true;
-
-    const initSip = async () => {
-      try {
-        const JsSIPModule = await import("jssip");
-        const JsSIP = JsSIPModule.default ?? JsSIPModule;
-        const socket = new JsSIP.WebSocketInterface("wss://10.10.2.11:8089/ws");
-        const ua = new JsSIP.UA({
-          sockets: [socket],
-          uri: "sip:999@10.10.2.11",
-          password: "REMOVED",
-          register: true,
-          session_timers: false,
-        }) as SipUa;
-
-        ua.on("connected", () => {
-          if (!isMounted) return;
-          setSipStatus(
-            language === "en"
-              ? "SIP WebSocket connected"
-              : "ØªÙ… Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø³ÙŠØ±ÙØ± SIP WebSocket"
-          );
-          console.log("[JsSIP] connected");
-        });
-
-        ua.on("disconnected", () => {
-          if (!isMounted) return;
-          setSipStatus(
-            language === "en"
-              ? "SIP gateway disconnected"
-              : "Ø§Ù†Ù‚Ø·Ø¹ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø¨ÙˆØ§Ø¨Ø© SIP"
-          );
-          console.log("[JsSIP] disconnected");
-        });
-
-        ua.on("registered", () => {
-          if (!isMounted) return;
-          setSipStatus(
-            language === "en"
-              ? "Registered as SIP 999"
-              : "ØªÙ… ØªØ³Ø¬ÙŠÙ„ SIP 999 Ø¨Ù†Ø¬Ø§Ø­"
-          );
-          console.log("[JsSIP] registered");
-        });
-
-        ua.on("registrationFailed", (event: unknown) => {
-          if (!isMounted) return;
-          setSipStatus(
-            language === "en"
-              ? "SIP registration failed"
-              : "ÙØ´Ù„ ØªØ³Ø¬ÙŠÙ„ Ø­Ø³Ø§Ø¨ SIP"
-          );
-          console.error("[JsSIP] registrationFailed", event);
-        });
-
-        ua.start();
-        uaRef.current = ua;
-      } catch (error) {
-        if (!isMounted) return;
-        setSipStatus(
-          language === "en"
-            ? "JsSIP initialization failed"
-            : "ØªØ¹Ø°Ø± ØªÙ‡ÙŠØ¦Ø© JsSIP"
-        );
-        console.error("[JsSIP] init error", error);
-      }
-    };
-
-    void initSip();
-
-    return () => {
-      isMounted = false;
-      currentSessionRef.current?.terminate?.();
-      uaRef.current?.stop?.();
-      uaRef.current = null;
-      currentSessionRef.current = null;
-    };
-  }, [language]);
-
-  const attachRemoteAudio = (session: SipSession) => {
-    const receiverTracks =
-      session.connection
-        ?.getReceivers()
-        .map((receiver) => receiver.track)
-        .filter(Boolean) ?? [];
-
-    if (!receiverTracks.length || !remoteAudioRef.current) return;
-
-    remoteAudioRef.current.srcObject = new MediaStream(
-      receiverTracks as MediaStreamTrack[]
-    );
-    void remoteAudioRef.current.play().catch(() => undefined);
-  };
-
-  const handleSoftphoneAction = async () => {
-    if (currentSessionRef.current) {
-      currentSessionRef.current.terminate();
-      currentSessionRef.current = null;
-      setCurrentSession(null);
-      setCallState("Idle");
-      return;
-    }
-
-    if (!uaRef.current) {
-      setSipStatus(
-        language === "en" ? "SIP gateway is not ready" : "Ø¨ÙˆØ§Ø¨Ø© SIP ØºÙŠØ± Ø¬Ø§Ù‡Ø²Ø©"
-      );
-      return;
-    }
-
-    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
-      setSipStatus(
-        language === "en"
-          ? "Insecure Browser Context: Microphone access blocked."
-          : "Ø§Ù„Ù…ØªØµÙØ­ ÙŠØ­Ø¸Ø± Ø§Ù„Ù…Ø§ÙŠÙƒØ±ÙˆÙÙˆÙ† Ø¨Ø³Ø¨Ø¨ Ø¨Ø±ÙˆØªÙˆÙƒÙˆÙ„ Ø§Ù„Ø£Ù…Ø§Ù†."
-      );
-      return;
-    }
-
-    try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
-      setCallState("Calling... ðŸ“ž");
-
-      const session = uaRef.current.call("sip:102@10.10.2.11", {
-        mediaConstraints: { audio: true, video: false },
-        rtcOfferConstraints: {
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: false,
-        },
-      });
-
-      currentSessionRef.current = session;
-      setCurrentSession(session);
-
-      session.on("progress", () => setCallState("Calling... ðŸ“ž"));
-      session.on("confirmed", () => {
-        setCallState("Connected - In Call ðŸŸ¢");
-        attachRemoteAudio(session);
-      });
-
-      const resetCall = () => {
-        currentSessionRef.current = null;
-        setCurrentSession(null);
-        setCallState("Idle");
-        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-      };
-
-      session.on("failed", resetCall);
-      session.on("ended", resetCall);
-    } catch (error) {
-      setCallState("Idle");
-      setSipStatus(
-        language === "en"
-          ? "Microphone permission or call setup failed"
-          : "ÙØ´Ù„ Ø¥Ø°Ù† Ø§Ù„Ù…ÙŠÙƒØ±ÙˆÙÙˆÙ† Ø£Ùˆ Ø¥Ø¹Ø¯Ø§Ø¯ Ø§Ù„Ù…ÙƒØ§Ù„Ù…Ø©"
-      );
-      console.error("[JsSIP] call error", error);
-    }
-  };
-
-  useEffect(() => {
     const storedEmployeeId = localStorage.getItem("employee_id");
     const storedRole = localStorage.getItem("user_role");
     setEmployeeId(storedEmployeeId);
@@ -726,6 +541,27 @@ export default function SupportPage() {
     void fetchSupportData(employeeId);
   };
 
+  const handleExternalMobileCall = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const cleanedNumber = mobileDialNumber.replace(/[^\d]/g, "");
+    if (!cleanedNumber) {
+      showToast("error", "Please enter a valid mobile number.");
+      return;
+    }
+
+    const routedNumber = `8${cleanedNumber}`;
+    window.dispatchEvent(
+      new CustomEvent("ops:sip-outbound-call", {
+        detail: {
+          ext: routedNumber,
+          name: `Mobile ${cleanedNumber}`,
+        },
+      }),
+    );
+    setMobileDialNumber("");
+  };
+
   return (
     <div className={`space-y-6 ${isAr ? "text-right" : "text-left"}`} dir={isAr ? "rtl" : "ltr"}>
       <section className="glass-panel relative overflow-hidden rounded-3xl p-6">
@@ -744,77 +580,39 @@ export default function SupportPage() {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-slate-950/45 p-4 backdrop-blur-xl">
-            <p className="text-xs text-slate-400">{copy.operationalState}</p>
-            <p className="mt-2 inline-flex items-center gap-2 font-semibold text-emerald-100">
-              <Activity className="h-4 w-4" />
-              {copy.itsmConnected}
-            </p>
-          </div>
-        </div>
-
-        <InboundCallReceiver />
-      </section>
-
-      <audio ref={remoteAudioRef} id="remoteAudio" autoPlay className="hidden" />
-
-      <section
-        className={`relative overflow-hidden rounded-3xl border p-5 backdrop-blur-2xl transition ${
-          currentSession
-            ? "border-red-300/40 bg-red-950/35 shadow-[0_0_34px_rgba(248,113,113,0.22)]"
-            : "border-emerald-300/35 bg-slate-950/70 shadow-[0_0_34px_rgba(16,185,129,0.18)]"
-        }`}
-      >
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(34,211,238,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(16,185,129,0.06)_1px,transparent_1px)] bg-[size:24px_24px] opacity-30" />
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-4">
-            <div
-              className={`rounded-2xl border p-4 ${
-                currentSession
-                  ? "border-orange-300/45 bg-orange-500/15 text-orange-100 animate-pulse"
-                  : "border-emerald-300/45 bg-emerald-500/15 text-emerald-100"
-              }`}
+          <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
+            <form
+              onSubmit={handleExternalMobileCall}
+              className="flex min-h-14 items-center gap-2 rounded-2xl border border-emerald-300/45 bg-slate-950/55 p-2 shadow-[0_0_28px_rgba(16,185,129,0.16)] backdrop-blur-xl"
             >
-              {currentSession ? (
-                <PhoneCall className="h-8 w-8" />
-              ) : (
-                <Headphones className="h-8 w-8" />
-              )}
-            </div>
-            <div>
-              <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-300">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    currentSession
-                      ? "animate-pulse bg-red-400 shadow-[0_0_14px_rgba(248,113,113,0.95)]"
-                      : "bg-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.95)]"
-                  }`}
-                />
-                WebRTC SIP Softphone
-              </p>
-              <h2 className="neon-title text-xl font-bold text-slate-50">
-                {language === "en" ? "Click-to-Call" : "اتصال مباشر"}
-              </h2>
-              <p className="mt-2 text-sm text-slate-300">
-                {language === "en"
-                  ? "Secure WebRTC bridge to internal extension 102."
-                  : "Ø¬Ø³Ø± WebRTC Ø¢Ù…Ù† Ù„Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„ØªØ­ÙˆÙŠÙ„Ø© Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠØ© 102."}
-              </p>
-            </div>
-          </div>
+              <input
+                type="text"
+                value={mobileDialNumber}
+                onChange={(event) => setMobileDialNumber(event.target.value)}
+                placeholder="Enter Mobile Number..."
+                inputMode="tel"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm font-semibold text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-emerald-300/60 focus:shadow-[0_0_18px_rgba(16,185,129,0.2)]"
+              />
+              <button
+                type="submit"
+                className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-300/55 bg-emerald-500/20 px-3 text-sm font-black text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-500/30"
+                title="Call mobile number"
+              >
+                <Phone className="h-4 w-4 transition-transform group-hover:scale-110" />
+                Call
+              </button>
+            </form>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-3 text-sm">
-              <p className="text-xs text-slate-400">
-                {language === "en" ? "Gateway status" : "Ø­Ø§Ù„Ø© Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø§ØªØµØ§Ù„"}
+            <div className="rounded-2xl border border-white/10 bg-slate-950/45 p-4 backdrop-blur-xl">
+              <p className="text-xs text-slate-400">{copy.operationalState}</p>
+              <p className="mt-2 inline-flex items-center gap-2 font-semibold text-emerald-100">
+                <Activity className="h-4 w-4" />
+                {copy.itsmConnected}
               </p>
-              <p className="mt-1 font-mono text-cyan-100">{sipStatus}</p>
-              <p className="mt-1 font-mono text-xs text-slate-400">{callState}</p>
             </div>
-
-            <ClickToCallPortal />
           </div>
         </div>
+
       </section>
 
       {isAgentRole ? (

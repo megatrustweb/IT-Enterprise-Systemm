@@ -149,65 +149,9 @@ export default function AgentCallCenterPage() {
   }, [chatMessages, focusedChatLead]);
 
   useEffect(() => {
-    let isMounted = true;
-
-    const initSip = async () => {
-      try {
-        const JsSIPModule = await import("jssip");
-        const JsSIP = JsSIPModule.default ?? JsSIPModule;
-        const extensionInput = "9001";
-        const serverIp = "188.40.242.103";
-
-        const socket = new JsSIP.WebSocketInterface("ws://127.0.0.1:8089/ws");
-
-        const config = {
-          sockets: [socket],
-          uri: `sip:${extensionInput}@${serverIp}`,
-          authorization_user: extensionInput,
-          password: "REMOVED",
-          realm: "asterisk",
-          register: true,
-          register_expires: 120,
-          connection_recovery_min_interval: 2,
-          session_timers: false,
-        };
-
-        const ua = new JsSIP.UA(config) as SipUa;
-
-        ua.on("connected", () => {
-          if (!isMounted) return;
-          setSipStatus("WSS Connected");
-        });
-
-        ua.on("disconnected", () => {
-          if (!isMounted) return;
-          setSipStatus("WSS Disconnected");
-        });
-
-        ua.on("registered", () => {
-          if (!isMounted) return;
-          setSipStatus("Registered as SIP 9001");
-        });
-
-        ua.on("registrationFailed", (event: any) => {
-          if (!isMounted) return;
-          setSipStatus(`Registration failed: ${event?.cause ?? "unknown"}`);
-          console.error("[Agent JsSIP] registrationFailed", event);
-        });
-
-        ua.start();
-        uaRef.current = ua;
-      } catch (error) {
-        if (!isMounted) return;
-        setSipStatus("JsSIP initialization failed");
-        console.error("[Agent JsSIP] init error", error);
-      }
-    };
-
-    void initSip();
+    setSipStatus("Browser SIP disabled. Inbound SIP is handled only by the central receiver.");
 
     return () => {
-      isMounted = false;
       currentSessionRef.current?.terminate?.();
       uaRef.current?.stop?.();
       currentSessionRef.current = null;
@@ -290,89 +234,10 @@ export default function AgentCallCenterPage() {
       },
     ]);
 
-    try {
-      if (!navigator || !navigator.mediaDevices) {
-        setLastMessage("Insecure browser context: microphone access is blocked.");
-        return;
-      }
-
-      await navigator.mediaDevices.getUserMedia({ audio: true });
-
-      const ua = uaRef.current;
-      if (!ua || !ua.isConnected()) {
-        console.error("JsSIP User Agent is not connected to WSS Server");
-        setLastMessage("JsSIP User Agent is not connected to WSS Server.");
-        return;
-      }
-
-      if (ua.sessions && Object.keys(ua.sessions).length > 0) {
-        console.log("Cleaning up old stalled sessions...");
-        Object.keys(ua.sessions).forEach((sid) => {
-          try {
-            ua.sessions?.[sid]?.terminate();
-          } catch {
-            // Ignore stale JsSIP session cleanup errors.
-          }
-        });
-      }
-
-      let formattedNumber = lead.phone.trim();
-      if (formattedNumber.startsWith("+966")) {
-        formattedNumber = `2000${formattedNumber.slice(4)}`;
-      } else if (formattedNumber.startsWith("966")) {
-        formattedNumber = `2000${formattedNumber.slice(3)}`;
-      }
-
-      formattedNumber = formattedNumber.replace(/[^\d+]/g, "");
-      console.log("!!! NATIVE JSIP CALLING OUT !!! ->", formattedNumber);
-
-      const options = {
-        mediaConstraints: { audio: true, video: false },
-        rtcOfferConstraints: { offerToReceiveAudio: 1, offerToReceiveVideo: false },
-      };
-
-      const currentSession = ua.call(`sip:${formattedNumber}@188.40.242.103`, options);
-      currentSessionRef.current = currentSession;
-
-      setActiveCall({ lead, startedAt: Date.now() });
-      setAgentStatus("Busy");
-      setCallsMadeToday((current) => current + 1);
-      setCallStatus("Dialing...");
-      setLastMessage(`Browser WebRTC dialing ${lead.name}`);
-
-      currentSession.on("progress", () => {
-        setCallStatus("Dialing...");
-      });
-
-      currentSession.on("confirmed", () => {
-        setCallStatus("Connected");
-        setConnectedCalls((current) => current + 1);
-        attachRemoteAudio(currentSession);
-      });
-
-      currentSession.on("ended", () => {
-        setCallStatus("Ended");
-        setActiveCall(null);
-        setAgentStatus("Wrap-up");
-        currentSessionRef.current = null;
-      });
-
-      currentSession.on("failed", (event: any) => {
-        console.log("Call failed reason:", event?.cause);
-        console.error("WebRTC Call Failed:", event?.cause);
-        setCallStatus("Call");
-        setActiveCall(null);
-        setAgentStatus("Available");
-        setLastMessage(`WebRTC call failed: ${event?.cause ?? "unknown"}`);
-        currentSessionRef.current = null;
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to start call.";
-      setLastMessage(message);
-      setCallStatus("Call");
-    } finally {
-      setDialingLeadId(null);
-    }
+    setLastMessage(
+      "Browser SIP calling is disabled to prevent duplicate SIP registrations. Use the PBX/AMI call flow instead."
+    );
+    setDialingLeadId(null);
   };
 
   const saveDisposition = async (disposition: string) => {

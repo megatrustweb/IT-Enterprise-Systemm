@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { InboundCallReceiver } from "@/components/inbound-call-receiver";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase";
@@ -48,12 +49,102 @@ type HeaderNotification = {
   created_at: string;
 };
 
+type ExtensionDirectoryGroup = {
+  title: string;
+  subtitle: string;
+  items: Array<{
+    ext: string;
+    name: string;
+  }>;
+};
+
 const itStaffAllowedPaths = [
   "/dashboard/departments",
   "/dashboard/employees",
   "/dashboard/assets",
   "/dashboard/support",
 ];
+
+const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
+  {
+    title: "Management & Core Departments",
+    subtitle: "Executive and department leadership",
+    items: [
+      { ext: "101", name: "CEO" },
+      { ext: "007", name: "CTO" },
+      { ext: "777", name: "CFO" },
+      { ext: "510", name: "HR Manager" },
+      { ext: "109", name: "Accounting Manager" },
+      { ext: "360", name: "IT Manager" },
+      { ext: "500", name: "Sanad Manager" },
+      { ext: "521", name: "Dr. Nessrin" },
+      { ext: "9999", name: "Esraa Emra Ksa" },
+      { ext: "350", name: "Esraa Emara" },
+      { ext: "342", name: "Ayman Mousa" },
+    ],
+  },
+  {
+    title: "Customer Service & Call Center",
+    subtitle: "KSA and operations dialing group",
+    items: [
+      { ext: "10010", name: "Esraa" },
+      { ext: "10009", name: "Mariem Mohamed" },
+      { ext: "10000", name: "ISLAM RAMADAN" },
+      { ext: "10001", name: "Engy Call Center" },
+      { ext: "10002", name: "Sayed CallCenter" },
+      { ext: "10003", name: "Ahmed CallCenter" },
+      { ext: "10004", name: "Kareem Call Center" },
+      { ext: "10005", name: "Esraa Mnanger CallCenter" },
+      { ext: "10006", name: "Rewan Ahmed" },
+      { ext: "10007", name: "Rodaina TaskedIN" },
+      { ext: "10008", name: "Mazen Abdel Fatah" },
+      { ext: "10011", name: "Noura Ra2ft" },
+      { ext: "1420", name: "Islam Bahgat" },
+      { ext: "2320", name: "Sayed Mourshdy" },
+      { ext: "3000", name: "Amr Roumesh" },
+    ],
+  },
+  {
+    title: "Internal Offices",
+    subtitle: "Branches, offices, meeting rooms, and teams",
+    items: [
+      { ext: "99", name: "Reception" },
+      { ext: "81", name: "Buffet" },
+      { ext: "22", name: "Office Manager" },
+      { ext: "88", name: "Rizan HR" },
+      { ext: "105", name: "Eslam Birde" },
+      { ext: "107", name: "Yara Ahmed" },
+      { ext: "135", name: "YasminFadl" },
+      { ext: "136", name: "Esaraa Elshafei" },
+      { ext: "219", name: "Rania Essam" },
+      { ext: "333", name: "Hoda.Asker" },
+      { ext: "340", name: "Manar Khalaf" },
+      { ext: "341", name: "Sherif Hassan" },
+      { ext: "343", name: "Meeting Room" },
+      { ext: "349", name: "Yahia Saaed" },
+      { ext: "501", name: "Yasser Marghany" },
+      { ext: "502", name: "Samar Gamal" },
+      { ext: "506", name: "Fady HR" },
+      { ext: "555", name: "Yasmin Marketing" },
+      { ext: "556", name: "Toqa Marketing" },
+      { ext: "557", name: "Mariam Office Manager" },
+      { ext: "999", name: "WebRTC Guest" },
+    ],
+  },
+  {
+    title: "Service & Test Codes",
+    subtitle: "PBX utilities and diagnostic routes",
+    items: [
+      { ext: "666", name: "Dial System FAX" },
+      { ext: "7777", name: "Simulate Incoming Call" },
+    ],
+  },
+];
+
+const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
+  m_2030: "4444",
+  m_3002: "6666",
+};
 
 function playNotificationTone() {
   try {
@@ -220,6 +311,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     () => new Set(),
   );
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isOutboundDirectoryOpen, setIsOutboundDirectoryOpen] = useState(false);
   const hasLoadedNotificationsRef = useRef(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
 
@@ -260,13 +352,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "it_staff") return;
+    if (pathname.startsWith("/dashboard/support")) return;
 
     const refreshTimer = window.setInterval(() => {
       router.refresh();
     }, 5000);
 
     return () => window.clearInterval(refreshTimer);
-  }, [isAuthorized, router, userRole]);
+  }, [isAuthorized, pathname, router, userRole]);
 
   useEffect(() => {
     if (!isNotificationsOpen) return;
@@ -304,7 +397,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     const fetchEmployeeIdentity = async () => {
       const { data, error } = await supabase
         .from("employees")
-        .select("full_name, job_title")
+        .select("full_name, job_title, username")
         .eq("id", employeeId)
         .maybeSingle();
 
@@ -318,6 +411,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
       setDisplayName(data.full_name || "MegaMatrix User");
       setDisplayTitle(data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"));
+
+      const username = data.username?.toLowerCase().trim();
+      const mappedSipExtension = username ? SIP_EXTENSION_BY_USERNAME[username] : "";
+      if (username) localStorage.setItem("ops_matrix_username", username);
+      if (mappedSipExtension) {
+        localStorage.setItem("ops_matrix_sip_extension", mappedSipExtension);
+        localStorage.setItem("it_webrtc_inbound_extension", mappedSipExtension);
+      }
     };
 
     void fetchEmployeeIdentity();
@@ -415,6 +516,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     };
   }, [employeeId, isAuthorized, language, userRole]);
 
+  useEffect(() => {
+    const openOutboundDirectory = () => setIsOutboundDirectoryOpen(true);
+    window.addEventListener("ops:open-outbound-directory", openOutboundDirectory);
+    return () => {
+      window.removeEventListener("ops:open-outbound-directory", openOutboundDirectory);
+    };
+  }, []);
+
   if (!isAuthorized) return null;
   if (userRole === "employee" && pathname !== "/dashboard/support") return null;
   if (
@@ -443,15 +552,28 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setUnreadNotificationIds(new Set());
   };
 
+  const startOutboundCall = (target: { ext: string; name: string }) => {
+    window.dispatchEvent(
+      new CustomEvent("ops:sip-outbound-call", {
+        detail: target,
+      }),
+    );
+    setIsOutboundDirectoryOpen(false);
+  };
+
   const handleLogout = async () => {
     try {
       await supabase.auth.signOut();
     } catch (error) {
       console.error("[DashboardShell] Logout failed", error);
     } finally {
+      window.dispatchEvent(new Event("ops:sip-logout"));
       localStorage.removeItem("ops_matrix_auth");
       localStorage.removeItem("user_role");
       localStorage.removeItem("employee_id");
+      localStorage.removeItem("ops_matrix_username");
+      localStorage.removeItem("ops_matrix_sip_extension");
+      localStorage.removeItem("it_webrtc_inbound_extension");
       router.push("/login");
     }
   };
@@ -599,6 +721,19 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 </div>
               </div>
 
+              <button
+                type="button"
+                onClick={() => setIsOutboundDirectoryOpen(true)}
+                title={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
+                className="group inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-300/45 bg-emerald-500/15 px-3 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/75 hover:bg-emerald-500/25"
+                aria-label={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
+              >
+                <PhoneCall className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+                <span className="hidden text-xs font-black lg:inline">
+                  {language === "en" ? "Internal Calls" : "الاتصال الداخلي"}
+                </span>
+              </button>
+
               <div ref={notificationsRef} className="relative">
                 <button
                   type="button"
@@ -689,6 +824,85 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               </button>
             </div>
           </div>
+          {isOutboundDirectoryOpen && (
+            <div
+              className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl"
+              onClick={() => setIsOutboundDirectoryOpen(false)}
+            >
+              <div
+                className="max-h-[88vh] w-full max-w-5xl overflow-hidden rounded-3xl border border-emerald-300/30 bg-slate-950/95 shadow-[0_0_90px_rgba(16,185,129,0.34)]"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex flex-col gap-4 border-b border-white/10 bg-gradient-to-l from-emerald-500/10 via-cyan-500/5 to-transparent p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="inline-flex items-center gap-2 rounded-full border border-emerald-300/30 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-200">
+                      <PhoneCall className="h-3.5 w-3.5" />
+                      Megatrust Internal Directory
+                    </p>
+                    <h2 className="mt-3 text-2xl font-black text-white">
+                      Outbound Calls via Extension 102
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-400">
+                      Select an extension to start a direct internal call from the active SIP line.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsOutboundDirectoryOpen(false)}
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-bold text-slate-200 transition hover:border-rose-300/40 hover:bg-rose-500/10 hover:text-rose-100"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="max-h-[68vh] space-y-5 overflow-y-auto p-5">
+                  {extensionDirectoryGroups.map((group) => (
+                    <section
+                      key={group.title}
+                      className="rounded-3xl border border-white/10 bg-white/[0.035] p-4"
+                    >
+                      <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                        <div>
+                          <h3 className="text-base font-black text-white">{group.title}</h3>
+                          <p className="text-xs text-slate-400">{group.subtitle}</p>
+                        </div>
+                        <span className="w-fit rounded-full border border-cyan-300/25 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-bold text-cyan-100">
+                          {group.items.length} extensions
+                        </span>
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        {group.items.map((item) => (
+                          <div
+                            key={`${group.title}-${item.ext}`}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-700/70 bg-slate-950/70 p-3 transition hover:border-emerald-300/40 hover:bg-emerald-500/10"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-black text-slate-100">
+                                {item.name}
+                              </p>
+                              <p className="mt-1 font-mono text-xs text-emerald-300">
+                                Extension {item.ext}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => startOutboundCall(item)}
+                              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-100 shadow-[0_0_18px_rgba(16,185,129,0.16)] transition hover:-translate-y-0.5 hover:bg-emerald-500/25"
+                            >
+                              <PhoneCall className="h-4 w-4" />
+                              اتصال
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          <InboundCallReceiver showPanel={false} />
           {children}
         </motion.section>
       </div>
