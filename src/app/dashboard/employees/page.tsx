@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Pencil, Plus, Trash2, Users2, Download, UploadCloud, FileSpreadsheet, CheckCircle2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, Users2, Download, UploadCloud, FileSpreadsheet, CheckCircle2, X, Search } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/context/LanguageContext";
@@ -126,17 +126,42 @@ function getCompanyEmailValue(rows: ContactRow[]) {
   return rows.find((row) => row.type === "company")?.value ?? rows[0]?.value ?? "";
 }
 
+function extractMegatrustUsername(emailValues: string[]) {
+  for (const emailValue of emailValues) {
+    const match = emailValue.match(/megatrust[\W_]*(\d+)/i);
+    if (match?.[1]) {
+      return `m_${match[1]}`;
+    }
+  }
+
+  return "";
+}
+
 function generateEmployeeCredentials({
   emailCompany,
+  emailRows = [],
   fullName,
   sequence = 0,
 }: {
   emailCompany?: string;
+  emailRows?: ContactRow[];
   fullName: string;
   phones?: ContactRow[];
   sequence?: number;
 }) {
-  const prefix = (emailCompany ?? "").split("@")[0].toLowerCase();
+  const emailValues = [
+    emailCompany ?? "",
+    ...emailRows.map((row) => row.value),
+  ].filter(Boolean);
+  const megatrustUsername = extractMegatrustUsername(emailValues);
+  if (megatrustUsername) {
+    return {
+      username: megatrustUsername,
+      password: "REMOVED",
+    };
+  }
+
+  const prefix = (emailValues[0] ?? "").split("@")[0].toLowerCase();
   const firstLetter =
     prefix.charAt(0).replace(/[^a-z]/g, "") ||
     fullName.trim().charAt(0).toLowerCase().replace(/[^a-z]/g, "") ||
@@ -257,6 +282,9 @@ export default function EmployeesPage() {
   const [editingEmployeeId, setEditingEmployeeId] = useState<number | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const [isModalPortalReady, setIsModalPortalReady] = useState(false);
+  const [employeeSearchTerm, setEmployeeSearchTerm] = useState("");
+  const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
+  const isAdminUser = currentUserRole === "admin";
 
   const showToast = (type: "success" | "error", message: string) => {
     setToast({ type, message });
@@ -265,6 +293,7 @@ export default function EmployeesPage() {
 
   useEffect(() => {
     setIsModalPortalReady(true);
+    setCurrentUserRole(window.localStorage.getItem("user_role"));
   }, []);
 
   // Handle Excel Upload
@@ -335,6 +364,7 @@ export default function EmployeesPage() {
             const fullName = row.full_name?.trim() || '';
             const credentials = generateEmployeeCredentials({
               emailCompany: row.email_company?.trim(),
+              emailRows: emails,
               fullName,
               phones,
               sequence: index,
@@ -479,6 +509,15 @@ export default function EmployeesPage() {
     [departments, employees]
   );
 
+  const filteredEmployees = useMemo(() => {
+    const searchValue = employeeSearchTerm.trim().toLowerCase();
+    if (!searchValue) return resolvedEmployees;
+
+    return resolvedEmployees.filter((employee) =>
+      employee.full_name.toLowerCase().includes(searchValue),
+    );
+  }, [employeeSearchTerm, resolvedEmployees]);
+
   const handleAddEmployee = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -493,6 +532,7 @@ export default function EmployeesPage() {
     const normalizedWhatsapps = normalizeRows(whatsapps, []);
     const credentials = generateEmployeeCredentials({
       emailCompany: getCompanyEmailValue(normalizedEmails),
+      emailRows: normalizedEmails,
       fullName: formData.full_name.trim(),
       phones: normalizedPhones,
     });
@@ -548,6 +588,16 @@ export default function EmployeesPage() {
     }
 
     setIsSubmitting(true);
+    const normalizedEditEmails = normalizeRows(editEmails, []);
+    const normalizedEditPhones = normalizeRows(editPhones, []);
+    const normalizedEditWhatsapps = normalizeRows(editWhatsapps, []);
+    const credentials = generateEmployeeCredentials({
+      emailCompany: getCompanyEmailValue(normalizedEditEmails),
+      emailRows: normalizedEditEmails,
+      fullName: editData.full_name.trim(),
+      phones: normalizedEditPhones,
+    });
+
     const { error } = await supabase
       .from("employees")
       .update({
@@ -555,9 +605,11 @@ export default function EmployeesPage() {
         full_name: editData.full_name.trim(),
         job_title: editData.job_title.trim() || null,
         department_id: Number(editData.department_id),
-        emails: normalizeRows(editEmails, []),
-        phones: normalizeRows(editPhones, []),
-        whatsapps: normalizeRows(editWhatsapps, []),
+        emails: normalizedEditEmails,
+        phones: normalizedEditPhones,
+        whatsapps: normalizedEditWhatsapps,
+        username: credentials.username,
+        password: credentials.password,
       })
       .eq("id", editingEmployeeId);
     setIsSubmitting(false);
@@ -574,16 +626,52 @@ export default function EmployeesPage() {
   };
 
   const handleDeleteEmployee = async (id: number) => {
-    const confirmed = window.confirm("هل تريد حذف هذا الموظف؟");
+    if (!isAdminUser) {
+      showToast(
+        "error",
+        language === "ar"
+          ? "??? ???????? ???? ?????? ???."
+          : "Only admin can delete employees."
+      );
+      return;
+    }
+
+    const adminPassword = window.prompt(
+      language === "ar"
+        ? "???? ?????? ?????? ???? ??????"
+        : "Enter admin password to delete this employee"
+    );
+
+    if (adminPassword !== "REMOVED") {
+      showToast(
+        "error",
+        language === "ar"
+          ? "?????? ?????? ??? ????. ?? ??? ??? ??????."
+          : "Invalid admin password. Employee was not deleted."
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      language === "ar"
+        ? "?? ???? ??? ??? ?????? ????????"
+        : "Do you want to permanently delete this employee?"
+    );
     if (!confirmed) return;
 
     const { error } = await supabase.from("employees").delete().eq("id", id);
     if (error) {
-      showToast("error", "تعذر حذف الموظف.");
+      showToast(
+        "error",
+        language === "ar" ? "???? ??? ??????." : "Unable to delete employee."
+      );
       return;
     }
 
-    showToast("success", "تم حذف الموظف.");
+    showToast(
+      "success",
+      language === "ar" ? "?? ??? ??????." : "Employee deleted."
+    );
     void fetchEmployees(false);
   };
 
@@ -773,6 +861,17 @@ export default function EmployeesPage() {
             </p>
           </div>
           
+          <div className="relative min-w-[260px] flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-cyan-200/75" />
+            <input
+              type="search"
+              value={employeeSearchTerm}
+              onChange={(event) => setEmployeeSearchTerm(event.target.value)}
+              placeholder={language === "ar" ? "ابحث باسم الموظف..." : "Search employee by name..."}
+              className="w-full rounded-2xl border border-cyan-300/25 bg-slate-950/45 py-3 pl-11 pr-4 text-sm font-semibold text-slate-100 outline-none backdrop-blur-xl transition placeholder:text-slate-400 focus:border-cyan-300/60 focus:bg-slate-950/65 focus:shadow-[0_0_26px_rgba(34,211,238,0.16)]"
+            />
+          </div>
+
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-3">
             {/* Download Template Button - Static File */}
@@ -836,7 +935,7 @@ export default function EmployeesPage() {
                 </tr>
               </thead>
               <tbody>
-                {resolvedEmployees.map((employee) => (
+                {filteredEmployees.map((employee) => (
                   <tr
                     key={employee.id}
                     className="border-t border-white/10 transition hover:bg-cyan-500/5"
@@ -870,25 +969,31 @@ export default function EmployeesPage() {
                             {t.edit}
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteEmployee(employee.id)}
-                          className="rounded-lg border border-red-400/40 bg-red-500/10 px-2 py-1 text-xs text-red-200 transition hover:bg-red-500/20"
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            <Trash2 className="h-3.5 w-3.5" />
-                            {t.delete}
-                          </span>
-                        </button>
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteEmployee(employee.id)}
+                            className="rounded-lg border border-red-400/40 bg-red-500/10 px-2 py-1 text-xs text-red-200 transition hover:bg-red-500/20"
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              <Trash2 className="h-3.5 w-3.5" />
+                              {t.delete}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {resolvedEmployees.length === 0 && (
+            {filteredEmployees.length === 0 && (
               <div className="p-8 text-center text-sm text-slate-300">
-                {t.noEmployeesYet}
+                {employeeSearchTerm.trim()
+                  ? language === "ar"
+                    ? "لا توجد نتائج مطابقة لبحثك."
+                    : "No employees match your search."
+                  : t.noEmployeesYet}
               </div>
             )}
           </div>
@@ -898,7 +1003,10 @@ export default function EmployeesPage() {
       {!isLoading && (
         <div className="glass-card mt-4 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-200">
           <Users2 className="h-4 w-4 text-cyan-300" />
-          {t.totalEmployees}: {resolvedEmployees.length}
+          {t.totalEmployees}: {filteredEmployees.length}
+          {employeeSearchTerm.trim() ? (
+            <span className="text-slate-400">/ {resolvedEmployees.length}</span>
+          ) : null}
         </div>
       )}
 

@@ -23,6 +23,8 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase";
+import { ClickToCallPortal } from "@/components/click-to-call-portal";
+import { InboundCallReceiver } from "@/components/inbound-call-receiver";
 
 type Employee = {
   id: number;
@@ -750,6 +752,8 @@ export default function SupportPage() {
             </p>
           </div>
         </div>
+
+        <InboundCallReceiver />
       </section>
 
       <audio ref={remoteAudioRef} id="remoteAudio" autoPlay className="hidden" />
@@ -789,7 +793,7 @@ export default function SupportPage() {
                 WebRTC SIP Softphone
               </p>
               <h2 className="neon-title text-xl font-bold text-slate-50">
-                {language === "en" ? "Click-to-Call IT Support" : "Ø§ØªØµØ§Ù„ Ù…Ø¨Ø§Ø´Ø± Ø¨Ø§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ"}
+                {language === "en" ? "Click-to-Call" : "اتصال مباشر"}
               </h2>
               <p className="mt-2 text-sm text-slate-300">
                 {language === "en"
@@ -808,30 +812,7 @@ export default function SupportPage() {
               <p className="mt-1 font-mono text-xs text-slate-400">{callState}</p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleSoftphoneAction}
-              className={`rounded-2xl border px-6 py-4 text-sm font-bold transition hover:-translate-y-0.5 ${
-                currentSession
-                  ? "border-red-300/50 bg-red-500/20 text-red-50 shadow-[0_0_28px_rgba(248,113,113,0.25)] hover:bg-red-500/30"
-                  : "border-emerald-300/50 bg-emerald-500/20 text-emerald-50 shadow-[0_0_28px_rgba(16,185,129,0.22)] hover:bg-emerald-500/30"
-              }`}
-            >
-              <span className="inline-flex items-center justify-center gap-2">
-                {currentSession ? (
-                  <PhoneCall className="h-5 w-5" />
-                ) : (
-                  <Headphones className="h-5 w-5" />
-                )}
-                {currentSession
-                  ? language === "en"
-                    ? "Hang Up"
-                    : "Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ù…ÙƒØ§Ù„Ù…Ø©"
-                  : language === "en"
-                    ? "Call IT Support"
-                    : "Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ"}
-              </span>
-            </button>
+            <ClickToCallPortal />
           </div>
         </div>
       </section>
