@@ -12,21 +12,6 @@ jobs:
     - name: Checkout Code
       uses: actions/checkout@v4
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-
-    - name: Install Dependencies
-      run: npm ci
-
-    - name: Build Next.js Application
-      run: npm run build
-      env:
-        NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-
     - name: Deploy to Server via SSH
       uses: appleboy/ssh-action@v1.0.3
       with:
@@ -37,15 +22,17 @@ jobs:
         script: |
           cd /var/www/html/IT-Enterprise-System
           
-          # إجبار السيرفر على سحب الكود الجديد بدون طلب يوزر وباسورد
+          # 1. سحب الكود الجديد فوراً من الريبو البابليك
           git fetch --all
           git reset --hard origin/main
           
-          # بناء المشروع على نضيف
-          npm install --omit=dev
+          # 2. تسطيب الحزم كاملة وبدون مسح الـ DevDependencies عشان الـ Tailwind
+          npm install
+          
+          # 3. مسح الكاش القديم وبناء مشروع Next.js على نظافة
+          rm -rf .next
           npm run build
           
-          # ريستارت حقيقي للـ PM2 بمسح الكاش القديم
-          pm2 delete it-enterprise-app || true
-          pm2 start npm --name "it-enterprise-app" -- start
+          # 4. ريستارت ذكي للـ PM2 (Reload) عشان الـ 502 متظهرش نهائياً والسيستم يفضل لايف
+          pm2 reload it-enterprise-app || pm2 restart it-enterprise-app || pm2 start npm --name "it-enterprise-app" -- start
           pm2 save
