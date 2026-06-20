@@ -20,7 +20,7 @@ export type SubscriptionInvoice = {
 const categoryByName = (name: string): SubscriptionCategory => {
   const normalized = name.toLowerCase();
 
-  if (["adobe", "figma", "freepik", "google veo3"].some((item) => normalized.includes(item))) {
+  if (["adobe", "figma", "google veo3"].some((item) => normalized.includes(item))) {
     return "Creative";
   }
 
@@ -36,7 +36,7 @@ const categoryByName = (name: string): SubscriptionCategory => {
     return "Development";
   }
 
-  if (["stc", "vodafone", "we agreement", "zain", "lebara", "nomad"].some((item) =>
+  if (["stc", "vodafone", "we agreement", "zain", "lebara"].some((item) =>
     normalized.includes(item),
   )) {
     return "Telecom";
@@ -61,7 +61,6 @@ const names = [
   "Cursor",
   "ElevnLaps",
   "Figma",
-  "FreePiK",
   "Google Cloud FireBase",
   "Google Gemini",
   "Google one 100GB",
@@ -69,9 +68,7 @@ const names = [
   "Hetzner",
   "Lebara E SIM",
   "Name.com",
-  "Nomad ( E-SIM )",
   "OurSMS KSA",
-  "Payment",
   "Respond",
   "Semrrush",
   "Sendgrid-Twillo",

@@ -280,8 +280,11 @@ export default function NameComInvoicesPage() {
   };
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_16%_12%,rgba(34,211,238,0.16),transparent_32%),radial-gradient(circle_at_78%_10%,rgba(168,85,247,0.16),transparent_28%),linear-gradient(135deg,#020617,#071427_50%,#020617)] p-4 text-slate-100 sm:p-8">
-      <section className="mx-auto max-w-7xl space-y-6 rounded-[2rem] border border-cyan-300/20 bg-slate-950/55 p-5 shadow-[0_30px_100px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:p-8">
+    <main className="relative min-h-screen overflow-hidden bg-slate-950 p-4 text-slate-100 sm:p-8">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(34,211,238,0.22),transparent_28%),radial-gradient(circle_at_82%_6%,rgba(124,58,237,0.20),transparent_30%),linear-gradient(135deg,#020617,#06182b_48%,#020617)]" />
+      <div className="pointer-events-none absolute inset-0 opacity-50 [background-image:linear-gradient(rgba(34,211,238,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(34,211,238,0.08)_1px,transparent_1px)] [background-size:72px_72px]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(14,165,233,0.16),transparent_36%)]" />
+      <section className="relative z-10 mx-auto max-w-7xl space-y-6 rounded-[2rem] border border-cyan-300/20 bg-slate-950/55 p-5 shadow-[0_30px_100px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:p-8">
         <nav className="flex items-center gap-2 text-sm text-slate-400">
           <Link
             href="/dashboard/subscriptions"

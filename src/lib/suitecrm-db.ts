@@ -1,0 +1,463 @@
+import { randomUUID } from "crypto";
+import mysql, { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
+
+export type CrmModuleKey = "accounts" | "contacts" | "leads" | "opportunities";
+
+export type CrmRecord = {
+  id: string;
+  module: CrmModuleKey;
+  attributes: Record<string, unknown>;
+  raw?: unknown;
+};
+
+export const NOURA_SUITECRM_USER_ID = "1b486929-d514-01ae-0141-6a36a5c7e935";
+
+export function resolveSuiteCrmAssignedUserId(
+  sessionUsername?: string | null,
+  explicitSuiteCrmUserId?: string | null,
+) {
+  const explicitId = String(explicitSuiteCrmUserId || "").trim();
+  if (explicitId) return explicitId;
+
+  return resolveCallCenterAgentProfile({ username: sessionUsername }).suiteCrmUserId;
+}
+
+type DbModuleConfig = {
+  table: string;
+  defaultSelect: string[];
+  writableFields: string[];
+};
+
+const moduleConfig: Record<CrmModuleKey, DbModuleConfig> = {
+  accounts: {
+    table: "accounts",
+    defaultSelect: [
+      "id",
+      "name",
+      "account_type",
+      "industry",
+      "phone_office",
+      "billing_address_city",
+      "date_entered",
+      "assigned_user_id",
+      "deleted",
+    ],
+    writableFields: [
+      "name",
+      "account_type",
+      "industry",
+      "phone_office",
+      "billing_address_city",
+      "assigned_user_id",
+      "description",
+    ],
+  },
+  contacts: {
+    table: "contacts",
+    defaultSelect: [
+      "id",
+      "first_name",
+      "last_name",
+      "title",
+      "department",
+      "lead_source",
+      "phone_work",
+      "phone_mobile",
+      "primary_address_city",
+      "date_entered",
+      "assigned_user_id",
+      "deleted",
+    ],
+    writableFields: [
+      "first_name",
+      "last_name",
+      "title",
+      "department",
+      "lead_source",
+      "phone_work",
+      "phone_mobile",
+      "primary_address_city",
+      "assigned_user_id",
+      "description",
+    ],
+  },
+  leads: {
+    table: "leads",
+    defaultSelect: [
+      "id",
+      "first_name",
+      "last_name",
+      "status",
+      "lead_source",
+      "phone_mobile",
+      "primary_address_city",
+      "description",
+      "date_entered",
+      "assigned_user_id",
+      "deleted",
+    ],
+    writableFields: [
+      "first_name",
+      "last_name",
+      "status",
+      "lead_source",
+      "phone_mobile",
+      "primary_address_city",
+      "assigned_user_id",
+      "description",
+    ],
+  },
+  opportunities: {
+    table: "opportunities",
+    defaultSelect: [
+      "id",
+      "name",
+      "sales_stage",
+      "amount",
+      "date_closed",
+      "date_entered",
+      "assigned_user_id",
+      "deleted",
+    ],
+    writableFields: [
+      "name",
+      "sales_stage",
+      "amount",
+      "date_closed",
+      "assigned_user_id",
+      "description",
+    ],
+  },
+};
+
+let pool: Pool | null = null;
+const columnCache = new Map<string, Set<string>>();
+
+export function normalizeCrmModule(module: string): CrmModuleKey {
+  const normalized = module.toLowerCase().trim();
+  if (["accounts", "contacts", "leads", "opportunities"].includes(normalized)) {
+    return normalized as CrmModuleKey;
+  }
+
+  throw new Error(`Unsupported CRM module: ${module}`);
+}
+
+function getPool() {
+  if (pool) return pool;
+
+  pool = mysql.createPool({
+    host: process.env.CRM_DB_HOST || "5.9.246.221",
+    port: Number(process.env.CRM_DB_PORT || 3306),
+    user: process.env.CRM_DB_USER || "suitecrm_user",
+    password: process.env.CRM_DB_PASS || "",
+    database: process.env.CRM_DB_NAME || "suitecrm",
+    waitForConnections: true,
+    connectionLimit: 8,
+    enableKeepAlive: true,
+    namedPlaceholders: false,
+  });
+
+  return pool;
+}
+
+function quoteIdentifier(identifier: string) {
+  return `\`${identifier.replace(/`/g, "``")}\``;
+}
+
+function qualifyColumns(alias: string, columns: string[]) {
+  return columns.map((column) => `${alias}.${quoteIdentifier(column)} as ${quoteIdentifier(column)}`);
+}
+
+async function getTableColumns(table: string) {
+  const cached = columnCache.get(table);
+  if (cached) return cached;
+
+  const [rows] = await getPool().query<RowDataPacket[]>(`SHOW COLUMNS FROM ${quoteIdentifier(table)}`);
+  const columns = new Set(rows.map((row) => String(row.Field)));
+  columnCache.set(table, columns);
+  return columns;
+}
+
+function normalizeRow(module: CrmModuleKey, row: Record<string, unknown>): CrmRecord {
+  const firstName = String(row.first_name || "");
+  const lastName = String(row.last_name || "");
+  const fullName = `${firstName} ${lastName}`.trim();
+  const attributes = {
+    ...row,
+    name: row.name || fullName,
+    phone: row.phone_mobile || row.phone_work || row.phone_office || "",
+    city: row.primary_address_city || row.billing_address_city || "",
+  };
+
+  return {
+    id: String(row.id),
+    module,
+    attributes,
+    raw: row,
+  };
+}
+
+function cleanAttributes(attributes: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([, value]) => value !== undefined && value !== null),
+  );
+}
+
+export async function testCrmDbConnection() {
+  const [rows] = await getPool().query<RowDataPacket[]>("select 1 as ok");
+  return {
+    ok: rows[0]?.ok === 1,
+    host: process.env.CRM_DB_HOST || "5.9.246.221",
+    database: process.env.CRM_DB_NAME || "suitecrm",
+  };
+}
+
+type CrmDbScopeOptions = {
+  assignedUserId?: string | null;
+};
+
+function buildWhereClause(columns: Set<string>, assignedUserId?: string | null) {
+  const whereParts: string[] = [];
+  const params: unknown[] = [];
+
+  if (columns.has("deleted")) {
+    whereParts.push(`c.${quoteIdentifier("deleted")} = 0`);
+  }
+
+  if (assignedUserId && columns.has("assigned_user_id")) {
+    whereParts.push(`c.${quoteIdentifier("assigned_user_id")} = ?`);
+    params.push(assignedUserId);
+  }
+
+  return {
+    clause: whereParts.length ? `where ${whereParts.join(" and ")}` : "",
+    params,
+  };
+}
+
+export async function fetchCrmDbModule(module: CrmModuleKey, limit = 100, options: CrmDbScopeOptions = {}) {
+  const config = moduleConfig[module];
+  const columns = await getTableColumns(config.table);
+  const selectColumns = config.defaultSelect.filter((column) => columns.has(column));
+  const whereClause = buildWhereClause(columns, options.assignedUserId);
+  const orderClause = columns.has("date_entered") ? `order by c.${quoteIdentifier("date_entered")} desc` : "";
+  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
+  const accountsColumns = await getTableColumns("accounts").catch(() => new Set<string>());
+  const hasAccountName = accountsColumns.has("name");
+  const contactsBridgeColumns = await getTableColumns("accounts_contacts").catch(() => new Set<string>());
+  const opportunitiesBridgeColumns = await getTableColumns("accounts_opportunities").catch(
+    () => new Set<string>(),
+  );
+
+  if (
+    module === "contacts" &&
+    hasAccountName &&
+    contactsBridgeColumns.has("contact_id") &&
+    contactsBridgeColumns.has("account_id")
+  ) {
+    const [rows] = await getPool().query<RowDataPacket[]>(
+      `
+        select ${qualifyColumns("c", selectColumns).join(", ")},
+               a.${quoteIdentifier("name")} as ${quoteIdentifier("account_name")}
+        from ${quoteIdentifier(config.table)} c
+        left join ${quoteIdentifier("accounts_contacts")} ac
+          on ac.${quoteIdentifier("contact_id")} = c.${quoteIdentifier("id")}
+          and ac.${quoteIdentifier("deleted")} = 0
+        left join ${quoteIdentifier("accounts")} a
+          on a.${quoteIdentifier("id")} = ac.${quoteIdentifier("account_id")}
+          and a.${quoteIdentifier("deleted")} = 0
+        ${whereClause.clause}
+        ${orderClause}
+        limit ?
+      `,
+      [...whereClause.params, safeLimit],
+    );
+
+    const records = rows.map((row) => normalizeRow(module, row as Record<string, unknown>));
+
+    return {
+      module,
+      table: config.table,
+      records,
+      fetchedAt: new Date().toISOString(),
+      source: "suitecrm-mariadb-direct",
+    };
+  }
+
+  if (
+    module === "opportunities" &&
+    hasAccountName &&
+    opportunitiesBridgeColumns.has("opportunity_id") &&
+    opportunitiesBridgeColumns.has("account_id")
+  ) {
+    const [rows] = await getPool().query<RowDataPacket[]>(
+      `
+        select ${qualifyColumns("c", selectColumns).join(", ")},
+               a.${quoteIdentifier("name")} as ${quoteIdentifier("account_name")}
+        from ${quoteIdentifier(config.table)} c
+        left join ${quoteIdentifier("accounts_opportunities")} ao
+          on ao.${quoteIdentifier("opportunity_id")} = c.${quoteIdentifier("id")}
+          and ao.${quoteIdentifier("deleted")} = 0
+        left join ${quoteIdentifier("accounts")} a
+          on a.${quoteIdentifier("id")} = ao.${quoteIdentifier("account_id")}
+          and a.${quoteIdentifier("deleted")} = 0
+        ${whereClause.clause}
+        ${orderClause}
+        limit ?
+      `,
+      [...whereClause.params, safeLimit],
+    );
+
+    const records = rows.map((row) => normalizeRow(module, row as Record<string, unknown>));
+
+    return {
+      module,
+      table: config.table,
+      records,
+      fetchedAt: new Date().toISOString(),
+      source: "suitecrm-mariadb-direct",
+    };
+  }
+
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `
+      select ${qualifyColumns("c", selectColumns).join(", ")}
+      from ${quoteIdentifier(config.table)} c
+      ${whereClause.clause}
+      ${orderClause}
+      limit ?
+    `,
+    [...whereClause.params, safeLimit],
+  );
+
+  const records = rows.map((row) => normalizeRow(module, row as Record<string, unknown>));
+
+  return {
+    module,
+    table: config.table,
+    records,
+    fetchedAt: new Date().toISOString(),
+    source: "suitecrm-mariadb-direct",
+  };
+}
+
+export async function createCrmDbRecord(
+  module: CrmModuleKey,
+  attributes: Record<string, unknown>,
+  options: CrmDbScopeOptions = {},
+) {
+  const config = moduleConfig[module];
+  const columns = await getTableColumns(config.table);
+  const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+  const id = randomUUID();
+  const cleaned = cleanAttributes(attributes);
+  const payload: Record<string, unknown> = { id };
+
+  if (columns.has("date_entered")) payload.date_entered = now;
+  if (columns.has("date_modified")) payload.date_modified = now;
+  if (columns.has("deleted")) payload.deleted = 0;
+  if (columns.has("modified_user_id")) payload.modified_user_id = options.assignedUserId || cleaned.assigned_user_id || "1";
+  if (columns.has("created_by")) payload.created_by = options.assignedUserId || cleaned.assigned_user_id || "1";
+  if (columns.has("assigned_user_id") && options.assignedUserId) {
+    payload.assigned_user_id = options.assignedUserId;
+  }
+
+  for (const field of config.writableFields) {
+    if (field !== "assigned_user_id" && columns.has(field) && cleaned[field] !== undefined) {
+      payload[field] = cleaned[field];
+    }
+  }
+
+  const insertColumns = Object.keys(payload);
+  const placeholders = insertColumns.map(() => "?").join(", ");
+
+  await getPool().execute<ResultSetHeader>(
+    `
+      insert into ${quoteIdentifier(config.table)}
+      (${insertColumns.map(quoteIdentifier).join(", ")})
+      values (${placeholders})
+    `,
+    insertColumns.map((column) => payload[column]) as any[],
+  );
+
+  return fetchCrmDbRecordById(module, id, options);
+}
+
+export async function updateCrmDbRecord(
+  module: CrmModuleKey,
+  id: string,
+  attributes: Record<string, unknown>,
+  options: CrmDbScopeOptions = {},
+) {
+  const config = moduleConfig[module];
+  const columns = await getTableColumns(config.table);
+  const cleaned = cleanAttributes(attributes);
+  const payload: Record<string, unknown> = {};
+
+  for (const field of config.writableFields) {
+    if (columns.has(field) && cleaned[field] !== undefined) {
+      payload[field] = cleaned[field];
+    }
+  }
+
+  if (columns.has("date_modified")) {
+    payload.date_modified = new Date().toISOString().slice(0, 19).replace("T", " ");
+  }
+
+  const updateColumns = Object.keys(payload);
+  if (updateColumns.length === 0) {
+    return fetchCrmDbRecordById(module, id, options);
+  }
+
+  const whereParts = [`${quoteIdentifier("id")} = ?`];
+  const whereParams: unknown[] = [id];
+  if (options.assignedUserId && columns.has("assigned_user_id")) {
+    whereParts.push(`${quoteIdentifier("assigned_user_id")} = ?`);
+    whereParams.push(options.assignedUserId);
+  }
+
+  await getPool().execute<ResultSetHeader>(
+    `
+      update ${quoteIdentifier(config.table)}
+      set ${updateColumns.map((column) => `${quoteIdentifier(column)} = ?`).join(", ")}
+      where ${whereParts.join(" and ")}
+    `,
+    [...updateColumns.map((column) => payload[column]), ...whereParams] as any[],
+  );
+
+  return fetchCrmDbRecordById(module, id, options);
+}
+
+export async function fetchCrmDbRecordById(
+  module: CrmModuleKey,
+  id: string,
+  options: CrmDbScopeOptions = {},
+) {
+  const config = moduleConfig[module];
+  const columns = await getTableColumns(config.table);
+  const selectColumns = config.defaultSelect.filter((column) => columns.has(column));
+  const whereParts = [`${quoteIdentifier("id")} = ?`];
+  const whereParams: unknown[] = [id];
+
+  if (options.assignedUserId && columns.has("assigned_user_id")) {
+    whereParts.push(`${quoteIdentifier("assigned_user_id")} = ?`);
+    whereParams.push(options.assignedUserId);
+  }
+
+  const [rows] = await getPool().execute<RowDataPacket[]>(
+    `
+      select ${selectColumns.map(quoteIdentifier).join(", ")}
+      from ${quoteIdentifier(config.table)}
+      where ${whereParts.join(" and ")}
+      limit 1
+    `,
+    whereParams as any[],
+  );
+
+  if (!rows[0]) {
+    throw new Error(`CRM record not found in ${config.table}: ${id}`);
+  }
+
+  return normalizeRow(module, rows[0] as Record<string, unknown>);
+}

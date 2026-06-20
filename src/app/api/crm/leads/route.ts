@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchSuiteCrmActiveLeads } from "@/lib/suitecrm-client";
+import {
+  createCrmDbRecord,
+  fetchCrmDbModule,
+  resolveSuiteCrmAssignedUserId,
+} from "@/lib/suitecrm-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,32 +11,118 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const startedAt = Date.now();
   const searchParams = request.nextUrl.searchParams;
-  const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 200);
-  const includeInactive = searchParams.get("includeInactive") === "true";
+  const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 500);
+  const assignedUserId = resolveSuiteCrmAssignedUserId(
+    request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000",
+    request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId"),
+  );
 
   try {
-    const result = await fetchSuiteCrmActiveLeads({ limit, includeInactive });
+    if (!assignedUserId) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "CRM_AGENT_PROFILE_NOT_MAPPED",
+          message: "No SuiteCRM assigned_user_id is mapped for this active agent session.",
+          leads: [],
+          records: [],
+          durationMs: Date.now() - startedAt,
+        },
+        { status: 403 },
+      );
+    }
+
+    const result = await fetchCrmDbModule("leads", limit, { assignedUserId });
+    const leads = result.records.map((record) => {
+      const attrs = record.attributes;
+      const firstName = String(attrs.first_name || "");
+      const lastName = String(attrs.last_name || "");
+      const name = String(attrs.name || `${firstName} ${lastName}`.trim() || "SuiteCRM Lead");
+      const phone = String(attrs.phone_mobile || attrs.phone || "");
+      const description = String(attrs.description || "");
+
+      return {
+        id: record.id,
+        name,
+        phone,
+        phoneMobile: phone,
+        city: String(attrs.primary_address_city || attrs.city || "Riyadh"),
+        status: String(attrs.status || "New"),
+        description,
+        notes: description,
+        raw: record.raw,
+      };
+    });
 
     return NextResponse.json({
       ok: true,
-      count: result.leads.length,
-      leads: result.leads,
-      meta: result.meta,
-      links: result.links,
+      count: leads.length,
+      records: result.records,
+      leads,
+      meta: {
+        source: "suitecrm-mariadb-direct",
+        table: "leads",
+        assignedUserId,
+        limit,
+      },
+      links: null,
       fetchedAt: result.fetchedAt,
-      tokenExpiresAt: result.tokenExpiresAt,
+      tokenExpiresAt: null,
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown SuiteCRM error";
+    const message = error instanceof Error ? error.message : "Unknown SuiteCRM DB error";
     console.error("[API /api/crm/leads]", message);
 
     return NextResponse.json(
       {
         ok: false,
-        error: "SUITECRM_LEADS_FETCH_FAILED",
+        error: "SUITECRM_DB_LEADS_FETCH_FAILED",
         message,
         leads: [],
+        records: [],
+        durationMs: Date.now() - startedAt,
+      },
+      { status: 502 },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
+
+  try {
+    const assignedUserId = resolveSuiteCrmAssignedUserId(
+      request.headers.get("x-ops-username") || "m_5000",
+      request.headers.get("x-suitecrm-user-id"),
+    );
+    if (!assignedUserId) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "No SuiteCRM assigned_user_id is mapped for this active agent session.",
+          durationMs: Date.now() - startedAt,
+        },
+        { status: 403 },
+      );
+    }
+
+    const body = (await request.json()) as { attributes?: Record<string, unknown> };
+    const record = await createCrmDbRecord("leads", body.attributes || {}, { assignedUserId });
+
+    return NextResponse.json({
+      ok: true,
+      record,
+      durationMs: Date.now() - startedAt,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown CRM lead create error";
+    console.error("[API /api/crm/leads POST]", message);
+
+    return NextResponse.json(
+      {
+        ok: false,
+        message,
         durationMs: Date.now() - startedAt,
       },
       { status: 502 },
