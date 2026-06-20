@@ -59,13 +59,18 @@ type ExtensionDirectoryGroup = {
 };
 
 const itStaffAllowedPaths = [
+  "/dashboard",
   "/dashboard/departments",
   "/dashboard/employees",
   "/dashboard/assets",
   "/dashboard/support",
 ];
 
-const m3002AllowedPaths = [...itStaffAllowedPaths, "/dashboard/subscriptions"];
+const m3002AllowedPaths = [
+  ...itStaffAllowedPaths,
+  "/dashboard/subscriptions",
+  "/dashboard/invoices",
+];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   {
@@ -148,6 +153,13 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_3002: "6666",
 };
 
+function isDashboardPathAllowed(pathname: string, allowedPaths: string[]) {
+  if (pathname === "/dashboard") return allowedPaths.includes("/dashboard");
+  return allowedPaths
+    .filter((path) => path !== "/dashboard")
+    .some((path) => pathname.startsWith(path));
+}
+
 function playNotificationTone() {
   try {
     const AudioContextClass =
@@ -182,7 +194,7 @@ function playNotificationTone() {
 
 const navItemsConfig: NavItem[] = [
   {
-    href: "/",
+    href: "/dashboard",
     labelKey: "home",
     descriptionKey: "homeDescription",
     icon: Home,
@@ -354,10 +366,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
     if (
       pathname === "/" ||
-      pathname === "/dashboard" ||
-      !currentAllowedPaths.some((path) => pathname.startsWith(path))
+      !isDashboardPathAllowed(pathname, currentAllowedPaths)
     ) {
-      router.replace("/dashboard/employees");
+      router.replace("/dashboard");
     }
   }, [currentAllowedPaths, isAuthorized, pathname, router, userRole]);
 
@@ -543,8 +554,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   if (
     userRole === "it_staff" &&
     (pathname === "/" ||
-      pathname === "/dashboard" ||
-      !currentAllowedPaths.some((path) => pathname.startsWith(path)))
+      !isDashboardPathAllowed(pathname, currentAllowedPaths))
   ) {
     return null;
   }
