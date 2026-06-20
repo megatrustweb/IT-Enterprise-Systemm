@@ -419,7 +419,7 @@ export default function LoginPage() {
         localStorage.removeItem("ops_matrix_sip_extension");
         localStorage.removeItem("it_webrtc_inbound_extension");
       }
-      router.push(isITStaff ? "/dashboard/employees" : "/dashboard/support");
+      router.push(isITStaff ? "/dashboard" : "/dashboard/support");
     }, 450);
   };
 
