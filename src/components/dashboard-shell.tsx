@@ -65,6 +65,8 @@ const itStaffAllowedPaths = [
   "/dashboard/support",
 ];
 
+const m3002AllowedPaths = [...itStaffAllowedPaths, "/dashboard/subscriptions"];
+
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   {
     title: "Management & Core Departments",
@@ -304,6 +306,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [employeeId, setEmployeeId] = useState<string | null>(null);
+  const [sessionUsername, setSessionUsername] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("MegaMatrix User");
   const [displayTitle, setDisplayTitle] = useState("Ops Session");
   const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
@@ -319,6 +322,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     const hasSession = localStorage.getItem("ops_matrix_auth") === "true";
     const storedRole = localStorage.getItem("user_role");
     const storedEmployeeId = localStorage.getItem("employee_id");
+    const storedUsername =
+      localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || null;
 
     if (!hasSession) {
       router.push("/login");
@@ -327,8 +332,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
     setUserRole(storedRole);
     setEmployeeId(storedEmployeeId);
+    setSessionUsername(storedUsername);
     setIsAuthorized(true);
   }, [router]);
+
+  const currentAllowedPaths =
+    userRole === "it_staff" && sessionUsername === "m_3002"
+      ? m3002AllowedPaths
+      : itStaffAllowedPaths;
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "employee") return;
@@ -344,11 +355,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     if (
       pathname === "/" ||
       pathname === "/dashboard" ||
-      !itStaffAllowedPaths.some((path) => pathname.startsWith(path))
+      !currentAllowedPaths.some((path) => pathname.startsWith(path))
     ) {
       router.replace("/dashboard/employees");
     }
-  }, [isAuthorized, pathname, router, userRole]);
+  }, [currentAllowedPaths, isAuthorized, pathname, router, userRole]);
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "it_staff") return;
@@ -414,7 +425,10 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
       const username = data.username?.toLowerCase().trim();
       const mappedSipExtension = username ? SIP_EXTENSION_BY_USERNAME[username] : "";
-      if (username) localStorage.setItem("ops_matrix_username", username);
+      if (username) {
+        localStorage.setItem("ops_matrix_username", username);
+        setSessionUsername(username);
+      }
       if (mappedSipExtension) {
         localStorage.setItem("ops_matrix_sip_extension", mappedSipExtension);
         localStorage.setItem("it_webrtc_inbound_extension", mappedSipExtension);
@@ -530,7 +544,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     userRole === "it_staff" &&
     (pathname === "/" ||
       pathname === "/dashboard" ||
-      !itStaffAllowedPaths.some((path) => pathname.startsWith(path)))
+      !currentAllowedPaths.some((path) => pathname.startsWith(path)))
   ) {
     return null;
   }
@@ -539,7 +553,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     userRole === "employee"
       ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
       : userRole === "it_staff"
-        ? navItemsConfig.filter((item) => itStaffAllowedPaths.includes(item.href))
+        ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
 
   const markNotificationsAsRead = () => {
