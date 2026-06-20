@@ -7,6 +7,7 @@ import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Server, Database, Cpu, Net
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
 import { supabase } from "@/lib/supabase";
 
 const ADMIN_EMAIL = "it.megatrust@gmail.com";
@@ -15,6 +16,7 @@ const ADMIN_PASSWORD = "Ea5608300Ea@#$";
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
+  m_5000: "10012",
 };
 
 const createParticles = () => Array.from({ length: 60 }, (_, index) => ({
@@ -410,14 +412,31 @@ export default function LoginPage() {
       }
       localStorage.setItem("employee_id", String(employee.id));
       localStorage.setItem("ops_matrix_username", inputUsername);
+      localStorage.setItem("ops_matrix_display_name", employee.full_name || inputUsername);
+      localStorage.setItem("ops_matrix_display_title", employee.job_title || "");
 
       const mappedSipExtension = SIP_EXTENSION_BY_USERNAME[inputUsername.toLowerCase()];
+      const callCenterProfile = resolveCallCenterAgentProfile({
+        username: inputUsername,
+        displayName: employee.full_name,
+        extension: mappedSipExtension,
+      });
       if (mappedSipExtension) {
         localStorage.setItem("ops_matrix_sip_extension", mappedSipExtension);
         localStorage.setItem("it_webrtc_inbound_extension", mappedSipExtension);
       } else {
         localStorage.removeItem("ops_matrix_sip_extension");
         localStorage.removeItem("it_webrtc_inbound_extension");
+      }
+      if (callCenterProfile.suiteCrmUserId) {
+        localStorage.setItem("ops_matrix_suitecrm_user_id", callCenterProfile.suiteCrmUserId);
+      } else {
+        localStorage.removeItem("ops_matrix_suitecrm_user_id");
+      }
+      if (callCenterProfile.extension) {
+        localStorage.setItem("ops_matrix_cloud_extension", callCenterProfile.extension);
+      } else {
+        localStorage.removeItem("ops_matrix_cloud_extension");
       }
       router.push(isITStaff ? "/dashboard" : "/dashboard/support");
     }, 450);

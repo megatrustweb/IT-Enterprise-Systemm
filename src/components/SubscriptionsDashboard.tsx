@@ -55,7 +55,6 @@ const activeServiceIds = [
   "name-com",
   "sendgrid-twillo",
   "oursms-ksa",
-  "freepik",
   "respond",
   "vercel",
   "cloud-flare",
@@ -70,10 +69,8 @@ const activeServiceIds = [
   "google-veo3-invoices",
   "elevnlaps",
   "lebara-e-sim",
-  "nomad-e-sim",
   "whysms",
   "smsmisr",
-  "payment",
 ];
 
 const cancelledServiceIds = [
@@ -141,15 +138,6 @@ const billingDashboardRows: DashboardRow[] = [
     renewal: "27 monthly",
     baselineAmount: 35,
     currency: "USD",
-  },
-  {
-    id: "freepik",
-    service: "Freepik",
-    email: "web@megatrust.net",
-    purpose: "Digital resources and ready-made assets",
-    renewal: "7 monthly",
-    baselineAmount: 38.76,
-    currency: "EUR",
   },
   {
     id: "google-cloud-firebase",

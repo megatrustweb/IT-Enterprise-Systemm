@@ -26,7 +26,6 @@ const predefinedServices: ServiceCard[] = [
   { id: 'namecheap', name: 'Name.com', name_ar: 'نيم.كوم', abbreviation: 'N', category: 'active', status: 'active' },
   { id: 'sendgrid', name: 'Sendgrid-Twilio', name_ar: 'سيند جريد-تويليو', abbreviation: 'S', category: 'active', status: 'active' },
   { id: 'oursms', name: 'OurSMS KSA', name_ar: 'أور اس ام اس', abbreviation: 'OK', category: 'active', status: 'active' },
-  { id: 'freepik', name: 'FreePK', name_ar: 'فري بيك', abbreviation: 'F', category: 'active', status: 'active' },
   { id: 'respond', name: 'Respond', name_ar: 'ريسبوند', abbreviation: 'R', category: 'active', status: 'active' },
   
   // Second Row
@@ -45,12 +44,10 @@ const predefinedServices: ServiceCard[] = [
   { id: 'veo3', name: 'Google VEO3 مؤثر', name_ar: 'جوجل فيو3', abbreviation: 'V3', category: 'active', status: 'active' },
   { id: 'elevenlabs', name: 'ElevenLabs', name_ar: 'إليفن لابس', abbreviation: 'E', category: 'active', status: 'active' },
   { id: 'lebara', name: 'Lebara E-SIM', name_ar: 'ليبارا إي سيم', abbreviation: 'LE', category: 'active', status: 'active' },
-  { id: 'nomad', name: 'Nomad ( E-SIM )', name_ar: 'نومد إي سيم', abbreviation: 'NE', category: 'active', status: 'active' },
   
   // Fourth Row
   { id: 'whysms', name: 'WhySMS', name_ar: 'واي اس ام اس', abbreviation: 'W', category: 'active', status: 'active' },
   { id: 'smaller', name: 'Smaller', name_ar: 'سمولر', abbreviation: 'S', category: 'active', status: 'active' },
-  { id: 'payment', name: 'Payment', name_ar: 'بايمنت', abbreviation: 'P', category: 'active', status: 'active' },
 ];
 
 export default function InvoicesPage() {

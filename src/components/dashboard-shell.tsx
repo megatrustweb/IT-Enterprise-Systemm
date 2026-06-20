@@ -26,6 +26,7 @@ import { motion } from "framer-motion";
 import { InboundCallReceiver } from "@/components/inbound-call-receiver";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/context/LanguageContext";
+import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
 import { supabase } from "@/lib/supabase";
 
 type DashboardShellProps = {
@@ -71,6 +72,8 @@ const m3002AllowedPaths = [
   "/dashboard/subscriptions",
   "/dashboard/invoices",
 ];
+
+const m5000AllowedPaths = ["/dashboard/agent"];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   {
@@ -151,6 +154,7 @@ const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
+  m_5000: "10012",
 };
 
 function isDashboardPathAllowed(pathname: string, allowedPaths: string[]) {
@@ -348,29 +352,39 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setIsAuthorized(true);
   }, [router]);
 
-  const currentAllowedPaths =
-    userRole === "it_staff" && sessionUsername === "m_3002"
+  const isM5000AgentUser = sessionUsername === "m_5000";
+  const currentAllowedPaths = isM5000AgentUser
+    ? m5000AllowedPaths
+    : userRole === "it_staff" && sessionUsername === "m_3002"
       ? m3002AllowedPaths
       : itStaffAllowedPaths;
 
   useEffect(() => {
-    if (!isAuthorized || userRole !== "employee") return;
+    if (!isAuthorized || !isM5000AgentUser) return;
+
+    if (!isDashboardPathAllowed(pathname, m5000AllowedPaths)) {
+      router.replace("/dashboard/agent");
+    }
+  }, [isAuthorized, isM5000AgentUser, pathname, router]);
+
+  useEffect(() => {
+    if (!isAuthorized || userRole !== "employee" || isM5000AgentUser) return;
 
     if (pathname !== "/dashboard/support") {
       router.replace("/dashboard/support");
     }
-  }, [isAuthorized, pathname, router, userRole]);
+  }, [isAuthorized, isM5000AgentUser, pathname, router, userRole]);
 
   useEffect(() => {
-    if (!isAuthorized || userRole !== "it_staff") return;
+    if (!isAuthorized || userRole !== "it_staff" || isM5000AgentUser) return;
 
     if (
       pathname === "/" ||
       !isDashboardPathAllowed(pathname, currentAllowedPaths)
     ) {
-      router.replace("/dashboard");
+      router.replace(currentAllowedPaths[0] || "/dashboard");
     }
-  }, [currentAllowedPaths, isAuthorized, pathname, router, userRole]);
+  }, [currentAllowedPaths, isAuthorized, isM5000AgentUser, pathname, router, userRole]);
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "it_staff") return;
@@ -433,9 +447,20 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
       setDisplayName(data.full_name || "MegaMatrix User");
       setDisplayTitle(data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"));
+      localStorage.setItem("ops_matrix_display_name", data.full_name || "MegaMatrix User");
+      localStorage.setItem(
+        "ops_matrix_display_title",
+        data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"),
+      );
 
       const username = data.username?.toLowerCase().trim();
       const mappedSipExtension = username ? SIP_EXTENSION_BY_USERNAME[username] : "";
+      const callCenterProfile = resolveCallCenterAgentProfile({
+        username,
+        displayName: data.full_name,
+        extension: mappedSipExtension,
+      });
+
       if (username) {
         localStorage.setItem("ops_matrix_username", username);
         setSessionUsername(username);
@@ -443,6 +468,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       if (mappedSipExtension) {
         localStorage.setItem("ops_matrix_sip_extension", mappedSipExtension);
         localStorage.setItem("it_webrtc_inbound_extension", mappedSipExtension);
+      }
+      if (callCenterProfile.suiteCrmUserId) {
+        localStorage.setItem("ops_matrix_suitecrm_user_id", callCenterProfile.suiteCrmUserId);
+      }
+      if (callCenterProfile.extension) {
+        localStorage.setItem("ops_matrix_cloud_extension", callCenterProfile.extension);
       }
     };
 
@@ -550,9 +581,16 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }, []);
 
   if (!isAuthorized) return null;
-  if (userRole === "employee" && pathname !== "/dashboard/support") return null;
+  if (
+    isM5000AgentUser &&
+    !isDashboardPathAllowed(pathname, m5000AllowedPaths)
+  ) {
+    return null;
+  }
+  if (userRole === "employee" && !isM5000AgentUser && pathname !== "/dashboard/support") return null;
   if (
     userRole === "it_staff" &&
+    !isM5000AgentUser &&
     (pathname === "/" ||
       !isDashboardPathAllowed(pathname, currentAllowedPaths))
   ) {
@@ -560,7 +598,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }
 
   const visibleNavItems =
-    userRole === "employee"
+    isM5000AgentUser
+      ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
+      : userRole === "employee"
       ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
       : userRole === "it_staff"
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))

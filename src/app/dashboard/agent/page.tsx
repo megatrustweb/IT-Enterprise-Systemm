@@ -19,6 +19,10 @@ import {
   UserRound,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import {
+  resolveCallCenterAgentProfile,
+  type CallCenterAgentProfile,
+} from "@/lib/call-center-agents";
 
 type AgentStatus = "Available" | "Busy" | "Wrap-up";
 type Priority = "High" | "Medium";
@@ -31,6 +35,7 @@ type Lead = {
   phone: string;
   interest: string;
   status?: string;
+  description?: string;
 };
 
 type ActiveCall = {
@@ -61,37 +66,9 @@ type SipUa = {
   sessions?: Record<string, SipSession>;
 };
 
-const fallbackLeads: Lead[] = [
-  {
-    id: "ksa-riyadh-001",
-    name: "Fahad Al-Otaibi",
-    city: "Riyadh",
-    priority: "High",
-    phone: "+966508842190",
-    interest: "4K Dual Dash Cam",
-    status: "New",
-  },
-  {
-    id: "ksa-jeddah-002",
-    name: "Yasser Al-Ghamdi",
-    city: "Jeddah",
-    priority: "Medium",
-    phone: "+966554108821",
-    interest: "WiFi App Software Upgrade",
-    status: "Working",
-  },
-  {
-    id: "ksa-dammam-003",
-    name: "Abdulrahman Inizi",
-    city: "Dammam",
-    priority: "High",
-    phone: "+966537709104",
-    interest: "Corporate Fleet Bulk Order",
-    status: "Hot Lead",
-  },
-];
-
 const dispositions = ["Interested", "No Answer", "Busy", "Call Back Later"];
+const successfulDispositions = new Set(["Interested", "Handled"]);
+const defaultAgentProfile = resolveCallCenterAgentProfile({ username: "m_5000" });
 
 function formatDuration(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -102,15 +79,18 @@ function formatDuration(totalSeconds: number) {
 function mapCrmLead(record: any, index: number): Lead {
   const cityPool = ["Riyadh", "Jeddah", "Dammam"];
   const phone = record.phoneMobile || record.phoneWork || record.mobile || "";
+  const description = record.description || record.notes || record.raw?.description || "";
+  const status = record.status || "New";
 
   return {
     id: String(record.id || `suitecrm-${index}`),
     name: record.name || `${record.firstName ?? ""} ${record.lastName ?? ""}`.trim() || `Lead ${index + 1}`,
     city: record.city || cityPool[index % cityPool.length],
-    priority: index % 3 === 0 ? "High" : "Medium",
+    priority: ["New", "Hot Lead", "Assigned"].includes(status) ? "High" : "Medium",
     phone,
-    interest: record.accountName || record.status || "Birdie Dash Cam Inquiry",
-    status: record.status || "Active",
+    interest: description || record.accountName || status || "SuiteCRM customer record",
+    status,
+    description,
   };
 }
 
@@ -118,10 +98,10 @@ export default function AgentCallCenterPage() {
   const uaRef = useRef<SipUa | null>(null);
   const currentSessionRef = useRef<SipSession | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const [agentName] = useState("Samir");
-  const [agentExtension, setAgentExtension] = useState("10001");
+  const [agentProfile, setAgentProfile] = useState<CallCenterAgentProfile>(defaultAgentProfile);
+  const [agentExtension, setAgentExtension] = useState(defaultAgentProfile.extension);
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("Available");
-  const [leads, setLeads] = useState<Lead[]>(fallbackLeads);
+  const [leads, setLeads] = useState<Lead[]>([]);
   const [isLoadingLeads, setIsLoadingLeads] = useState(true);
   const [dialingLeadId, setDialingLeadId] = useState<string | null>(null);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
@@ -133,8 +113,8 @@ export default function AgentCallCenterPage() {
   const [lastMessage, setLastMessage] = useState<string | null>(null);
   const [sipStatus, setSipStatus] = useState("Initializing WSS...");
   const [callStatus, setCallStatus] = useState("Call");
-  const [callsMadeToday, setCallsMadeToday] = useState(18);
-  const [connectedCalls, setConnectedCalls] = useState(11);
+  const [callsMadeToday, setCallsMadeToday] = useState(0);
+  const [connectedCalls, setConnectedCalls] = useState(0);
   const [isSavingDisposition, setIsSavingDisposition] = useState<string | null>(null);
 
   const connectedRatio = useMemo(() => {
@@ -148,8 +128,28 @@ export default function AgentCallCenterPage() {
     return chatMessages.filter((message) => message.leadId === focusedChatLead.id);
   }, [chatMessages, focusedChatLead]);
 
+  const agentHeaders = useMemo(
+    () => ({
+      "x-ops-username": agentProfile.username,
+      "x-suitecrm-user-id": agentProfile.suiteCrmUserId || "",
+      "x-agent-extension": agentExtension,
+    }),
+    [agentExtension, agentProfile.suiteCrmUserId, agentProfile.username],
+  );
+
   useEffect(() => {
     setSipStatus("Browser SIP disabled. Inbound SIP is handled only by the central receiver.");
+    const nextProfile = resolveCallCenterAgentProfile({
+      username: window.localStorage.getItem("ops_matrix_username"),
+      displayName: window.localStorage.getItem("ops_matrix_display_name"),
+      suiteCrmUserId: window.localStorage.getItem("ops_matrix_suitecrm_user_id"),
+      extension:
+        window.localStorage.getItem("ops_matrix_cloud_extension") ||
+        window.localStorage.getItem("ops_matrix_sip_extension"),
+    });
+
+    setAgentProfile(nextProfile);
+    setAgentExtension(nextProfile.extension);
 
     return () => {
       currentSessionRef.current?.terminate?.();
@@ -165,7 +165,10 @@ export default function AgentCallCenterPage() {
     const loadLeads = async () => {
       setIsLoadingLeads(true);
       try {
-        const response = await fetch("/api/crm/leads?limit=25", { cache: "no-store" });
+        const response = await fetch("/api/crm/leads?limit=500", {
+          cache: "no-store",
+          headers: agentHeaders,
+        });
         if (!response.ok) throw new Error(`CRM request failed with ${response.status}`);
 
         const payload = await response.json();
@@ -173,12 +176,10 @@ export default function AgentCallCenterPage() {
           ? payload.leads.map(mapCrmLead).filter((lead: Lead) => lead.phone)
           : [];
 
-        if (isMounted && nextLeads.length) {
-          setLeads(nextLeads);
-        }
+        if (isMounted) setLeads(nextLeads);
       } catch (error) {
-        console.warn("[Agent Cockpit] Falling back to demo leads.", error);
-        if (isMounted) setLeads(fallbackLeads);
+        console.warn("[Agent Cockpit] Unable to load SuiteCRM leads.", error);
+        if (isMounted) setLeads([]);
       } finally {
         if (isMounted) setIsLoadingLeads(false);
       }
@@ -188,7 +189,7 @@ export default function AgentCallCenterPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [agentHeaders]);
 
   useEffect(() => {
     if (!activeCall) {
@@ -234,33 +235,95 @@ export default function AgentCallCenterPage() {
       },
     ]);
 
-    setLastMessage(
-      "Browser SIP calling is disabled to prevent duplicate SIP registrations. Use the PBX/AMI call flow instead."
-    );
-    setDialingLeadId(null);
+    try {
+      const response = await fetch("/api/crm/call/originate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...agentHeaders,
+        },
+        body: JSON.stringify({
+          leadId: lead.id,
+          leadName: lead.name,
+          leadPhone: lead.phone,
+          agentExtension,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.message || `Originate failed with ${response.status}`);
+      }
+
+      setActiveCall({ lead, startedAt: Date.now() });
+      setAgentStatus("Busy");
+      setCallStatus("PBX event queued");
+      setCallsMadeToday((current) => current + 1);
+      setLastMessage(payload.message || "CRM event bound. Call pending PBX activation");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to bind CRM call event";
+      setLastMessage(message);
+    } finally {
+      setDialingLeadId(null);
+    }
   };
 
   const saveDisposition = async (disposition: string) => {
     if (!activeCall) return;
 
+    const completedLead = activeCall.lead;
     setIsSavingDisposition(disposition);
     try {
-      await fetch("/api/crm/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const response = await fetch(`/api/crm/leads/${encodeURIComponent(completedLead.id)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...agentHeaders,
+        },
         body: JSON.stringify({
-          leadId: activeCall.lead.id,
-          disposition,
-          notes: callNotes,
-          agentExtension,
-          durationSeconds: elapsedSeconds,
+          attributes: {
+            status: disposition,
+            description: [
+              callNotes.trim(),
+              `Disposition: ${disposition}`,
+              `Agent extension: ${agentExtension}`,
+              `Duration: ${formatDuration(elapsedSeconds)}`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
         }),
-      }).catch(() => null);
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.message || `Disposition save failed with ${response.status}`);
+      }
 
       setLastMessage(`Disposition saved: ${disposition}`);
+      if (successfulDispositions.has(disposition)) {
+        setConnectedCalls((current) => current + 1);
+        setLeads((current) => current.filter((lead) => lead.id !== completedLead.id));
+      } else {
+        setLeads((current) => {
+          const existingLead = current.find((lead) => lead.id === completedLead.id) || completedLead;
+          const remainingLeads = current.filter((lead) => lead.id !== completedLead.id);
+
+          return [
+            ...remainingLeads,
+            {
+              ...existingLead,
+              status: disposition,
+              interest: existingLead.description || existingLead.interest,
+            },
+          ];
+        });
+      }
       setActiveCall(null);
       setAgentStatus("Wrap-up");
       setCallNotes("");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to save disposition";
+      setLastMessage(message);
     } finally {
       setIsSavingDisposition(null);
     }
@@ -324,7 +387,7 @@ export default function AgentCallCenterPage() {
               <p className="text-xs text-slate-400">Logged Agent</p>
               <div className="mt-2 flex items-center gap-2 text-lg font-bold text-white">
                 <UserRound className="h-5 w-5 text-cyan-300" />
-                {agentName}
+                {agentProfile.displayName}
               </div>
             </div>
             <label className="rounded-2xl border border-white/10 bg-slate-950/50 p-4">
@@ -354,7 +417,7 @@ export default function AgentCallCenterPage() {
       <section className="grid gap-4 md:grid-cols-3">
         {[
           { label: "Calls Made Today", value: callsMadeToday, icon: PhoneCall, tone: "text-emerald-200" },
-          { label: "Leads Created", value: leads.length, icon: Sparkles, tone: "text-cyan-200" },
+          { label: "Remaining Leads", value: leads.length, icon: Sparkles, tone: "text-cyan-200" },
           { label: "Connected Calls Ratio", value: `${connectedRatio}%`, icon: Signal, tone: "text-violet-200" },
         ].map((metric) => {
           const Icon = metric.icon;
@@ -394,7 +457,12 @@ export default function AgentCallCenterPage() {
             )}
           </div>
 
-          <div className="grid gap-3">
+          <div className="custom-scrollbar grid max-h-[640px] gap-3 overflow-y-auto pr-2">
+            {!isLoadingLeads && leads.length === 0 && (
+              <div className="rounded-3xl border border-dashed border-cyan-300/20 bg-slate-950/35 p-8 text-center text-sm text-slate-400">
+                No SuiteCRM leads assigned to Noura are available right now.
+              </div>
+            )}
             {leads.map((lead, index) => {
               const isDialing = dialingLeadId === lead.id;
               const isHigh = lead.priority === "High";
@@ -402,6 +470,7 @@ export default function AgentCallCenterPage() {
               return (
                 <motion.div
                   key={lead.id}
+                  layout
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.04 }}
@@ -460,7 +529,7 @@ export default function AgentCallCenterPage() {
                 </h3>
                 <p className="mt-1 text-xs text-slate-400">
                   {focusedChatLead
-                    ? `Linked automatically to the last dialed customer · ${focusedChatLead.city}`
+                    ? `Linked automatically to the last dialed customer - ${focusedChatLead.city}`
                     : "Press Call on any lead to activate the chat bridge."}
                 </p>
               </div>
@@ -539,7 +608,7 @@ export default function AgentCallCenterPage() {
               {activeCall ? activeCall.lead.name : "No active call"}
             </h3>
             <p className="mt-2 font-mono text-xs text-emerald-200">
-              {callStatus} · {sipStatus}
+              {callStatus} - {sipStatus}
             </p>
             <div className="mt-4 flex items-center justify-between rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-4 py-3">
               <span className="inline-flex items-center gap-2 text-sm text-cyan-100">
@@ -611,3 +680,4 @@ export default function AgentCallCenterPage() {
     </div>
   );
 }
+
