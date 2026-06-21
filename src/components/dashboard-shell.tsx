@@ -156,7 +156,7 @@ const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
-  m_5000: "10012",
+  m_5000: "1010",
   m_4058: "20",
   m_748: "10010",
   m_4085: "10",

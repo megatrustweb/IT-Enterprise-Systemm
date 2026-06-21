@@ -48,8 +48,6 @@ type SipInvitation = {
 
 const defaultConfig = {
   websocketServers: (
-    process.env.NEXT_PUBLIC_FREEPBX_WS_URLS ||
-    process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
     "wss://10.10.2.11:8089/ws,ws://10.10.2.11:8088/ws,ws://10.10.2.11:8089/ws"
   )
     .split(",")
@@ -61,10 +59,21 @@ const defaultConfig = {
   displayName: "IT Agent",
 };
 
+const m5000Config = {
+  websocketServers: (
+    process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
+    "ws://5.9.246.221:8088/ws"
+  )
+    .split(",")
+    .map((server) => server.trim())
+    .filter(Boolean),
+  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || "5.9.246.221",
+};
+
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
-  m_5000: "10012",
+  m_5000: "1010",
   m_4058: "20",
   m_748: "10010",
   m_4085: "10",
@@ -74,6 +83,7 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "REMOVED",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "REMOVED",
   "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "REMOVED",
+  "1010": process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "REMOVED",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "REMOVED",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "REMOVED",
@@ -84,6 +94,15 @@ function getMappedExtensionFromUsername() {
   if (typeof window === "undefined") return "";
   const username = window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim();
   return username ? SIP_EXTENSION_BY_USERNAME[username] || "" : "";
+}
+
+function getCurrentUsername() {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "";
+}
+
+function getSipConnectionConfig() {
+  return getCurrentUsername() === "m_5000" ? m5000Config : defaultConfig;
 }
 
 function getStoredExtension() {
@@ -98,6 +117,26 @@ function getStoredExtension() {
 
 function getAuthorizationPassword(extension: string) {
   return SIP_SECRET_BY_EXTENSION[extension] || defaultConfig.password;
+}
+
+function normalizeDialNumber(input: string): string {
+  const digits = String(input || "").replace(/\D/g, "");
+
+  if (!digits) return "";
+
+  if (digits.startsWith("2")) {
+    return digits;
+  }
+
+  if (digits.startsWith("0")) {
+    return `2${digits.slice(1)}`;
+  }
+
+  return digits;
+}
+
+function shouldNormalizeGatewayDialing() {
+  return getCurrentUsername() === "m_5000";
 }
 
 function extractCaller(invitation: SipInvitation): CallerInfo {
@@ -369,6 +408,12 @@ export function InboundCallReceiver({
     const forcedMappedExtension = getMappedExtensionFromUsername();
     const effectiveExtension = (forcedMappedExtension || nextExtension || "102").replace(/[^\d]/g, "");
     const authorizationPassword = getAuthorizationPassword(effectiveExtension);
+    const connectionConfig = getSipConnectionConfig();
+
+    if (!authorizationPassword) {
+      setCallStatus(`Registration blocked: missing SIP secret for extension ${effectiveExtension}.`);
+      return;
+    }
 
     if (
       !options?.force &&
@@ -399,7 +444,7 @@ export function InboundCallReceiver({
       const SIP = sipModuleRef.current ?? (await import("sip.js"));
       sipModuleRef.current = SIP;
 
-      const uri = SIP.UserAgent.makeURI(`sip:${effectiveExtension}@${defaultConfig.domain}`);
+      const uri = SIP.UserAgent.makeURI(`sip:${effectiveExtension}@${connectionConfig.domain}`);
 
       if (!uri) {
         throw new Error("Unable to build SIP URI.");
@@ -407,9 +452,17 @@ export function InboundCallReceiver({
 
       let lastRegistrationError: unknown = null;
 
-      for (const websocketServer of defaultConfig.websocketServers) {
+      for (const websocketServer of connectionConfig.websocketServers) {
         try {
           setCallStatus(`Connecting to FreePBX WebSocket (${websocketServer})...`);
+
+          if (process.env.NODE_ENV !== "production") {
+            console.info("[InboundCallReceiver] SIP registration config", {
+              extension: effectiveExtension,
+              websocketServer,
+              domain: connectionConfig.domain,
+            });
+          }
 
           const userAgent = new SIP.UserAgent({
             uri,
@@ -543,7 +596,10 @@ export function InboundCallReceiver({
   useEffect(() => {
     const handleOutboundCall = async (event: Event) => {
       const detail = (event as CustomEvent<OutboundCallDetail>).detail;
-      const targetExtension = detail?.ext?.replace(/[^\d]/g, "");
+      const originalTarget = detail?.ext || "";
+      const targetExtension = shouldNormalizeGatewayDialing()
+        ? normalizeDialNumber(originalTarget)
+        : originalTarget.replace(/[^\d]/g, "");
       if (!targetExtension) return;
 
       try {
@@ -571,12 +627,23 @@ export function InboundCallReceiver({
           }
         }
 
+        const connectionConfig = getSipConnectionConfig();
         const targetUri = SIP.UserAgent.makeURI(
-          `sip:${targetExtension}@${defaultConfig.domain}`,
+          `sip:${targetExtension}@${connectionConfig.domain}`,
         );
 
         if (!targetUri) {
           throw new Error("Unable to build outbound SIP URI.");
+        }
+
+        if (process.env.NODE_ENV !== "production") {
+          console.info("[InboundCallReceiver] Outbound dial", {
+            originalNumber: originalTarget,
+            normalizedNumber: targetExtension,
+            extension: registeredExtensionRef.current || extension,
+            websocketUrl: connectionConfig.websocketServers[0],
+            domain: connectionConfig.domain,
+          });
         }
 
         await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
