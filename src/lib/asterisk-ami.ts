@@ -6,6 +6,7 @@ export type ClickToCallPayload = {
   agentExtension: string;
   customerPhone: string;
   callerId?: string;
+  agentTech?: string;
   timeoutMs?: number;
 };
 
@@ -157,7 +158,8 @@ export async function originateClickToCall(payload: ClickToCallPayload): Promise
   const agentExtension = sanitizeExtension(payload.agentExtension);
   const customerPhone = sanitizePhone(payload.customerPhone);
   const timeoutMs = payload.timeoutMs ?? 30_000;
-  const channel = `${amiConfig.defaultTech}/${agentExtension}`;
+  const agentTech = String(payload.agentTech || amiConfig.defaultTech).replace(/[^\w-]/g, "");
+  const channel = `${agentTech}/${agentExtension}`;
   const context = amiConfig.defaultContext;
   const actionId = createActionId("click2call");
   let socket: net.Socket | null = null;

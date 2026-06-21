@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
+import { originateClickToCall } from "@/lib/asterisk-ami";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,25 @@ type OriginatePayload = {
   agentExtension?: string;
 };
 
+const pbxDialPlan = {
+  server: "188.40.242.103",
+  amiPort: 5038,
+  protocol: "IAX",
+  channelTech: "IAX2",
+  extension: "10012",
+} as const;
+
+function formatCrmPhoneForIax(rawPhone: string) {
+  const digitsOnly = rawPhone.replace(/\D/g, "");
+  const localSaudiNumber = digitsOnly.startsWith("0") ? digitsOnly.slice(1) : digitsOnly;
+
+  if (!localSaudiNumber.startsWith("5")) {
+    throw new Error("CRM phone number must resolve to a Saudi mobile number starting with 5.");
+  }
+
+  return `2000${localSaudiNumber}`;
+}
+
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
 
@@ -21,7 +41,7 @@ export async function POST(request: NextRequest) {
       suiteCrmUserId: request.headers.get("x-suitecrm-user-id"),
       extension: request.headers.get("x-agent-extension"),
     });
-    const agentExtension = String(body.agentExtension || agentProfile.extension).trim();
+    const agentExtension = pbxDialPlan.extension;
     const leadPhone = String(body.leadPhone || "").trim();
     const leadName = String(body.leadName || "SuiteCRM Lead").trim();
 
@@ -36,7 +56,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!agentExtension) {
+    const formattedNumber = formatCrmPhoneForIax(leadPhone);
+    const iaxDialPayload = {
+      server: pbxDialPlan.server,
+      port: 4569,
+      protocol: pbxDialPlan.protocol,
+      extension: agentExtension,
+      formattedNumber,
+    };
+
+    if (!iaxDialPayload.extension) {
       return NextResponse.json(
         {
           ok: false,
@@ -47,37 +76,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log(
-      `Initiating Cloud PBX call from extension ${agentExtension || "unmapped"} to Saudi mobile:`,
-      leadPhone,
-      {
-        agentExtension,
-        agentUsername: agentProfile.username,
-        suiteCrmUserId: agentProfile.suiteCrmUserId,
-        leadId: body.leadId,
-        leadName,
-        pbxHost: "188.40.242.103",
-        mode: "placeholder-pending-pbx-activation",
-      },
-    );
+    console.log("Initiating IAX outbound CRM dial payload:", {
+      ...iaxDialPayload,
+      agentUsername: agentProfile.username,
+      suiteCrmUserId: agentProfile.suiteCrmUserId,
+      leadId: body.leadId,
+      leadName,
+      pbxHost: pbxDialPlan.server,
+      amiPort: pbxDialPlan.amiPort,
+    });
 
-    /*
-      Ready AMI hook for the next PBX activation stage:
-      - Host: 188.40.242.103
-      - Agent extension: resolved dynamically from the active agent profile
-      - Originate flow: ring agent first, then bridge to leadPhone.
-      Network socket execution is intentionally disabled until final PBX configs are approved.
-    */
+    const call = await originateClickToCall({
+      agentExtension,
+      agentTech: pbxDialPlan.channelTech,
+      customerPhone: formattedNumber,
+      callerId: `MegaMatrix CRM <${agentExtension}>`,
+    });
 
     return NextResponse.json({
       ok: true,
-      message: "CRM event bound. Call pending PBX activation",
+      message: "PBX call queued successfully",
       call: {
         leadId: body.leadId || null,
         leadName,
-        leadPhone,
         agentExtension,
-        pbxHost: "188.40.242.103",
+        pbxHost: pbxDialPlan.server,
+        protocol: pbxDialPlan.protocol,
+        actionId: call.actionId,
+        channel: call.channel,
+        response: call.response,
       },
       durationMs: Date.now() - startedAt,
     });
