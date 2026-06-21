@@ -65,12 +65,19 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
   m_5000: "10012",
+  m_4058: "20",
+  m_748: "10010",
+  m_4085: "10",
 };
 
 const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
   "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
+  "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "Ea5608300Ea@",
+  "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "Ea5608300Ea@",
+  "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "1234567890",
+  "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "1234567890",
 };
 
 function getMappedExtensionFromUsername() {
@@ -127,6 +134,10 @@ function formatCallDuration(totalSeconds: number) {
   return `${minutes}:${seconds}`;
 }
 
+function normalizeSessionState(state: unknown) {
+  return String(state || "").toLowerCase();
+}
+
 let sipCleanupBarrier: Promise<void> = Promise.resolve();
 let sharedUserAgent: unknown = null;
 let sharedRegisterer: unknown = null;
@@ -139,9 +150,13 @@ let activeUiHandlers:
 
 type InboundCallReceiverProps = {
   showPanel?: boolean;
+  incomingEnabled?: boolean;
 };
 
-export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverProps) {
+export function InboundCallReceiver({
+  showPanel = true,
+  incomingEnabled = true,
+}: InboundCallReceiverProps) {
   const [incomingCall, setIncomingCall] = useState<SipInvitation | null>(null);
   const [callStatus, setCallStatus] = useState("Disconnected");
   const [callerInfo, setCallerInfo] = useState<CallerInfo>({ name: "", ext: "" });
@@ -160,6 +175,8 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
   const currentSessionRef = useRef<SipInvitation | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const callTimerRef = useRef<number | null>(null);
+  const outboundDialTimeoutRef = useRef<number | null>(null);
+  const callStateRef = useRef<CallState>("idle");
   const ringtoneContextRef = useRef<AudioContext | null>(null);
   const ringtoneGainRef = useRef<GainNode | null>(null);
   const ringtoneIntervalRef = useRef<number | null>(null);
@@ -182,6 +199,18 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
     callTimerRef.current = window.setInterval(() => {
       setCallDuration((current) => current + 1);
     }, 1000);
+  };
+
+  const clearOutboundDialTimeout = () => {
+    if (outboundDialTimeoutRef.current !== null) {
+      window.clearTimeout(outboundDialTimeoutRef.current);
+      outboundDialTimeoutRef.current = null;
+    }
+  };
+
+  const setNextCallState = (nextState: CallState) => {
+    callStateRef.current = nextState;
+    setCallState(nextState);
   };
 
   const stopCurrentRingBurst = () => {
@@ -267,9 +296,10 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
 
   const resetCallUi = () => {
     clearCallTimer();
+    clearOutboundDialTimeout();
     stopRingtone();
     setCallDuration(0);
-    setCallState("idle");
+    setNextCallState("idle");
     setCallDirection("inbound");
     setIncomingCall(null);
     setHasActiveSession(false);
@@ -442,12 +472,18 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
 
     activeUiHandlers = {
       handleInvite: (sipInvitation, SIP) => {
+        if (!incomingEnabled) {
+          void sipInvitation.reject().catch(() => undefined);
+          setCallStatus("Incoming calls disabled for this workspace.");
+          return;
+        }
+
         incomingCallRef.current = sipInvitation;
         currentSessionRef.current = sipInvitation;
         setIncomingCall(sipInvitation);
         setHasActiveSession(true);
         setCallDirection("inbound");
-        setCallState("ringing");
+        setNextCallState("ringing");
         setCallDuration(0);
         setCallerInfo(extractCaller(sipInvitation));
         setCallStatus(`Incoming call from Ring Group ${defaultConfig.ringGroup}`);
@@ -455,18 +491,19 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
 
         sipInvitation.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== sipInvitation) return;
+          const sessionState = normalizeSessionState(state);
 
-          if (state === SIP.SessionState.Established) {
+          if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
             stopRingtone();
             attachRemoteAudio(sipInvitation, remoteAudioRef.current);
-            setCallState("active");
+            setNextCallState("active");
             startCallTimer();
             setCallStatus("In Call (Active)");
           }
 
           if (
-            state === SIP.SessionState.Terminated ||
-            state === SIP.SessionState.Terminating
+            sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
+            sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
             resetCallUi();
             setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
@@ -491,6 +528,7 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
       clearCallTimer();
       stopRingtone();
       window.removeEventListener("ops:sip-logout", handleSipLogout);
+      clearOutboundDialTimeout();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -547,7 +585,7 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
         setIncomingCall(null);
         setHasActiveSession(true);
         setCallDirection("outbound");
-        setCallState("ringing");
+        setNextCallState("ringing");
         setCallDuration(0);
         setCallerInfo({
           name: detail.name || `Extension ${targetExtension}`,
@@ -555,26 +593,37 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
         });
         setCallStatus(`Dialing extension ${targetExtension}...`);
         startRingtone();
+        clearOutboundDialTimeout();
 
         inviter.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== inviter) return;
+          const sessionState = normalizeSessionState(state);
 
-          if (state === SIP.SessionState.Established) {
+          if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
+            clearOutboundDialTimeout();
             stopRingtone();
             attachRemoteAudio(inviter, remoteAudioRef.current);
-            setCallState("active");
+            setNextCallState("active");
             startCallTimer();
             setCallStatus("Outbound Call Connected");
           }
 
           if (
-            state === SIP.SessionState.Terminated ||
-            state === SIP.SessionState.Terminating
+            sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
+            sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
             resetCallUi();
-            setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+            setCallStatus("Outbound call ended or was not answered.");
           }
         });
+
+        outboundDialTimeoutRef.current = window.setTimeout(() => {
+          if (currentSessionRef.current !== inviter || callStateRef.current !== "ringing") return;
+
+          void Promise.resolve(inviter.cancel?.()).catch(() => undefined);
+          resetCallUi();
+          setCallStatus("Outbound call timed out. The target extension did not answer.");
+        }, 45000);
 
         await inviter.invite();
       } catch (error) {
@@ -611,7 +660,7 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
           constraints: { audio: true, video: false },
         },
       });
-      setCallState("active");
+      setNextCallState("active");
       startCallTimer();
       setCallStatus("In Call (Active)");
     } catch (error) {
@@ -640,6 +689,7 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
 
     try {
       stopRingtone();
+      clearOutboundDialTimeout();
       if (callState === "active" && currentSessionRef.current.bye) {
         await currentSessionRef.current.bye();
       } else if (callDirection === "outbound" && currentSessionRef.current.cancel) {
