@@ -256,9 +256,9 @@ export default function AgentCallCenterPage() {
 
       setActiveCall({ lead, startedAt: Date.now() });
       setAgentStatus("Busy");
-      setCallStatus("PBX event queued");
+      setCallStatus("PBX call queued");
       setCallsMadeToday((current) => current + 1);
-      setLastMessage(payload.message || "CRM event bound. Call pending PBX activation");
+      setLastMessage(payload.message || "PBX call queued successfully");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to bind CRM call event";
       setLastMessage(message);

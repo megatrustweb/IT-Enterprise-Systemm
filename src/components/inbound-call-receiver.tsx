@@ -19,6 +19,10 @@ type OutboundCallDetail = {
 
 type SipModule = typeof import("sip.js");
 
+type SipUserAgentInstance = {
+  isConnected?: () => boolean;
+};
+
 type SipInvitation = {
   remoteIdentity?: {
     displayName?: string;
@@ -43,8 +47,15 @@ type SipInvitation = {
 };
 
 const defaultConfig = {
-  websocketServer: "wss://10.10.2.11:8089/ws",
-  domain: "10.10.2.11",
+  websocketServers: (
+    process.env.NEXT_PUBLIC_FREEPBX_WS_URLS ||
+    process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
+    "wss://10.10.2.11:8089/ws,ws://10.10.2.11:8088/ws,ws://10.10.2.11:8089/ws"
+  )
+    .split(",")
+    .map((server) => server.trim())
+    .filter(Boolean),
+  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || "10.10.2.11",
   ringGroup: "3333",
   password: "WebRTC@Password2026",
   displayName: "IT Agent",
@@ -53,11 +64,13 @@ const defaultConfig = {
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
+  m_5000: "10012",
 };
 
 const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
+  "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
 };
 
 function getMappedExtensionFromUsername() {
@@ -349,43 +362,62 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
       const SIP = sipModuleRef.current ?? (await import("sip.js"));
       sipModuleRef.current = SIP;
 
-      const uri = SIP.UserAgent.makeURI(
-        `sip:${effectiveExtension}@${defaultConfig.domain}`,
-      );
+      const uri = SIP.UserAgent.makeURI(`sip:${effectiveExtension}@${defaultConfig.domain}`);
 
       if (!uri) {
         throw new Error("Unable to build SIP URI.");
       }
 
-      const userAgent = new SIP.UserAgent({
-        uri,
-        transportOptions: {
-          server: defaultConfig.websocketServer,
-        },
-        authorizationUsername: effectiveExtension,
-        authorizationPassword,
-        displayName: defaultConfig.displayName,
-        delegate: {
-          onInvite: (invitation) => {
-            const sipInvitation = invitation as unknown as SipInvitation;
-            activeUiHandlers?.handleInvite(sipInvitation, SIP);
-          },
-        },
-        sessionDescriptionHandlerFactoryOptions: {
-          peerConnectionConfiguration: {
-            iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }],
-          },
-        },
-      });
+      let lastRegistrationError: unknown = null;
 
-      const registerer = new SIP.Registerer(userAgent);
-      userAgentRef.current = userAgent;
-      registererRef.current = registerer;
-      sharedUserAgent = userAgent;
-      sharedRegisterer = registerer;
+      for (const websocketServer of defaultConfig.websocketServers) {
+        try {
+          setCallStatus(`Connecting to FreePBX WebSocket (${websocketServer})...`);
 
-      await userAgent.start();
-      await registerer.register();
+          const userAgent = new SIP.UserAgent({
+            uri,
+            transportOptions: {
+              server: websocketServer,
+            },
+            authorizationUsername: effectiveExtension,
+            authorizationPassword,
+            displayName: defaultConfig.displayName,
+            delegate: {
+              onInvite: (invitation) => {
+                const sipInvitation = invitation as unknown as SipInvitation;
+                activeUiHandlers?.handleInvite(sipInvitation, SIP);
+              },
+            },
+            sessionDescriptionHandlerFactoryOptions: {
+              peerConnectionConfiguration: {
+                iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }],
+              },
+            },
+          });
+
+          const registerer = new SIP.Registerer(userAgent);
+          userAgentRef.current = userAgent;
+          registererRef.current = registerer;
+          sharedUserAgent = userAgent;
+          sharedRegisterer = registerer;
+
+          await userAgent.start();
+          await registerer.register();
+          lastRegistrationError = null;
+          break;
+        } catch (error) {
+          lastRegistrationError = error;
+          console.warn(
+            `[InboundCallReceiver] registration failed on ${websocketServer}`,
+            error,
+          );
+          await cleanupSip({ fullStop: true });
+        }
+      }
+
+      if (lastRegistrationError) {
+        throw lastRegistrationError;
+      }
 
       registeredExtensionRef.current = effectiveExtension;
       sharedRegisteredExtension = effectiveExtension;
@@ -477,10 +509,21 @@ export function InboundCallReceiver({ showPanel = true }: InboundCallReceiverPro
         const SIP = sipModuleRef.current ?? (await import("sip.js"));
         sipModuleRef.current = SIP;
 
-        const userAgent = userAgentRef.current || sharedUserAgent;
+        let userAgent = (userAgentRef.current || sharedUserAgent) as SipUserAgentInstance | null;
         if (!userAgent) {
           setCallStatus("Outbound call failed: SIP line is not registered yet.");
           return;
+        }
+
+        if (userAgent.isConnected && !userAgent.isConnected()) {
+          setCallStatus("SIP line is reconnecting. Please try the call again in a moment.");
+          await registerAgent(extension, { force: true });
+          userAgent = (userAgentRef.current || sharedUserAgent) as SipUserAgentInstance | null;
+
+          if (!userAgent?.isConnected?.()) {
+            setCallStatus("Outbound call blocked: SIP WebSocket is not connected.");
+            return;
+          }
         }
 
         const targetUri = SIP.UserAgent.makeURI(
