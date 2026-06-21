@@ -76,6 +76,22 @@ function formatDuration(totalSeconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function normalizeDialNumber(input: string): string {
+  const digits = String(input || "").replace(/\D/g, "");
+
+  if (!digits) return "";
+
+  if (digits.startsWith("2")) {
+    return digits;
+  }
+
+  if (digits.startsWith("0")) {
+    return `2${digits.slice(1)}`;
+  }
+
+  return digits;
+}
+
 function mapCrmLead(record: any, index: number): Lead {
   const cityPool = ["Riyadh", "Jeddah", "Dammam"];
   const phone = record.phoneMobile || record.phoneWork || record.mobile || "";
@@ -220,6 +236,12 @@ export default function AgentCallCenterPage() {
   const startCall = async (lead: Lead) => {
     if (!lead.phone || dialingLeadId) return;
 
+    const normalizedDialNumber = normalizeDialNumber(lead.phone);
+    if (!normalizedDialNumber) {
+      setLastMessage("Customer phone number is not available.");
+      return;
+    }
+
     setDialingLeadId(lead.id);
     setLastMessage(null);
     setLastContactedLead(lead);
@@ -236,29 +258,28 @@ export default function AgentCallCenterPage() {
     ]);
 
     try {
-      const response = await fetch("/api/crm/call/originate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...agentHeaders,
-        },
-        body: JSON.stringify({
-          leadId: lead.id,
-          leadName: lead.name,
-          leadPhone: lead.phone,
-          agentExtension,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.message || `Originate failed with ${response.status}`);
+      if (process.env.NODE_ENV !== "production") {
+        console.info("[Agent Cockpit] Lead outbound call", {
+          originalNumber: lead.phone,
+          normalizedDialNumber,
+          extension: agentExtension,
+        });
       }
+
+      window.dispatchEvent(
+        new CustomEvent("ops:sip-outbound-call", {
+          detail: {
+            ext: normalizedDialNumber,
+            name: lead.name,
+          },
+        }),
+      );
 
       setActiveCall({ lead, startedAt: Date.now() });
       setAgentStatus("Busy");
-      setCallStatus("PBX call queued");
+      setCallStatus("SIP call queued");
       setCallsMadeToday((current) => current + 1);
-      setLastMessage(payload.message || "PBX call queued successfully");
+      setLastMessage("Outbound SIP call request sent.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to bind CRM call event";
       setLastMessage(message);
