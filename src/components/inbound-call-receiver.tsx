@@ -211,6 +211,13 @@ export function InboundCallReceiver({
   const setNextCallState = (nextState: CallState) => {
     callStateRef.current = nextState;
     setCallState(nextState);
+    window.dispatchEvent(
+      new CustomEvent("ops:sip-call-state", {
+        detail: {
+          state: nextState,
+        },
+      }),
+    );
   };
 
   const stopCurrentRingBurst = () => {

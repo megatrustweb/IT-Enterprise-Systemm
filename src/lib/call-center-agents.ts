@@ -2,6 +2,7 @@ export type CallCenterAgentProfile = {
   username: string;
   displayName: string;
   suiteCrmUserId: string | null;
+  suiteCrmAssignedAliases?: string[];
   extension: string;
 };
 
@@ -11,6 +12,19 @@ export const CALL_CENTER_AGENT_PROFILES: Record<string, CallCenterAgentProfile> 
     displayName: "Noura Raafat",
     suiteCrmUserId: "1b486929-d514-01ae-0141-6a36a5c7e935",
     extension: "10012",
+  },
+  m_4058: {
+    username: "m_4058",
+    displayName: "Mariam Mohamed",
+    suiteCrmUserId: "a163c176-8be0-b7a6-4d65-6a38389a9976",
+    suiteCrmAssignedAliases: ["Marim Sanad"],
+    extension: "20",
+  },
+  m_748: {
+    username: "m_748",
+    displayName: "Esraa Ahmed",
+    suiteCrmUserId: "c47dc84e-0cf4-f396-d6ee-6a382241005b",
+    extension: "10010",
   },
 };
 
@@ -39,9 +53,10 @@ export function resolveCallCenterAgentProfile(input: ResolveAgentProfileInput = 
       registryProfile?.displayName ||
       username,
     suiteCrmUserId:
-      String(input.suiteCrmUserId || "").trim() ||
       registryProfile?.suiteCrmUserId ||
+      String(input.suiteCrmUserId || "").trim() ||
       null,
+    suiteCrmAssignedAliases: registryProfile?.suiteCrmAssignedAliases || [],
     extension:
       String(input.extension || "").trim() ||
       registryProfile?.extension ||
