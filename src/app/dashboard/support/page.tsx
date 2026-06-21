@@ -20,6 +20,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import { usePathname } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase";
 
@@ -221,7 +222,9 @@ function CountdownBadge({ target }: { target: string | null }) {
 
 export default function SupportPage() {
   const { language } = useLanguage();
+  const pathname = usePathname();
   const isAr = language === "ar";
+  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-egy");
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [employee, setEmployee] = useState<Employee | null>(null);
@@ -240,10 +243,14 @@ export default function SupportPage() {
   const [mobileDialNumber, setMobileDialNumber] = useState("");
 
   const copy = {
-    pageTitle: isAr
+    pageTitle: isCallCenterEgyPage
+      ? "Call Center EGY"
+      : isAr
       ? "Ù…Ø±ÙƒØ² Ø§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ ÙˆØ·Ù„Ø¨Ø§Øª Ø§Ù„ØµÙŠØ§Ù†Ø©"
       : "IT Support & Maintenance Requests",
-    pageDescription: isAr
+    pageDescription: isCallCenterEgyPage
+      ? "Egypt call center workspace using the current internal calling bridge and ticket monitoring layout."
+      : isAr
       ? `Ù…Ø±Ø­Ø¨Ø§Ù‹ ${employee?.full_name ?? "Ø¨Ùƒ"}ØŒ Ø§Ø®ØªØ± Ù†ÙˆØ¹ Ø§Ù„Ù…Ø´ÙƒÙ„Ø© ÙˆØ³Ø¬Ù„ Ø·Ù„Ø¨Ùƒ Ù„ÙŠØªÙ… ØªÙˆØ¬ÙŠÙ‡Ù‡ Ø¥Ù„Ù‰ ÙØ±ÙŠÙ‚ Ø§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ ÙˆÙ…ØªØ§Ø¨Ø¹Ø© Ø­Ø§Ù„Ø© SLA Ù„Ø­Ø¸ÙŠØ§Ù‹.`
       : `Welcome ${employee?.full_name ?? "there"}, choose the issue type and submit your request so the IT team can track the SLA in real time.`,
     operationalState: isAr ? "Ø§Ù„Ø­Ø§Ù„Ø© Ø§Ù„ØªØ´ØºÙŠÙ„ÙŠØ©" : "Operational Status",
@@ -570,7 +577,7 @@ export default function SupportPage() {
           <div>
             <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-100">
               <Headphones className="h-3.5 w-3.5" />
-              ITSM Support Hub
+              {isCallCenterEgyPage ? "Call Center EGY" : "ITSM Support Hub"}
             </p>
             <h1 className="neon-title text-2xl font-bold text-slate-50 sm:text-4xl">
               {copy.pageTitle}

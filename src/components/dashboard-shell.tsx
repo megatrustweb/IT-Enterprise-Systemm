@@ -65,7 +65,6 @@ const itStaffAllowedPaths = [
   "/dashboard/employees",
   "/dashboard/assets",
   "/dashboard/support",
-  "/dashboard/call-center-egy",
 ];
 
 const m3002AllowedPaths = [
@@ -75,6 +74,8 @@ const m3002AllowedPaths = [
 ];
 
 const m5000AllowedPaths = ["/dashboard/agent"];
+const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
+const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy"];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   {
@@ -156,6 +157,9 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
   m_5000: "10012",
+  m_4058: "20",
+  m_748: "10010",
+  m_4085: "10",
 };
 
 function isDashboardPathAllowed(pathname: string, allowedPaths: string[]) {
@@ -365,8 +369,13 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }, [router]);
 
   const isM5000AgentUser = sessionUsername === "m_5000";
+  const isCallCenterEgyOnlyUser = Boolean(
+    sessionUsername && callCenterEgyOnlyUsernames.includes(sessionUsername),
+  );
   const currentAllowedPaths = isM5000AgentUser
     ? m5000AllowedPaths
+    : isCallCenterEgyOnlyUser
+      ? callCenterEgyAllowedPaths
     : userRole === "it_staff" && sessionUsername === "m_3002"
       ? m3002AllowedPaths
       : itStaffAllowedPaths;
@@ -380,15 +389,23 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }, [isAuthorized, isM5000AgentUser, pathname, router]);
 
   useEffect(() => {
-    if (!isAuthorized || userRole !== "employee" || isM5000AgentUser) return;
+    if (!isAuthorized || !isCallCenterEgyOnlyUser) return;
 
-    if (pathname !== "/dashboard/support" && pathname !== "/dashboard/call-center-egy") {
-      router.replace("/dashboard/support");
+    if (!isDashboardPathAllowed(pathname, callCenterEgyAllowedPaths)) {
+      router.replace("/dashboard/call-center-egy");
     }
-  }, [isAuthorized, isM5000AgentUser, pathname, router, userRole]);
+  }, [isAuthorized, isCallCenterEgyOnlyUser, pathname, router]);
 
   useEffect(() => {
-    if (!isAuthorized || userRole !== "it_staff" || isM5000AgentUser) return;
+    if (!isAuthorized || userRole !== "employee" || isM5000AgentUser || isCallCenterEgyOnlyUser) return;
+
+    if (pathname !== "/dashboard/support") {
+      router.replace("/dashboard/support");
+    }
+  }, [isAuthorized, isCallCenterEgyOnlyUser, isM5000AgentUser, pathname, router, userRole]);
+
+  useEffect(() => {
+    if (!isAuthorized || userRole !== "it_staff" || isM5000AgentUser || isCallCenterEgyOnlyUser) return;
 
     if (
       pathname === "/" ||
@@ -396,7 +413,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     ) {
       router.replace(currentAllowedPaths[0] || "/dashboard");
     }
-  }, [currentAllowedPaths, isAuthorized, isM5000AgentUser, pathname, router, userRole]);
+  }, [currentAllowedPaths, isAuthorized, isCallCenterEgyOnlyUser, isM5000AgentUser, pathname, router, userRole]);
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "it_staff") return;
@@ -594,6 +611,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   if (!isAuthorized) return null;
   if (
+    isCallCenterEgyOnlyUser &&
+    !isDashboardPathAllowed(pathname, callCenterEgyAllowedPaths)
+  ) {
+    return null;
+  }
+  if (
     isM5000AgentUser &&
     !isDashboardPathAllowed(pathname, m5000AllowedPaths)
   ) {
@@ -602,8 +625,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   if (
     userRole === "employee" &&
     !isM5000AgentUser &&
-    pathname !== "/dashboard/support" &&
-    pathname !== "/dashboard/call-center-egy"
+    !isCallCenterEgyOnlyUser &&
+    pathname !== "/dashboard/support"
   ) {
     return null;
   }
@@ -617,12 +640,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }
 
   const visibleNavItems =
-    isM5000AgentUser
+    isCallCenterEgyOnlyUser
+      ? navItemsConfig.filter((item) => item.href === "/dashboard/call-center-egy")
+      : isM5000AgentUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
       : userRole === "employee"
-      ? navItemsConfig.filter((item) =>
-          ["/dashboard/support", "/dashboard/call-center-egy"].includes(item.href),
-        )
+      ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
       : userRole === "it_staff"
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
@@ -760,9 +783,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                               ? "مساحة عمل الوكلاء والاتصال بالعملاء"
                               : "Agent leads, notes, and click-to-call"
                             : item.href === "/dashboard/call-center-egy"
-                              ? language === "ar"
-                                ? "Ù…Ø³Ø§Ø­Ø© Ø§Ù„ÙƒÙˆÙ„ Ø³Ù†ØªØ± Ø§Ù„Ù…ØµØ±ÙŠ Ø¨Ù†ÙØ³ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ø¯Ø¹Ù…"
-                                : "Egypt call center workspace with the same support settings"
+                              ? "Egypt call center workspace with mapped outbound extensions"
                               : t[item.descriptionKey as keyof typeof t]}
                     </span>
                   </span>
@@ -993,7 +1014,10 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               </div>
             </div>
           )}
-          <InboundCallReceiver showPanel={false} />
+          <InboundCallReceiver
+            showPanel={false}
+            incomingEnabled={!isCallCenterEgyOnlyUser}
+          />
           {children}
         </motion.section>
       </div>
