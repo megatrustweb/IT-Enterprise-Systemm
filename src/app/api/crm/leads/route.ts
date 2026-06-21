@@ -3,6 +3,7 @@ import {
   createCrmDbRecord,
   fetchCrmDbModule,
   resolveSuiteCrmAssignedUserId,
+  resolveSuiteCrmAssignedUserIds,
 } from "@/lib/suitecrm-db";
 
 export const runtime = "nodejs";
@@ -11,14 +12,20 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const startedAt = Date.now();
   const searchParams = request.nextUrl.searchParams;
-  const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 500);
+  const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 2000);
+  const sessionUsername = request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000";
+  const explicitSuiteCrmUserId = request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId");
   const assignedUserId = resolveSuiteCrmAssignedUserId(
-    request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000",
-    request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId"),
+    sessionUsername,
+    explicitSuiteCrmUserId,
+  );
+  const assignedUserIds = resolveSuiteCrmAssignedUserIds(
+    sessionUsername,
+    explicitSuiteCrmUserId,
   );
 
   try {
-    if (!assignedUserId) {
+    if (!assignedUserIds.length) {
       return NextResponse.json(
         {
           ok: false,
@@ -32,13 +39,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const result = await fetchCrmDbModule("leads", limit, { assignedUserId });
+    const result = await fetchCrmDbModule("leads", limit, { assignedUserId, assignedUserIds });
     const leads = result.records.map((record) => {
       const attrs = record.attributes;
       const firstName = String(attrs.first_name || "");
       const lastName = String(attrs.last_name || "");
       const name = String(attrs.name || `${firstName} ${lastName}`.trim() || "SuiteCRM Lead");
-      const phone = String(attrs.phone_mobile || attrs.phone || "");
+      const phone = String(
+        attrs.phone_mobile ||
+          attrs.phone_work ||
+          attrs.phone_home ||
+          attrs.phone_other ||
+          attrs.phone ||
+          "",
+      );
       const description = String(attrs.description || "");
 
       return {
@@ -46,6 +60,9 @@ export async function GET(request: NextRequest) {
         name,
         phone,
         phoneMobile: phone,
+        phoneWork: String(attrs.phone_work || ""),
+        phoneHome: String(attrs.phone_home || ""),
+        phoneOther: String(attrs.phone_other || ""),
         city: String(attrs.primary_address_city || attrs.city || "Riyadh"),
         status: String(attrs.status || "New"),
         description,
@@ -63,6 +80,7 @@ export async function GET(request: NextRequest) {
         source: "suitecrm-mariadb-direct",
         table: "leads",
         assignedUserId,
+        assignedUserIds,
         limit,
       },
       links: null,

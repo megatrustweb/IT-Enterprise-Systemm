@@ -17,10 +17,29 @@ export function resolveSuiteCrmAssignedUserId(
   sessionUsername?: string | null,
   explicitSuiteCrmUserId?: string | null,
 ) {
+  const mappedProfile = resolveCallCenterAgentProfile({ username: sessionUsername });
+  if (mappedProfile.suiteCrmUserId) return mappedProfile.suiteCrmUserId;
+
   const explicitId = String(explicitSuiteCrmUserId || "").trim();
   if (explicitId) return explicitId;
 
-  return resolveCallCenterAgentProfile({ username: sessionUsername }).suiteCrmUserId;
+  return null;
+}
+
+export function resolveSuiteCrmAssignedUserIds(
+  sessionUsername?: string | null,
+  explicitSuiteCrmUserId?: string | null,
+) {
+  const mappedProfile = resolveCallCenterAgentProfile({ username: sessionUsername });
+  const ids = [
+    mappedProfile.suiteCrmUserId,
+    ...(mappedProfile.suiteCrmAssignedAliases || []),
+    explicitSuiteCrmUserId,
+  ]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean);
+
+  return Array.from(new Set(ids));
 }
 
 type DbModuleConfig = {
@@ -91,6 +110,9 @@ const moduleConfig: Record<CrmModuleKey, DbModuleConfig> = {
       "status",
       "lead_source",
       "phone_mobile",
+      "phone_work",
+      "phone_home",
+      "phone_other",
       "primary_address_city",
       "description",
       "date_entered",
@@ -103,6 +125,9 @@ const moduleConfig: Record<CrmModuleKey, DbModuleConfig> = {
       "status",
       "lead_source",
       "phone_mobile",
+      "phone_work",
+      "phone_home",
+      "phone_other",
       "primary_address_city",
       "assigned_user_id",
       "description",
@@ -215,9 +240,14 @@ export async function testCrmDbConnection() {
 
 type CrmDbScopeOptions = {
   assignedUserId?: string | null;
+  assignedUserIds?: string[];
 };
 
-function buildWhereClause(columns: Set<string>, assignedUserId?: string | null) {
+function buildWhereClause(
+  columns: Set<string>,
+  assignedUserId?: string | null,
+  assignedUserIds?: string[],
+) {
   const whereParts: string[] = [];
   const params: unknown[] = [];
 
@@ -225,9 +255,23 @@ function buildWhereClause(columns: Set<string>, assignedUserId?: string | null) 
     whereParts.push(`c.${quoteIdentifier("deleted")} = 0`);
   }
 
-  if (assignedUserId && columns.has("assigned_user_id")) {
-    whereParts.push(`c.${quoteIdentifier("assigned_user_id")} = ?`);
-    params.push(assignedUserId);
+  const scopedUserIds = Array.from(
+    new Set([
+      String(assignedUserId || "").trim(),
+      ...(assignedUserIds || []).map((id) => String(id || "").trim()),
+    ].filter(Boolean)),
+  );
+
+  if (scopedUserIds.length && columns.has("assigned_user_id")) {
+    if (scopedUserIds.length === 1) {
+      whereParts.push(`c.${quoteIdentifier("assigned_user_id")} = ?`);
+      params.push(scopedUserIds[0]);
+    } else {
+      whereParts.push(
+        `c.${quoteIdentifier("assigned_user_id")} in (${scopedUserIds.map(() => "?").join(", ")})`,
+      );
+      params.push(...scopedUserIds);
+    }
   }
 
   return {
@@ -240,9 +284,9 @@ export async function fetchCrmDbModule(module: CrmModuleKey, limit = 100, option
   const config = moduleConfig[module];
   const columns = await getTableColumns(config.table);
   const selectColumns = config.defaultSelect.filter((column) => columns.has(column));
-  const whereClause = buildWhereClause(columns, options.assignedUserId);
+  const whereClause = buildWhereClause(columns, options.assignedUserId, options.assignedUserIds);
   const orderClause = columns.has("date_entered") ? `order by c.${quoteIdentifier("date_entered")} desc` : "";
-  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
+  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 2000);
   const accountsColumns = await getTableColumns("accounts").catch(() => new Set<string>());
   const hasAccountName = accountsColumns.has("name");
   const contactsBridgeColumns = await getTableColumns("accounts_contacts").catch(() => new Set<string>());
