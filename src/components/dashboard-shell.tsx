@@ -65,6 +65,7 @@ const itStaffAllowedPaths = [
   "/dashboard/employees",
   "/dashboard/assets",
   "/dashboard/support",
+  "/dashboard/call-center-egy",
 ];
 
 const m3002AllowedPaths = [
@@ -313,6 +314,17 @@ const navItemsConfig: NavItem[] = [
       "hover:border-cyan-300/50 hover:bg-cyan-500/10 hover:text-cyan-100",
     iconClass: "text-cyan-300",
   },
+  {
+    href: "/dashboard/call-center-egy",
+    labelKey: "callCenterEgyNav",
+    descriptionKey: "callCenterEgyDescription",
+    icon: PhoneCall,
+    activeClass:
+      "border-emerald-300/70 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.3)]",
+    hoverClass:
+      "hover:border-emerald-300/50 hover:bg-emerald-500/10 hover:text-emerald-100",
+    iconClass: "text-emerald-300",
+  },
 ];
 
 export default function DashboardShell({ children }: DashboardShellProps) {
@@ -370,7 +382,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   useEffect(() => {
     if (!isAuthorized || userRole !== "employee" || isM5000AgentUser) return;
 
-    if (pathname !== "/dashboard/support") {
+    if (pathname !== "/dashboard/support" && pathname !== "/dashboard/call-center-egy") {
       router.replace("/dashboard/support");
     }
   }, [isAuthorized, isM5000AgentUser, pathname, router, userRole]);
@@ -388,7 +400,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   useEffect(() => {
     if (!isAuthorized || userRole !== "it_staff") return;
-    if (pathname.startsWith("/dashboard/support")) return;
+    if (pathname.startsWith("/dashboard/support") || pathname.startsWith("/dashboard/call-center-egy")) return;
 
     const refreshTimer = window.setInterval(() => {
       router.refresh();
@@ -587,7 +599,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   ) {
     return null;
   }
-  if (userRole === "employee" && !isM5000AgentUser && pathname !== "/dashboard/support") return null;
+  if (
+    userRole === "employee" &&
+    !isM5000AgentUser &&
+    pathname !== "/dashboard/support" &&
+    pathname !== "/dashboard/call-center-egy"
+  ) {
+    return null;
+  }
   if (
     userRole === "it_staff" &&
     !isM5000AgentUser &&
@@ -601,7 +620,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     isM5000AgentUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
       : userRole === "employee"
-      ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
+      ? navItemsConfig.filter((item) =>
+          ["/dashboard/support", "/dashboard/call-center-egy"].includes(item.href),
+        )
       : userRole === "it_staff"
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
@@ -717,6 +738,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                           ? language === "ar"
                             ? "الكول سنتر"
                             : "Call Center Workplace"
+                        : item.href === "/dashboard/call-center-egy"
+                          ? "Call Center EGY"
                           : t[item.labelKey as keyof typeof t]}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-slate-400">
@@ -736,7 +759,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                             ? language === "ar"
                               ? "مساحة عمل الوكلاء والاتصال بالعملاء"
                               : "Agent leads, notes, and click-to-call"
-                            : t[item.descriptionKey as keyof typeof t]}
+                            : item.href === "/dashboard/call-center-egy"
+                              ? language === "ar"
+                                ? "Ù…Ø³Ø§Ø­Ø© Ø§Ù„ÙƒÙˆÙ„ Ø³Ù†ØªØ± Ø§Ù„Ù…ØµØ±ÙŠ Ø¨Ù†ÙØ³ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ø¯Ø¹Ù…"
+                                : "Egypt call center workspace with the same support settings"
+                              : t[item.descriptionKey as keyof typeof t]}
                     </span>
                   </span>
                 </Link>
