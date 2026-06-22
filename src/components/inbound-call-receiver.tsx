@@ -53,27 +53,34 @@ const defaultConfig = {
     .split(",")
     .map((server) => server.trim())
     .filter(Boolean),
-  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || "10.10.2.11",
+  domain: "10.10.2.11",
   ringGroup: "3333",
   password: "WebRTC@Password2026",
   displayName: "IT Agent",
 };
 
+const M5000_EXTENSION = "1010";
+const M5000_REQUIRED_WS_URL = "wss://5.9.246.221:8089/ws";
+const M5000_REQUIRED_DOMAIN = "5.9.246.221";
+const M5000_EXPECTED_SECRET = "Mega@1010#2026";
+const M5000_SECRET_ERROR =
+  "SIP secret is missing or incorrect for extension 1010. Please check Vercel environment variables and redeploy.";
+
 const m5000Config = {
   websocketServers: (
     process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
-    "ws://5.9.246.221:8088/ws"
+    M5000_REQUIRED_WS_URL
   )
     .split(",")
     .map((server) => server.trim())
     .filter(Boolean),
-  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || "5.9.246.221",
+  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || M5000_REQUIRED_DOMAIN,
 };
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
-  m_5000: "1010",
+  m_5000: M5000_EXTENSION,
   m_4058: "20",
   m_748: "10010",
   m_4085: "10",
@@ -83,7 +90,7 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
   "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
-  "1010": process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "",
+  [M5000_EXTENSION]: process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "Ea5608300Ea@",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "Ea5608300Ea@",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "1234567890",
@@ -137,6 +144,44 @@ function normalizeDialNumber(input: string): string {
 
 function shouldNormalizeGatewayDialing() {
   return getCurrentUsername() === "m_5000";
+}
+
+function validateM5000SipConfig(extension: string, connectionConfig: typeof m5000Config) {
+  if (getCurrentUsername() !== "m_5000") {
+    return null;
+  }
+
+  const secret = SIP_SECRET_BY_EXTENSION[M5000_EXTENSION] || "";
+  const websocketUrl = connectionConfig.websocketServers[0] || "";
+  const checks = {
+    extension: extension === M5000_EXTENSION,
+    domain: connectionConfig.domain === M5000_REQUIRED_DOMAIN,
+    websocketUrl: websocketUrl === M5000_REQUIRED_WS_URL,
+    secretExists: secret.length > 0,
+    secretMatches: secret === M5000_EXPECTED_SECRET,
+  };
+
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[InboundCallReceiver] m_5000 SIP config validation", {
+      extension,
+      domain: connectionConfig.domain,
+      websocketUrl,
+      secretExists: checks.secretExists,
+      secretLength: secret.length,
+    });
+  }
+
+  if (
+    !checks.extension ||
+    !checks.domain ||
+    !checks.websocketUrl ||
+    !checks.secretExists ||
+    !checks.secretMatches
+  ) {
+    return M5000_SECRET_ERROR;
+  }
+
+  return null;
 }
 
 function extractCaller(invitation: SipInvitation): CallerInfo {
@@ -409,6 +454,12 @@ export function InboundCallReceiver({
     const effectiveExtension = (forcedMappedExtension || nextExtension || "102").replace(/[^\d]/g, "");
     const authorizationPassword = getAuthorizationPassword(effectiveExtension);
     const connectionConfig = getSipConnectionConfig();
+    const m5000ConfigError = validateM5000SipConfig(effectiveExtension, connectionConfig);
+
+    if (m5000ConfigError) {
+      setCallStatus(m5000ConfigError);
+      return;
+    }
 
     if (!authorizationPassword) {
       setCallStatus(`Registration blocked: missing SIP secret for extension ${effectiveExtension}.`);
@@ -628,6 +679,14 @@ export function InboundCallReceiver({
         }
 
         const connectionConfig = getSipConnectionConfig();
+        const currentExtension = registeredExtensionRef.current || extension;
+        const m5000ConfigError = validateM5000SipConfig(currentExtension, connectionConfig);
+
+        if (m5000ConfigError) {
+          setCallStatus(m5000ConfigError);
+          return;
+        }
+
         const targetUri = SIP.UserAgent.makeURI(
           `sip:${targetExtension}@${connectionConfig.domain}`,
         );
@@ -640,7 +699,7 @@ export function InboundCallReceiver({
           console.info("[InboundCallReceiver] Outbound dial", {
             originalNumber: originalTarget,
             normalizedNumber: targetExtension,
-            extension: registeredExtensionRef.current || extension,
+            extension: currentExtension,
             websocketUrl: connectionConfig.websocketServers[0],
             domain: connectionConfig.domain,
           });
