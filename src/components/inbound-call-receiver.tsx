@@ -19,6 +19,14 @@ type OutboundCallDetail = {
 
 type OutboundCallState = "Calling" | "Ringing" | "Connected" | "Ended" | "Failed";
 
+type MediaDiagnostics = {
+  microphonePermissionGranted: boolean;
+  localAudioTrackAttached: boolean;
+  localRtpSending: boolean;
+  remoteAudioTrackReceived: boolean;
+  remoteAudioPlaying: boolean;
+};
+
 type SipModule = typeof import("sip.js");
 
 type SipUserAgentInstance = {
@@ -249,6 +257,14 @@ function normalizeSessionState(state: unknown) {
   return String(state || "").toLowerCase();
 }
 
+const emptyMediaDiagnostics: MediaDiagnostics = {
+  microphonePermissionGranted: false,
+  localAudioTrackAttached: false,
+  localRtpSending: false,
+  remoteAudioTrackReceived: false,
+  remoteAudioPlaying: false,
+};
+
 let sipCleanupBarrier: Promise<void> = Promise.resolve();
 let sharedUserAgent: unknown = null;
 let sharedRegisterer: unknown = null;
@@ -278,12 +294,15 @@ export function InboundCallReceiver({
   const [callState, setCallState] = useState<CallState>("idle");
   const [callDirection, setCallDirection] = useState<CallDirection>("inbound");
   const [callDuration, setCallDuration] = useState(0);
+  const [mediaDiagnostics, setMediaDiagnostics] =
+    useState<MediaDiagnostics>(emptyMediaDiagnostics);
 
   const sipModuleRef = useRef<SipModule | null>(null);
   const userAgentRef = useRef<unknown>(null);
   const registererRef = useRef<unknown>(null);
   const incomingCallRef = useRef<SipInvitation | null>(null);
   const currentSessionRef = useRef<SipInvitation | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const callTimerRef = useRef<number | null>(null);
   const outboundDialTimeoutRef = useRef<number | null>(null);
@@ -416,10 +435,184 @@ export function InboundCallReceiver({
     ringtoneIntervalRef.current = window.setInterval(playRingBurst, 1800);
   };
 
+  const setMediaFlag = (key: keyof MediaDiagnostics, value: boolean) => {
+    setMediaDiagnostics((current) => ({ ...current, [key]: value }));
+  };
+
+  const stopLocalAudioStream = () => {
+    localStreamRef.current?.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        // Track may already be stopped by the browser.
+      }
+    });
+    localStreamRef.current = null;
+  };
+
+  const requestLocalAudioStream = async () => {
+    const localStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    });
+
+    localStreamRef.current = localStream;
+    localStream.getAudioTracks().forEach((track) => {
+      track.enabled = true;
+    });
+    setMediaFlag("microphonePermissionGranted", true);
+    return localStream;
+  };
+
+  const getPeerConnection = (session: SipInvitation) =>
+    session.sessionDescriptionHandler?.peerConnection || null;
+
+  const installRemoteAudioHandler = (session: SipInvitation) => {
+    const pc = getPeerConnection(session);
+    if (!pc) return;
+
+    pc.ontrack = (event) => {
+      if (event.track.kind !== "audio") return;
+
+      setMediaFlag("remoteAudioTrackReceived", true);
+      const audio = remoteAudioRef.current || (document.getElementById("remoteAudio") as HTMLAudioElement | null);
+      if (!audio) return;
+
+      const remoteStream = event.streams?.[0] || new MediaStream([event.track]);
+      audio.srcObject = remoteStream;
+      audio.autoplay = true;
+      audio.muted = false;
+      void audio
+        .play()
+        .then(() => setMediaFlag("remoteAudioPlaying", true))
+        .catch((error) => {
+          console.error("Remote audio autoplay failed", error);
+          setMediaFlag("remoteAudioPlaying", false);
+        });
+    };
+  };
+
+  const attachRemoteAudioWithDiagnostics = (session: SipInvitation) => {
+    const pc = getPeerConnection(session);
+    const audio = remoteAudioRef.current || (document.getElementById("remoteAudio") as HTMLAudioElement | null);
+    if (!pc || !audio) return;
+
+    installRemoteAudioHandler(session);
+    const remoteStream = new MediaStream();
+    pc.getReceivers().forEach((receiver) => {
+      if (receiver.track?.kind === "audio") {
+        setMediaFlag("remoteAudioTrackReceived", true);
+        remoteStream.addTrack(receiver.track);
+      }
+    });
+
+    if (!remoteStream.getAudioTracks().length) return;
+
+    audio.srcObject = remoteStream;
+    audio.autoplay = true;
+    audio.muted = false;
+    void audio
+      .play()
+      .then(() => setMediaFlag("remoteAudioPlaying", true))
+      .catch((error) => {
+        console.error("Remote audio autoplay failed", error);
+        setMediaFlag("remoteAudioPlaying", false);
+      });
+  };
+
+  const logPeerConnectionSenders = (pc: RTCPeerConnection) => {
+    console.log(
+      "PeerConnection senders",
+      pc.getSenders().map((sender) => ({
+        kind: sender.track?.kind,
+        enabled: sender.track?.enabled,
+        readyState: sender.track?.readyState,
+        label: sender.track?.label,
+      })),
+    );
+  };
+
+  const attachLocalAudioTrack = async (session: SipInvitation) => {
+    const pc = getPeerConnection(session);
+    const localAudioTrack = localStreamRef.current?.getAudioTracks()?.[0];
+
+    if (!pc) {
+      console.error("No peerConnection found for local audio attachment");
+      return false;
+    }
+
+    installRemoteAudioHandler(session);
+
+    if (localAudioTrack) {
+      const existingAudioSender = pc.getSenders().find((sender) => sender.track?.kind === "audio");
+
+      if (existingAudioSender) {
+        await existingAudioSender.replaceTrack(localAudioTrack);
+      } else if (localStreamRef.current) {
+        pc.addTrack(localAudioTrack, localStreamRef.current);
+      }
+
+      localAudioTrack.enabled = true;
+    }
+
+    const senders = pc.getSenders();
+    const audioSender = senders.find((sender) => sender.track?.kind === "audio");
+
+    if (!audioSender || !audioSender.track) {
+      console.error("No local audio sender found on peerConnection");
+      setMediaFlag("localAudioTrackAttached", false);
+      logPeerConnectionSenders(pc);
+      return false;
+    }
+
+    audioSender.track.enabled = true;
+    console.log(
+      "Local audio track enabled:",
+      audioSender.track.label,
+      audioSender.track.readyState,
+    );
+    setMediaFlag("localAudioTrackAttached", true);
+    logPeerConnectionSenders(pc);
+    return true;
+  };
+
+  const logRtpStatsLater = (session: SipInvitation) => {
+    const pc = getPeerConnection(session);
+    if (!pc) return;
+
+    window.setTimeout(() => {
+      if (currentSessionRef.current !== session) return;
+
+      void pc.getStats().then((stats) => {
+        stats.forEach((report) => {
+          if (report.type === "outbound-rtp" && report.kind === "audio") {
+            console.log("Outbound audio RTP stats:", {
+              packetsSent: report.packetsSent,
+              bytesSent: report.bytesSent,
+            });
+            setMediaFlag("localRtpSending", Number(report.packetsSent || 0) > 0);
+          }
+          if (report.type === "inbound-rtp" && report.kind === "audio") {
+            console.log("Inbound audio RTP stats:", {
+              packetsReceived: report.packetsReceived,
+              bytesReceived: report.bytesReceived,
+            });
+          }
+        });
+      });
+    }, 3000);
+  };
+
   const resetCallUi = () => {
     clearCallTimer();
     clearOutboundDialTimeout();
     stopRingtone();
+    stopLocalAudioStream();
+    setMediaDiagnostics(emptyMediaDiagnostics);
     setCallDuration(0);
     setNextCallState("idle");
     setCallDirection("inbound");
@@ -637,7 +830,9 @@ export function InboundCallReceiver({
 
           if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
             stopRingtone();
-            attachRemoteAudio(sipInvitation, remoteAudioRef.current);
+            void attachLocalAudioTrack(sipInvitation);
+            attachRemoteAudioWithDiagnostics(sipInvitation);
+            logRtpStatsLater(sipInvitation);
             setNextCallState("active");
             startCallTimer();
             setCallStatus("In Call (Active)");
@@ -756,7 +951,7 @@ export function InboundCallReceiver({
           });
         }
 
-        await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        await requestLocalAudioStream();
 
         const inviter = new SIP.Inviter(userAgent as never, targetUri, {
           sessionDescriptionHandlerOptions: {
@@ -786,6 +981,14 @@ export function InboundCallReceiver({
         clearOutboundDialTimeout();
         let hasConnected = false;
 
+        await attachLocalAudioTrack(inviter);
+
+        window.setTimeout(() => {
+          if (currentSessionRef.current === inviter) {
+            void attachLocalAudioTrack(inviter);
+          }
+        }, 0);
+
         inviter.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== inviter) return;
           const sessionState = normalizeSessionState(state);
@@ -794,7 +997,9 @@ export function InboundCallReceiver({
             hasConnected = true;
             clearOutboundDialTimeout();
             stopRingtone();
-            attachRemoteAudio(inviter, remoteAudioRef.current);
+            void attachLocalAudioTrack(inviter);
+            attachRemoteAudioWithDiagnostics(inviter);
+            logRtpStatsLater(inviter);
             setNextCallState("active");
             startCallTimer();
             setCallStatus("Outbound Call Connected");
@@ -838,6 +1043,7 @@ export function InboundCallReceiver({
         }, 45000);
 
         await inviter.invite();
+        await attachLocalAudioTrack(inviter);
         emitOutboundCallState({
           state: "Ringing",
           name: detail.name || `Extension ${targetExtension}`,
@@ -878,12 +1084,15 @@ export function InboundCallReceiver({
     try {
       stopRingtone();
       setCallStatus("Requesting microphone access...");
-      await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      await requestLocalAudioStream();
       await currentSessionRef.current.accept({
         sessionDescriptionHandlerOptions: {
           constraints: { audio: true, video: false },
         },
       });
+      await attachLocalAudioTrack(currentSessionRef.current);
+      attachRemoteAudioWithDiagnostics(currentSessionRef.current);
+      logRtpStatsLater(currentSessionRef.current);
       setNextCallState("active");
       startCallTimer();
       setCallStatus("In Call (Active)");
@@ -961,6 +1170,28 @@ export function InboundCallReceiver({
                     ? "Call connected"
                     : "اختر الإجراء الآن | Answer or Reject"}
               </p>
+              <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-slate-900/55 p-3 text-left">
+                {[
+                  ["Microphone Permission Granted", mediaDiagnostics.microphonePermissionGranted],
+                  ["Local Audio Track Attached", mediaDiagnostics.localAudioTrackAttached],
+                  ["Local RTP Sending", mediaDiagnostics.localRtpSending],
+                  ["Remote Audio Track Received", mediaDiagnostics.remoteAudioTrackReceived],
+                  ["Remote Audio Playing", mediaDiagnostics.remoteAudioPlaying],
+                ].map(([label, active]) => (
+                  <div key={String(label)} className="flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-slate-300">{label}</span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono ${
+                        active
+                          ? "border-emerald-300/35 bg-emerald-500/15 text-emerald-200"
+                          : "border-slate-600/60 bg-slate-950/50 text-slate-500"
+                      }`}
+                    >
+                      {active ? "OK" : "WAIT"}
+                    </span>
+                  </div>
+                ))}
+              </div>
               {callState === "active" && (
                 <div className="mt-4 shrink-0 border-t border-slate-800 pt-4">
                   <div className="rounded-3xl border border-emerald-300/30 bg-emerald-500/10 px-4 py-5 shadow-[0_0_34px_rgba(16,185,129,0.18)]">
@@ -1037,7 +1268,7 @@ export function InboundCallReceiver({
     return (
       <>
         {incomingCallPortal}
-        <audio ref={remoteAudioRef} autoPlay className="hidden" />
+        <audio id="remoteAudio" ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       </>
     );
   }
@@ -1045,7 +1276,7 @@ export function InboundCallReceiver({
   return (
     <div className="mt-4 rounded-3xl border border-emerald-300/25 bg-slate-950/55 p-4 backdrop-blur-xl">
       {incomingCallPortal}
-      <audio ref={remoteAudioRef} autoPlay className="hidden" />
+      <audio id="remoteAudio" ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">
