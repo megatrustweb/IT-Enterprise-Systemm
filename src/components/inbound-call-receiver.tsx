@@ -17,6 +17,8 @@ type OutboundCallDetail = {
   name: string;
 };
 
+type OutboundCallState = "Calling" | "Ringing" | "Connected" | "Ended" | "Failed";
+
 type SipModule = typeof import("sip.js");
 
 type SipUserAgentInstance = {
@@ -144,6 +146,31 @@ function normalizeDialNumber(input: string): string {
 
 function shouldNormalizeGatewayDialing() {
   return getCurrentUsername() === "m_5000";
+}
+
+function emitBrowserSipStatus(status: string, extension: string) {
+  window.dispatchEvent(
+    new CustomEvent("ops:sip-registration-status", {
+      detail: {
+        status,
+        extension,
+        registered: status.includes("Registered"),
+      },
+    }),
+  );
+}
+
+function emitOutboundCallState(detail: {
+  state: OutboundCallState;
+  name: string;
+  ext: string;
+  message?: string;
+}) {
+  window.dispatchEvent(
+    new CustomEvent("ops:sip-outbound-call-state", {
+      detail,
+    }),
+  );
 }
 
 function validateM5000SipConfig(extension: string, connectionConfig: typeof m5000Config) {
@@ -303,6 +330,10 @@ export function InboundCallReceiver({
       }),
     );
   };
+
+  useEffect(() => {
+    emitBrowserSipStatus(callStatus, extension);
+  }, [callStatus, extension]);
 
   const stopCurrentRingBurst = () => {
     ringtoneOscillatorsRef.current.forEach((oscillator) => {
@@ -663,7 +694,14 @@ export function InboundCallReceiver({
 
         let userAgent = (userAgentRef.current || sharedUserAgent) as SipUserAgentInstance | null;
         if (!userAgent) {
-          setCallStatus("Outbound call failed: SIP line is not registered yet.");
+          const message = "SIP is not registered. Please wait before calling.";
+          setCallStatus(message);
+          emitOutboundCallState({
+            state: "Failed",
+            name: detail.name || `Extension ${targetExtension}`,
+            ext: targetExtension,
+            message,
+          });
           return;
         }
 
@@ -673,7 +711,14 @@ export function InboundCallReceiver({
           userAgent = (userAgentRef.current || sharedUserAgent) as SipUserAgentInstance | null;
 
           if (!userAgent?.isConnected?.()) {
-            setCallStatus("Outbound call blocked: SIP WebSocket is not connected.");
+            const message = "Outbound call blocked: SIP WebSocket is not connected.";
+            setCallStatus(message);
+            emitOutboundCallState({
+              state: "Failed",
+              name: detail.name || `Extension ${targetExtension}`,
+              ext: targetExtension,
+              message,
+            });
             return;
           }
         }
@@ -684,6 +729,12 @@ export function InboundCallReceiver({
 
         if (m5000ConfigError) {
           setCallStatus(m5000ConfigError);
+          emitOutboundCallState({
+            state: "Failed",
+            name: detail.name || `Extension ${targetExtension}`,
+            ext: targetExtension,
+            message: m5000ConfigError,
+          });
           return;
         }
 
@@ -724,21 +775,35 @@ export function InboundCallReceiver({
           name: detail.name || `Extension ${targetExtension}`,
           ext: targetExtension,
         });
-        setCallStatus(`Dialing extension ${targetExtension}...`);
+        setCallStatus(`Calling ${targetExtension}...`);
+        emitOutboundCallState({
+          state: "Calling",
+          name: detail.name || `Extension ${targetExtension}`,
+          ext: targetExtension,
+          message: `Calling ${targetExtension}...`,
+        });
         startRingtone();
         clearOutboundDialTimeout();
+        let hasConnected = false;
 
         inviter.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== inviter) return;
           const sessionState = normalizeSessionState(state);
 
           if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
+            hasConnected = true;
             clearOutboundDialTimeout();
             stopRingtone();
             attachRemoteAudio(inviter, remoteAudioRef.current);
             setNextCallState("active");
             startCallTimer();
             setCallStatus("Outbound Call Connected");
+            emitOutboundCallState({
+              state: "Connected",
+              name: detail.name || `Extension ${targetExtension}`,
+              ext: targetExtension,
+              message: "Connected",
+            });
           }
 
           if (
@@ -746,7 +811,15 @@ export function InboundCallReceiver({
             sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
             resetCallUi();
-            setCallStatus("Outbound call ended or was not answered.");
+            const nextState = hasConnected ? "Ended" : "Failed";
+            const message = hasConnected ? "Ended" : "Failed";
+            setCallStatus(hasConnected ? "Outbound call ended." : "Outbound call failed or was rejected.");
+            emitOutboundCallState({
+              state: nextState,
+              name: detail.name || `Extension ${targetExtension}`,
+              ext: targetExtension,
+              message,
+            });
           }
         });
 
@@ -756,14 +829,32 @@ export function InboundCallReceiver({
           void Promise.resolve(inviter.cancel?.()).catch(() => undefined);
           resetCallUi();
           setCallStatus("Outbound call timed out. The target extension did not answer.");
+          emitOutboundCallState({
+            state: "Failed",
+            name: detail.name || `Extension ${targetExtension}`,
+            ext: targetExtension,
+            message: "Outbound call timed out. The target did not answer.",
+          });
         }, 45000);
 
         await inviter.invite();
+        emitOutboundCallState({
+          state: "Ringing",
+          name: detail.name || `Extension ${targetExtension}`,
+          ext: targetExtension,
+          message: `Ringing ${targetExtension}...`,
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Outbound call failed";
         console.error("[InboundCallReceiver] outbound call failed", error);
         resetCallUi();
         setCallStatus(message);
+        emitOutboundCallState({
+          state: "Failed",
+          name: detail.name || `Extension ${targetExtension}`,
+          ext: targetExtension,
+          message,
+        });
       }
     };
 

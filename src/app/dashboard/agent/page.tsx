@@ -123,12 +123,14 @@ export default function AgentCallCenterPage() {
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [lastContactedLead, setLastContactedLead] = useState<Lead | null>(null);
   const [whatsappMessage, setWhatsappMessage] = useState("");
+  const [manualCallNumber, setManualCallNumber] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callNotes, setCallNotes] = useState("");
   const [lastMessage, setLastMessage] = useState<string | null>(null);
-  const [sipStatus, setSipStatus] = useState("Initializing WSS...");
-  const [callStatus, setCallStatus] = useState("Call");
+  const [sipStatus, setSipStatus] = useState("Connecting");
+  const [isSipRegistered, setIsSipRegistered] = useState(false);
+  const [callStatus, setCallStatus] = useState("Idle");
   const [callsMadeToday, setCallsMadeToday] = useState(0);
   const [connectedCalls, setConnectedCalls] = useState(0);
   const [isSavingDisposition, setIsSavingDisposition] = useState<string | null>(null);
@@ -154,7 +156,6 @@ export default function AgentCallCenterPage() {
   );
 
   useEffect(() => {
-    setSipStatus("Browser SIP disabled. Inbound SIP is handled only by the central receiver.");
     const nextProfile = resolveCallCenterAgentProfile({
       username: window.localStorage.getItem("ops_matrix_username"),
       displayName: window.localStorage.getItem("ops_matrix_display_name"),
@@ -208,7 +209,7 @@ export default function AgentCallCenterPage() {
   }, [agentHeaders]);
 
   useEffect(() => {
-    if (!activeCall) {
+    if (!activeCall || callStatus !== "Connected") {
       setElapsedSeconds(0);
       return;
     }
@@ -218,7 +219,85 @@ export default function AgentCallCenterPage() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [activeCall]);
+  }, [activeCall, callStatus]);
+
+  useEffect(() => {
+    const handleRegistrationStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        status?: string;
+        extension?: string;
+        registered?: boolean;
+      }>).detail;
+
+      setSipStatus(detail?.status || "Disconnected");
+      setIsSipRegistered(Boolean(detail?.registered));
+      if (detail?.extension) setAgentExtension(detail.extension);
+    };
+
+    const handleOutboundCallState = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        state?: "Calling" | "Ringing" | "Connected" | "Ended" | "Failed";
+        name?: string;
+        ext?: string;
+        message?: string;
+      }>).detail;
+
+      if (!detail?.state) return;
+
+      setCallStatus(detail.state);
+      setLastMessage(detail.message || detail.state);
+
+      if (detail.state === "Calling" || detail.state === "Ringing") {
+        setAgentStatus("Busy");
+        setActiveCall({
+          lead: {
+            id: `sip-${detail.ext || Date.now()}`,
+            name: detail.name || `Manual ${detail.ext || "Call"}`,
+            city: "KSA",
+            priority: "Medium",
+            phone: detail.ext || "",
+            interest: "Browser SIP outbound call",
+            status: detail.state,
+          },
+          startedAt: Date.now(),
+        });
+      }
+
+      if (detail.state === "Ringing") {
+        setCallsMadeToday((current) => current + 1);
+      }
+
+      if (detail.state === "Connected") {
+        setAgentStatus("Busy");
+        setActiveCall((current) => ({
+          lead:
+            current?.lead || {
+              id: `sip-${detail.ext || Date.now()}`,
+              name: detail.name || `Manual ${detail.ext || "Call"}`,
+              city: "KSA",
+              priority: "Medium",
+              phone: detail.ext || "",
+              interest: "Browser SIP outbound call",
+              status: detail.state,
+            },
+          startedAt: Date.now(),
+        }));
+      }
+
+      if (detail.state === "Ended" || detail.state === "Failed") {
+        setAgentStatus("Available");
+        setDialingLeadId(null);
+        setActiveCall(null);
+      }
+    };
+
+    window.addEventListener("ops:sip-registration-status", handleRegistrationStatus);
+    window.addEventListener("ops:sip-outbound-call-state", handleOutboundCallState);
+    return () => {
+      window.removeEventListener("ops:sip-registration-status", handleRegistrationStatus);
+      window.removeEventListener("ops:sip-outbound-call-state", handleOutboundCallState);
+    };
+  }, []);
 
   const attachRemoteAudio = (session: SipSession) => {
     const tracks =
@@ -233,31 +312,42 @@ export default function AgentCallCenterPage() {
     void remoteAudioRef.current.play().catch(() => undefined);
   };
 
+  const requestBrowserSipCall = (inputNumber: string, displayName: string) => {
+    if (!isSipRegistered) {
+      setLastMessage("SIP is not registered. Please wait before calling.");
+      return false;
+    }
+
+    const normalizedDialNumber = normalizeDialNumber(inputNumber);
+    if (!normalizedDialNumber) {
+      setLastMessage("Customer phone number is not available.");
+      return false;
+    }
+    if (normalizedDialNumber.length < 8) {
+      setLastMessage("Normalized dial number is invalid or too short.");
+      return false;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("ops:sip-outbound-call", {
+        detail: {
+          ext: normalizedDialNumber,
+          name: displayName,
+        },
+      }),
+    );
+
+    return true;
+  };
+
   const startCall = async (lead: Lead) => {
     if (!lead.phone || dialingLeadId) return;
 
-    const normalizedDialNumber = normalizeDialNumber(lead.phone);
-    if (!normalizedDialNumber) {
-      setLastMessage("Customer phone number is not available.");
-      return;
-    }
-
     setDialingLeadId(lead.id);
     setLastMessage(null);
-    setLastContactedLead(lead);
-    setWhatsappMessage((current) => current || `Hello ${lead.name}, this is MegaTrust support regarding ${lead.interest}.`);
-    setChatMessages((current) => [
-      ...current,
-      {
-        id: `${lead.id}-${Date.now()}`,
-        leadId: lead.id,
-        author: "system",
-        text: `Call session started with ${lead.name}`,
-        timestamp: Date.now(),
-      },
-    ]);
 
     try {
+      const normalizedDialNumber = normalizeDialNumber(lead.phone);
       if (process.env.NODE_ENV !== "production") {
         console.info("[Agent Cockpit] Lead outbound call", {
           originalNumber: lead.phone,
@@ -266,25 +356,52 @@ export default function AgentCallCenterPage() {
         });
       }
 
-      window.dispatchEvent(
-        new CustomEvent("ops:sip-outbound-call", {
-          detail: {
-            ext: normalizedDialNumber,
-            name: lead.name,
-          },
-        }),
-      );
+      const sent = requestBrowserSipCall(lead.phone, lead.name);
+      if (!sent) return;
 
-      setActiveCall({ lead, startedAt: Date.now() });
-      setAgentStatus("Busy");
-      setCallStatus("SIP call queued");
-      setCallsMadeToday((current) => current + 1);
-      setLastMessage("Outbound SIP call request sent.");
+      setLastContactedLead(lead);
+      setWhatsappMessage((current) => current || `Hello ${lead.name}, this is MegaTrust support regarding ${lead.interest}.`);
+      setChatMessages((current) => [
+        ...current,
+        {
+          id: `${lead.id}-${Date.now()}`,
+          leadId: lead.id,
+          author: "system",
+          text: `Browser SIP call requested for ${lead.name}`,
+          timestamp: Date.now(),
+        },
+      ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to bind CRM call event";
       setLastMessage(message);
     } finally {
       setDialingLeadId(null);
+    }
+  };
+
+  const startManualCall = () => {
+    const normalizedDialNumber = normalizeDialNumber(manualCallNumber);
+    if (!manualCallNumber.trim()) {
+      setLastMessage("Please enter a Saudi mobile number before calling.");
+      return;
+    }
+    if (!normalizedDialNumber || normalizedDialNumber.length < 8) {
+      setLastMessage("Normalized dial number is invalid or too short.");
+      return;
+    }
+
+    const sent = requestBrowserSipCall(manualCallNumber, `Manual ${normalizedDialNumber}`);
+    if (sent) {
+      setLastContactedLead({
+        id: `manual-${Date.now()}`,
+        name: `Manual ${normalizedDialNumber}`,
+        city: "KSA",
+        priority: "Medium",
+        phone: normalizedDialNumber,
+        interest: "Manual outbound call",
+        status: "Calling",
+      });
+      setManualCallNumber("");
     }
   };
 
@@ -412,7 +529,7 @@ export default function AgentCallCenterPage() {
               </div>
             </div>
             <label className="rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-              <span className="text-xs text-slate-400">Zoiper Extension</span>
+              <span className="text-xs text-slate-400">Browser SIP Extension</span>
               <input
                 value={agentExtension}
                 onChange={(event) => setAgentExtension(event.target.value)}
@@ -528,7 +645,7 @@ export default function AgentCallCenterPage() {
                   <button
                     type="button"
                     onClick={() => void startCall(lead)}
-                    disabled={Boolean(dialingLeadId)}
+                    disabled={!isSipRegistered || Boolean(dialingLeadId)}
                     className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-300/40 bg-emerald-500/15 px-5 py-3 text-sm font-black text-emerald-50 shadow-[0_0_28px_rgba(16,185,129,0.22)] transition hover:-translate-y-0.5 hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {isDialing ? <Loader2 className="h-4 w-4 animate-spin" /> : <PhoneCall className="h-4 w-4" />}
@@ -629,7 +746,10 @@ export default function AgentCallCenterPage() {
               {activeCall ? activeCall.lead.name : "No active call"}
             </h3>
             <p className="mt-2 font-mono text-xs text-emerald-200">
-              {callStatus} - {sipStatus}
+              Call State: {callStatus}
+            </p>
+            <p className="mt-1 font-mono text-xs text-cyan-200">
+              Browser SIP Status: {isSipRegistered ? "Registered" : sipStatus}
             </p>
             <div className="mt-4 flex items-center justify-between rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-4 py-3">
               <span className="inline-flex items-center gap-2 text-sm text-cyan-100">
@@ -638,6 +758,47 @@ export default function AgentCallCenterPage() {
               </span>
               <span className="font-mono text-2xl font-black text-white">{formatDuration(elapsedSeconds)}</span>
             </div>
+          </div>
+
+          <div className="mt-4 rounded-3xl border border-cyan-300/15 bg-slate-900/45 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-300/80">
+                  Manual Call
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Browser SIP dials via extension {agentExtension || "1010"}.
+                </p>
+              </div>
+              <PhoneCall className="h-5 w-5 text-emerald-300" />
+            </div>
+            <input
+              value={manualCallNumber}
+              onChange={(event) => setManualCallNumber(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  startManualCall();
+                }
+              }}
+              placeholder="Enter Saudi number e.g. 0506648093"
+              inputMode="tel"
+              className="mt-4 w-full rounded-2xl border border-cyan-300/20 bg-slate-950/70 px-4 py-3 font-mono text-sm text-cyan-50 outline-none transition placeholder:text-slate-600 focus:border-cyan-300/55"
+            />
+            <button
+              type="button"
+              onClick={startManualCall}
+              disabled={!isSipRegistered || !manualCallNumber.trim()}
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-4 py-3 text-sm font-black text-emerald-50 shadow-[0_0_24px_rgba(16,185,129,0.16)] transition hover:-translate-y-0.5 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <PhoneCall className="h-4 w-4" />
+              Call Manual Number
+            </button>
+            {!isSipRegistered && (
+              <p className="mt-2 text-xs text-amber-200">
+                SIP is not registered. Please wait before calling.
+              </p>
+            )}
           </div>
 
           <label className="mt-4 block">
@@ -681,7 +842,7 @@ export default function AgentCallCenterPage() {
               currentSessionRef.current = null;
               setActiveCall(null);
               setAgentStatus("Available");
-              setCallStatus("Call");
+              setCallStatus("Idle");
             }}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-100 transition hover:bg-amber-500/20"
           >
