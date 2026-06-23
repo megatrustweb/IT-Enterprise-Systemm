@@ -298,6 +298,7 @@ export function InboundCallReceiver({
   const [mediaDiagnostics, setMediaDiagnostics] =
     useState<MediaDiagnostics>(emptyMediaDiagnostics);
   const [showEnableAudioButton, setShowEnableAudioButton] = useState(false);
+  const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
 
   const sipModuleRef = useRef<SipModule | null>(null);
   const userAgentRef = useRef<unknown>(null);
@@ -305,6 +306,8 @@ export function InboundCallReceiver({
   const incomingCallRef = useRef<SipInvitation | null>(null);
   const currentSessionRef = useRef<SipInvitation | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const mediaBindIntervalRef = useRef<number | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const callTimerRef = useRef<number | null>(null);
   const outboundDialTimeoutRef = useRef<number | null>(null);
@@ -450,6 +453,10 @@ export function InboundCallReceiver({
   };
 
   const stopLocalAudioStream = () => {
+    if (callStateRef.current === "active") {
+      console.warn("[SIP MEDIA] Skipping stopLocalAudioStream during active call");
+      return;
+    }
     localStreamRef.current?.getTracks().forEach((track) => {
       try {
         track.stop();
@@ -460,8 +467,15 @@ export function InboundCallReceiver({
     localStreamRef.current = null;
   };
 
-  const requestLocalAudioStream = async () => {
-    const localStream = await navigator.mediaDevices.getUserMedia({
+  const getOrCreateLocalStream = async () => {
+    if (
+      localStreamRef.current &&
+      localStreamRef.current.getAudioTracks().some((track) => track.readyState === "live")
+    ) {
+      return localStreamRef.current;
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -470,181 +484,176 @@ export function InboundCallReceiver({
       video: false,
     });
 
-    localStreamRef.current = localStream;
-    localStream.getAudioTracks().forEach((track) => {
+    stream.getAudioTracks().forEach((track) => {
       track.enabled = true;
     });
+
+    localStreamRef.current = stream;
+
+    console.log("[SIP MEDIA] microphone stream ready", stream.getAudioTracks().map((track) => ({
+      label: track.label,
+      enabled: track.enabled,
+      muted: track.muted,
+      readyState: track.readyState,
+    })));
+
     setMediaFlag("microphonePermissionGranted", true);
-    return localStream;
+    return stream;
   };
 
   const getPeerConnection = (session: SipInvitation) =>
     session.sessionDescriptionHandler?.peerConnection || null;
 
-  const installRemoteAudioHandler = (session: SipInvitation) => {
-    const pc = getPeerConnection(session);
-    if (!pc) return;
+  const bindSessionMedia = async (session: SipInvitation) => {
+    const localStream = await getOrCreateLocalStream();
 
-    pc.ontrack = (event) => {
-      if (event.track.kind !== "audio") return;
+    const bind = async () => {
+      const pc = session.sessionDescriptionHandler?.peerConnection;
 
-      setMediaFlag("remoteAudioTrackReceived", true);
-      const audio = remoteAudioRef.current || (document.getElementById("remoteAudio") as HTMLAudioElement | null);
-      if (!audio) return;
+      if (!pc) {
+        console.warn("[SIP MEDIA] peerConnection not ready yet");
+        return false;
+      }
 
-      const remoteStream = event.streams?.[0] || new MediaStream([event.track]);
-      audio.srcObject = remoteStream;
-      audio.autoplay = true;
-      audio.setAttribute("playsinline", "true");
-      audio.muted = false;
-      void audio
-        .play()
-        .then(() => {
+      const localTrack = localStream.getAudioTracks()[0];
+
+      if (!localTrack) {
+        console.error("[SIP MEDIA] no local audio track");
+        return false;
+      }
+
+      localTrack.enabled = true;
+
+      const existingSender = pc.getSenders().find((sender) => sender.track?.kind === "audio");
+
+      if (existingSender) {
+        if (existingSender.track !== localTrack) {
+          await existingSender.replaceTrack(localTrack);
+        }
+      } else {
+        pc.addTrack(localTrack, localStream);
+      }
+
+      pc.ontrack = async (event) => {
+        const audio = remoteAudioRef.current;
+
+        if (!audio) {
+          console.error("[SIP MEDIA] remote audio element missing");
+          return;
+        }
+
+        const remoteStream = event.streams?.[0] || remoteStreamRef.current || new MediaStream();
+
+        if (!event.streams?.[0] && event.track.kind === "audio") {
+          remoteStream.addTrack(event.track);
+        }
+
+        remoteStreamRef.current = remoteStream;
+
+        if (audio.srcObject !== remoteStream) {
+          audio.srcObject = remoteStream;
+        }
+
+        audio.autoplay = true;
+        audio.playsInline = true;
+        audio.muted = false;
+        audio.volume = 1;
+
+        setMediaFlag("remoteAudioTrackReceived", true);
+
+        try {
+          await audio.play();
+          setNeedsAudioUnlock(false);
           setShowEnableAudioButton(false);
           setMediaFlag("remoteAudioPlaying", true);
-        })
-        .catch((error) => {
-          console.error("Remote audio autoplay failed", error);
+          console.log("[SIP MEDIA] remote audio playing");
+        } catch (error) {
+          console.error("[SIP MEDIA] remote audio play failed", error);
+          setNeedsAudioUnlock(true);
           setShowEnableAudioButton(true);
           setMediaFlag("remoteAudioPlaying", false);
-        });
-    };
-  };
+        }
+      };
 
-  const attachRemoteAudioWithDiagnostics = (session: SipInvitation) => {
-    const pc = getPeerConnection(session);
-    const audio = remoteAudioRef.current || (document.getElementById("remoteAudio") as HTMLAudioElement | null);
-    if (!pc || !audio) return;
+      pc.oniceconnectionstatechange = () => {
+        console.log("[SIP MEDIA] ICE state", pc.iceConnectionState);
+      };
 
-    installRemoteAudioHandler(session);
-    const remoteStream = new MediaStream();
-    pc.getReceivers().forEach((receiver) => {
-      if (receiver.track?.kind === "audio") {
-        setMediaFlag("remoteAudioTrackReceived", true);
-        remoteStream.addTrack(receiver.track);
-      }
-    });
+      pc.onconnectionstatechange = () => {
+        console.log("[SIP MEDIA] PC state", pc.connectionState);
+      };
 
-    if (!remoteStream.getAudioTracks().length) return;
+      setMediaFlag("localAudioTrackAttached", true);
 
-    audio.srcObject = remoteStream;
-    audio.autoplay = true;
-    audio.setAttribute("playsinline", "true");
-    audio.muted = false;
-    void audio
-      .play()
-      .then(() => {
-        setShowEnableAudioButton(false);
-        setMediaFlag("remoteAudioPlaying", true);
-      })
-      .catch((error) => {
-        console.error("Remote audio autoplay failed", error);
-        setShowEnableAudioButton(true);
-        setMediaFlag("remoteAudioPlaying", false);
-      });
-  };
-
-  const logPeerConnectionSenders = (pc: RTCPeerConnection) => {
-    console.log(
-      "PeerConnection senders",
-      pc.getSenders().map((sender) => ({
+      console.log("[SIP MEDIA] senders", pc.getSenders().map((sender) => ({
         kind: sender.track?.kind,
+        label: sender.track?.label,
         enabled: sender.track?.enabled,
         readyState: sender.track?.readyState,
-        label: sender.track?.label,
-      })),
-    );
-  };
+      })));
 
-  const waitForPeerConnection = async (session: SipInvitation) => {
-    const startedAt = Date.now();
+      window.setTimeout(async () => {
+        const stats = await pc.getStats();
 
-    while (Date.now() - startedAt < 5000) {
-      const pc = getPeerConnection(session);
-      if (pc) return pc;
-      await new Promise((resolve) => window.setTimeout(resolve, 100));
-    }
-
-    throw new Error("No peerConnection found for local audio attachment");
-  };
-
-  const attachLocalAudioTrack = async (session: SipInvitation) => {
-    const pc = await waitForPeerConnection(session);
-    const localAudioTrack = localStreamRef.current?.getAudioTracks()?.[0];
-
-    if (!localAudioTrack) {
-      throw new Error("No local microphone track available");
-    }
-
-    localAudioTrack.enabled = true;
-    installRemoteAudioHandler(session);
-
-    const existingAudioSender = pc.getSenders().find((sender) => sender.track?.kind === "audio");
-
-    if (existingAudioSender) {
-      await existingAudioSender.replaceTrack(localAudioTrack);
-    } else if (localStreamRef.current) {
-      pc.addTrack(localAudioTrack, localStreamRef.current);
-    }
-
-    console.log(
-      "Local audio tracks:",
-      localStreamRef.current.getAudioTracks().map((track) => ({
-        label: track.label,
-        enabled: track.enabled,
-        muted: track.muted,
-        readyState: track.readyState,
-      })),
-    );
-
-    const senders = pc.getSenders();
-    const audioSender = senders.find((sender) => sender.track?.kind === "audio");
-
-    if (!audioSender || !audioSender.track) {
-      console.error("No local audio sender found on peerConnection");
-      setMediaFlag("localAudioTrackAttached", false);
-      logPeerConnectionSenders(pc);
-      return false;
-    }
-
-    audioSender.track.enabled = true;
-    console.log(
-      "Local audio track enabled:",
-      audioSender.track.label,
-      audioSender.track.readyState,
-    );
-    setMediaFlag("localAudioTrackAttached", true);
-    logPeerConnectionSenders(pc);
-    return true;
-  };
-
-  const startRtpStatsPolling = async (session: SipInvitation) => {
-    const pc = await waitForPeerConnection(session);
-    clearRtpStatsInterval();
-    rtpStatsIntervalRef.current = window.setInterval(() => {
-      if (currentSessionRef.current !== session) return;
-
-      void pc.getStats().then((stats) => {
         stats.forEach((report) => {
           if (report.type === "outbound-rtp" && report.kind === "audio") {
-            console.log("WEBRTC OUTBOUND AUDIO RTP", {
+            console.log("[SIP MEDIA] outbound audio", {
               packetsSent: report.packetsSent,
               bytesSent: report.bytesSent,
             });
             setMediaFlag("localRtpSending", Number(report.packetsSent || 0) > 0);
           }
+
           if (report.type === "inbound-rtp" && report.kind === "audio") {
-            console.log("WEBRTC INBOUND AUDIO RTP", {
+            console.log("[SIP MEDIA] inbound audio", {
               packetsReceived: report.packetsReceived,
               bytesReceived: report.bytesReceived,
             });
           }
+
+          if (report.type === "candidate-pair" && report.state === "succeeded") {
+            console.log("[SIP MEDIA] selected candidate pair", report);
+          }
         });
-      });
-    }, 3000);
+      }, 3000);
+
+      return true;
+    };
+
+    if (await bind()) return;
+
+    let tries = 0;
+
+    if (mediaBindIntervalRef.current) {
+      window.clearInterval(mediaBindIntervalRef.current);
+    }
+
+    mediaBindIntervalRef.current = window.setInterval(async () => {
+      tries += 1;
+
+      if (await bind()) {
+        if (mediaBindIntervalRef.current) {
+          window.clearInterval(mediaBindIntervalRef.current);
+          mediaBindIntervalRef.current = null;
+        }
+        return;
+      }
+
+      if (tries >= 50) {
+        if (mediaBindIntervalRef.current) {
+          window.clearInterval(mediaBindIntervalRef.current);
+          mediaBindIntervalRef.current = null;
+        }
+        console.error("[SIP MEDIA] failed to bind media after retries");
+      }
+    }, 100);
   };
 
   const resetCallUi = () => {
+    if (callStateRef.current === "active") {
+      console.warn("[SIP MEDIA] Skipping resetCallUi during active call");
+      return;
+    }
     clearCallTimer();
     clearOutboundDialTimeout();
     clearRtpStatsInterval();
@@ -652,6 +661,7 @@ export function InboundCallReceiver({
     stopLocalAudioStream();
     setMediaDiagnostics(emptyMediaDiagnostics);
     setShowEnableAudioButton(false);
+    setNeedsAudioUnlock(false);
     setCallDuration(0);
     setNextCallState("idle");
     setCallDirection("inbound");
@@ -660,6 +670,10 @@ export function InboundCallReceiver({
     incomingCallRef.current = null;
     currentSessionRef.current = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    if (mediaBindIntervalRef.current) {
+      window.clearInterval(mediaBindIntervalRef.current);
+      mediaBindIntervalRef.current = null;
+    }
   };
 
   const cleanupSip = async (options?: { fullStop?: boolean }) => {
@@ -879,12 +893,8 @@ export function InboundCallReceiver({
 
           if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
             stopRingtone();
-            void attachLocalAudioTrack(sipInvitation).catch((error) =>
-              console.error("Local audio attachment failed", error),
-            );
-            attachRemoteAudioWithDiagnostics(sipInvitation);
-            void startRtpStatsPolling(sipInvitation).catch((error) =>
-              console.error("RTP stats polling failed", error),
+            void bindSessionMedia(sipInvitation).catch((error) =>
+              console.error("[SIP MEDIA] bindSessionMedia failed", error),
             );
             setNextCallState("active");
             startCallTimer();
@@ -1004,7 +1014,7 @@ export function InboundCallReceiver({
           });
         }
 
-        await requestLocalAudioStream();
+        await getOrCreateLocalStream();
 
         const inviter = new SIP.Inviter(userAgent as never, targetUri, {
           sessionDescriptionHandlerOptions: {
@@ -1034,6 +1044,10 @@ export function InboundCallReceiver({
         clearOutboundDialTimeout();
         let hasConnected = false;
 
+        void bindSessionMedia(inviter).catch((error) =>
+          console.error("[SIP MEDIA] bindSessionMedia failed during invite", error),
+        );
+
         inviter.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== inviter) return;
           const sessionState = normalizeSessionState(state);
@@ -1042,12 +1056,8 @@ export function InboundCallReceiver({
             hasConnected = true;
             clearOutboundDialTimeout();
             stopRingtone();
-            void attachLocalAudioTrack(inviter).catch((error) =>
-              console.error("Local audio attachment failed", error),
-            );
-            attachRemoteAudioWithDiagnostics(inviter);
-            void startRtpStatsPolling(inviter).catch((error) =>
-              console.error("RTP stats polling failed", error),
+            void bindSessionMedia(inviter).catch((error) =>
+              console.error("[SIP MEDIA] bindSessionMedia failed during Established", error),
             );
             setNextCallState("active");
             startCallTimer();
@@ -1078,7 +1088,6 @@ export function InboundCallReceiver({
         });
 
         await inviter.invite();
-        await attachLocalAudioTrack(inviter);
         emitOutboundCallState({
           state: "Ringing",
           name: detail.name || `Extension ${targetExtension}`,
@@ -1119,16 +1128,14 @@ export function InboundCallReceiver({
     try {
       stopRingtone();
       setCallStatus("Requesting microphone access...");
-      await requestLocalAudioStream();
+      await getOrCreateLocalStream();
       await currentSessionRef.current.accept({
         sessionDescriptionHandlerOptions: {
           constraints: { audio: true, video: false },
         },
       });
-      await attachLocalAudioTrack(currentSessionRef.current);
-      attachRemoteAudioWithDiagnostics(currentSessionRef.current);
-      void startRtpStatsPolling(currentSessionRef.current).catch((error) =>
-        console.error("RTP stats polling failed", error),
+      void bindSessionMedia(currentSessionRef.current).catch((error) =>
+        console.error("[SIP MEDIA] bindSessionMedia failed during answer", error),
       );
       setNextCallState("active");
       startCallTimer();
@@ -1180,16 +1187,18 @@ export function InboundCallReceiver({
   };
 
   const handleEnableAudio = async () => {
-    const audio = remoteAudioRef.current || (document.getElementById("remoteAudio") as HTMLAudioElement | null);
+    const audio = remoteAudioRef.current;
     if (!audio) return;
 
     try {
       audio.muted = false;
+      audio.volume = 1;
       await audio.play();
       setShowEnableAudioButton(false);
+      setNeedsAudioUnlock(false);
       setMediaFlag("remoteAudioPlaying", true);
     } catch (error) {
-      console.error("Remote audio manual play failed", error);
+      console.error("[SIP MEDIA] remote audio manual play failed", error);
       setMediaFlag("remoteAudioPlaying", false);
     }
   };
@@ -1244,7 +1253,7 @@ export function InboundCallReceiver({
                   </div>
                 ))}
               </div>
-              {showEnableAudioButton && (
+              {(showEnableAudioButton || needsAudioUnlock) && callState === "active" && (
                 <button
                   type="button"
                   onClick={() => void handleEnableAudio()}

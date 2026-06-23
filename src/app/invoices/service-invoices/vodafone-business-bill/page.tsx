@@ -194,6 +194,8 @@ export default function VodafoneBusinessBillPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [currentUsername, setCurrentUsername] = useState<string | null>(null);
+  const [isUnauthorized, setIsUnauthorized] = useState(false);
   const saveTimers = useRef<Record<string, number>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lineUsageStatusesRef = useRef<Record<string, "spare" | "unused">>({});
@@ -221,7 +223,18 @@ export default function VodafoneBusinessBillPage() {
   const canEdit = isAdmin || !isClosedMonth;
 
   useEffect(() => {
-    setUserRole(localStorage.getItem("user_role"));
+    const role = localStorage.getItem("user_role");
+    const username = localStorage.getItem("ops_matrix_username")?.toLowerCase().trim();
+    
+    setUserRole(role);
+    setCurrentUsername(username || null);
+    
+    // Check if user is authorized to access Vodafone page
+    if (username !== "m_3002" && role !== "admin") {
+      setIsUnauthorized(true);
+      return;
+    }
+    
     try {
       const saved = localStorage.getItem(lineUsageStorageKey);
       if (saved) {
