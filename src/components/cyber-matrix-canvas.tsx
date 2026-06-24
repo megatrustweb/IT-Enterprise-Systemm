@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { usePathname } from "next/navigation";
 
 type RackSpec = {
   top: string;
@@ -70,6 +71,12 @@ function buildHotNodes(seed: number, count: number): HotNode[] {
 const rackHotNodes = rackSpecs.map((_, index) => buildHotNodes(2400 + index * 77, 48));
 
 export default function CyberMatrixCanvas() {
+  const pathname = usePathname();
+
+  if (pathname.startsWith("/dashboard/call-center-egy")) {
+    return null;
+  }
+
   return (
     <div className="pointer-events-none fixed inset-0 z-[1] overflow-hidden">
       <div className="cyber-matrix-canvas absolute inset-0" />

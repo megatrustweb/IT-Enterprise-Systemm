@@ -9,6 +9,7 @@ import {
   Bell,
   CheckCircle2,
   DatabaseZap,
+  FileText,
   Headphones,
   Home,
   KeyRound,
@@ -16,6 +17,7 @@ import {
   Package,
   PhoneCall,
   Search,
+  Settings,
   Sparkles,
   UserCircle2,
   Users2,
@@ -76,6 +78,25 @@ const m3002AllowedPaths = [
 const m5000AllowedPaths = ["/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy"];
+
+const adminAllowedPaths = [
+  "/dashboard",
+  "/dashboard/departments",
+  "/dashboard/employees",
+  "/dashboard/assets",
+  "/dashboard/crm",
+  "/dashboard/crm/manage",
+  "/dashboard/crm/call-center-sim",
+  "/dashboard/agent",
+  "/dashboard/call-center-egy",
+  "/dashboard/support",
+  "/dashboard/subscriptions",
+  "/dashboard/invoices",
+  "/dashboard/invoices/service-invoices/hetzner",
+  "/dashboard/monitoring",
+  "/dashboard/taskedin-migration",
+  "/dashboard/it-access-coordination",
+];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   {
@@ -253,6 +274,27 @@ const navItemsConfig: NavItem[] = [
     iconClass: "text-blue-300",
   },
   {
+    href: "/dashboard/crm/manage",
+    labelKey: "searchNav",
+    descriptionKey: "searchDescription",
+    icon: Settings,
+    activeClass:
+      "border-violet-300/70 bg-violet-500/15 text-violet-100 shadow-[0_0_28px_rgba(167,139,250,0.3)]",
+    hoverClass:
+      "hover:border-violet-300/50 hover:bg-violet-500/10 hover:text-violet-100",
+    iconClass: "text-violet-300",
+  },
+  {
+    href: "/dashboard/crm/call-center-sim",
+    labelKey: "agentNav",
+    descriptionKey: "agentDescription",
+    icon: PhoneCall,
+    activeClass:
+      "border-sky-300/70 bg-sky-500/15 text-sky-100 shadow-[0_0_28px_rgba(56,189,248,0.28)]",
+    hoverClass: "hover:border-sky-300/50 hover:bg-sky-500/10 hover:text-sky-100",
+    iconClass: "text-sky-300",
+  },
+  {
     href: "/dashboard/agent",
     labelKey: "agentNav",
     descriptionKey: "agentDescription",
@@ -284,6 +326,28 @@ const navItemsConfig: NavItem[] = [
     hoverClass:
       "hover:border-emerald-300/50 hover:bg-emerald-500/10 hover:text-emerald-100",
     iconClass: "text-emerald-300",
+  },
+  {
+    href: "/dashboard/invoices",
+    labelKey: "budgetNav",
+    descriptionKey: "budgetDescription",
+    icon: FileText,
+    activeClass:
+      "border-amber-300/70 bg-amber-500/15 text-amber-100 shadow-[0_0_28px_rgba(251,191,36,0.3)]",
+    hoverClass:
+      "hover:border-amber-300/50 hover:bg-amber-500/10 hover:text-amber-100",
+    iconClass: "text-amber-300",
+  },
+  {
+    href: "/dashboard/invoices/service-invoices/hetzner",
+    labelKey: "budgetNav",
+    descriptionKey: "budgetDescription",
+    icon: FileText,
+    activeClass:
+      "border-orange-300/70 bg-orange-500/15 text-orange-100 shadow-[0_0_28px_rgba(251,146,60,0.28)]",
+    hoverClass:
+      "hover:border-orange-300/50 hover:bg-orange-500/10 hover:text-orange-100",
+    iconClass: "text-orange-300",
   },
   {
     href: "/dashboard/monitoring",
@@ -349,6 +413,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [isOutboundDirectoryOpen, setIsOutboundDirectoryOpen] = useState(false);
   const hasLoadedNotificationsRef = useRef(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
+  const isAdminUser = userRole === "admin";
 
   useEffect(() => {
     const hasSession = localStorage.getItem("ops_matrix_auth") === "true";
@@ -368,11 +433,13 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setIsAuthorized(true);
   }, [router]);
 
-  const isM5000AgentUser = sessionUsername === "m_5000";
+  const isM5000AgentUser = !isAdminUser && sessionUsername === "m_5000";
   const isCallCenterEgyOnlyUser = Boolean(
-    sessionUsername && callCenterEgyOnlyUsernames.includes(sessionUsername),
+    !isAdminUser && sessionUsername && callCenterEgyOnlyUsernames.includes(sessionUsername),
   );
-  const currentAllowedPaths = isM5000AgentUser
+  const currentAllowedPaths = isAdminUser
+    ? adminAllowedPaths
+    : isM5000AgentUser
     ? m5000AllowedPaths
     : isCallCenterEgyOnlyUser
       ? callCenterEgyAllowedPaths
@@ -640,7 +707,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }
 
   const visibleNavItems =
-    isCallCenterEgyOnlyUser
+    isAdminUser
+      ? navItemsConfig
+      : isCallCenterEgyOnlyUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/call-center-egy")
       : isM5000AgentUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
@@ -649,6 +718,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       : userRole === "it_staff"
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
+  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-egy");
 
   const markNotificationsAsRead = () => {
     setIsNotificationsOpen((current) => !current);
@@ -688,11 +758,26 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   return (
     <main 
-      className="min-h-screen bg-transparent text-slate-100" 
+      className={`relative min-h-screen text-slate-100 ${isCallCenterEgyPage ? "overflow-hidden bg-[#061c1a]" : "bg-transparent"}`}
       dir={language === "ar" ? "rtl" : "ltr"}
     >
-      <div className="mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-4 sm:p-6">
-        <aside className="glass-panel hidden w-80 rounded-3xl p-6 lg:block">
+      {isCallCenterEgyPage && (
+        <>
+          <div className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(135deg,rgba(2,6,23,0.94),rgba(6,78,59,0.74),rgba(2,6,23,0.92))]" />
+          <div
+            className="pointer-events-none fixed inset-0 z-0 opacity-[0.16]"
+            style={{
+              backgroundImage: "url('/Logos/Sanad.jpg')",
+              backgroundPosition: "center",
+              backgroundRepeat: "no-repeat",
+              backgroundSize: "cover",
+            }}
+          />
+          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_22%,rgba(16,185,129,0.18),transparent_30%),radial-gradient(circle_at_20%_76%,rgba(20,184,166,0.12),transparent_34%)]" />
+        </>
+      )}
+      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-4 sm:p-6">
+        <aside className={`${isCallCenterEgyPage ? "border border-white/10 bg-slate-950/78 shadow-[0_24px_80px_rgba(2,6,23,0.38)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
           <Link
             href="/"
             className="group mb-8 flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/35 p-3 transition-all duration-300 hover:border-cyan-300/50 hover:bg-cyan-500/10 hover:shadow-[0_0_24px_rgba(34,211,238,0.18)]"
@@ -753,6 +838,22 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                           ? language === "ar"
                             ? "ترحيل بيانات Taskedin"
                             : "Taskedin Migration"
+                        : item.href === "/dashboard/crm/manage"
+                          ? language === "ar"
+                            ? "إدارة CRM"
+                            : "CRM Management"
+                        : item.href === "/dashboard/crm/call-center-sim"
+                          ? language === "ar"
+                            ? "محاكاة الكول سنتر"
+                            : "Call Center Simulator"
+                        : item.href === "/dashboard/invoices"
+                          ? language === "ar"
+                            ? "الفواتير"
+                            : "Invoices"
+                        : item.href === "/dashboard/invoices/service-invoices/hetzner"
+                          ? language === "ar"
+                            ? "فاتورة Hetzner"
+                            : "Hetzner Invoice"
                         : item.href === "/dashboard/it-access-coordination"
                           ? language === "ar"
                             ? "تنسيق صلاحيات IT"
@@ -778,6 +879,22 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                           ? language === "ar"
                             ? "مراقبة البنية التحتية ونبض الخدمات"
                             : "Infrastructure and live services pulse"
+                        : item.href === "/dashboard/crm/manage"
+                          ? language === "ar"
+                            ? "إنشاء وتعديل سجلات SuiteCRM"
+                            : "Create and update SuiteCRM records"
+                        : item.href === "/dashboard/crm/call-center-sim"
+                          ? language === "ar"
+                            ? "اختبار سيناريوهات الاتصال والعملاء"
+                            : "Test calling and lead handling flows"
+                        : item.href === "/dashboard/invoices"
+                          ? language === "ar"
+                            ? "متابعة فواتير وخدمات الشركة"
+                            : "Company billing and service invoices"
+                        : item.href === "/dashboard/invoices/service-invoices/hetzner"
+                          ? language === "ar"
+                            ? "عرض وإدارة فاتورة Hetzner"
+                            : "View and manage the Hetzner invoice"
                           : item.href === "/dashboard/agent"
                             ? language === "ar"
                               ? "مساحة عمل الوكلاء والاتصال بالعملاء"

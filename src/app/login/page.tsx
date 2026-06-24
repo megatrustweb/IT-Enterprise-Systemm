@@ -366,10 +366,14 @@ export default function LoginPage() {
       if (isAdmin) {
         localStorage.setItem("ops_matrix_auth", "true");
         localStorage.setItem("user_role", "admin");
+        localStorage.setItem("ops_matrix_username", ADMIN_EMAIL);
+        localStorage.setItem("ops_matrix_display_name", "MegaMatrix Admin");
+        localStorage.setItem("ops_matrix_display_title", "System Administrator");
         localStorage.removeItem("employee_id");
-        localStorage.removeItem("ops_matrix_username");
         localStorage.removeItem("ops_matrix_sip_extension");
         localStorage.removeItem("it_webrtc_inbound_extension");
+        localStorage.removeItem("ops_matrix_suitecrm_user_id");
+        localStorage.removeItem("ops_matrix_cloud_extension");
         router.push("/dashboard");
         return;
       }
