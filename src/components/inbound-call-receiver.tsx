@@ -53,6 +53,9 @@ type SipInvitation = {
   stateChange?: {
     addListener: (listener: (state: string) => void) => void;
   };
+  delegate?: {
+    onBye?: (request?: unknown) => void;
+  };
   sessionDescriptionHandler?: {
     peerConnection?: RTCPeerConnection;
   };
@@ -69,6 +72,11 @@ const defaultConfig = {
   ringGroup: "3333",
   password: "REMOVED",
   displayName: "IT Agent",
+};
+
+const sessionMediaOptions = {
+  constraints: { audio: true, video: false },
+  iceGatheringTimeout: 0,
 };
 
 const M5000_EXTENSION = "1010";
@@ -317,6 +325,7 @@ export function InboundCallReceiver({
     useState<MediaDiagnostics>(emptyMediaDiagnostics);
   const [showEnableAudioButton, setShowEnableAudioButton] = useState(false);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
+  const [isConnectingCall, setIsConnectingCall] = useState(false);
 
   const sipModuleRef = useRef<SipModule | null>(null);
   const userAgentRef = useRef<unknown>(null);
@@ -342,6 +351,10 @@ export function InboundCallReceiver({
   const isRegisteringRef = useRef(false);
   const registeredExtensionRef = useRef<string | null>(null);
   const incomingEnabledRef = useRef(incomingEnabled);
+  const activeSessionKeyRef = useRef<string | null>(null);
+  const sessionEndHandledRef = useRef<string | null>(null);
+  const iceDisconnectTimerRef = useRef<number | null>(null);
+  const establishTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     incomingEnabledRef.current = incomingEnabled;
@@ -373,6 +386,20 @@ export function InboundCallReceiver({
     if (rtpStatsIntervalRef.current !== null) {
       window.clearInterval(rtpStatsIntervalRef.current);
       rtpStatsIntervalRef.current = null;
+    }
+  };
+
+  const clearIceDisconnectTimer = () => {
+    if (iceDisconnectTimerRef.current !== null) {
+      window.clearTimeout(iceDisconnectTimerRef.current);
+      iceDisconnectTimerRef.current = null;
+    }
+  };
+
+  const clearEstablishTimeout = () => {
+    if (establishTimeoutRef.current !== null) {
+      window.clearTimeout(establishTimeoutRef.current);
+      establishTimeoutRef.current = null;
     }
   };
 
@@ -529,6 +556,80 @@ export function InboundCallReceiver({
   const getPeerConnection = (session: SipInvitation) =>
     session.sessionDescriptionHandler?.peerConnection || null;
 
+  const finalizeCallSessionEnd = (
+    session: SipInvitation,
+    options?: { phase?: "ended" | "rejected" },
+  ) => {
+    const sessionKey = activeSessionKeyRef.current;
+    if (!sessionKey || sessionEndHandledRef.current === sessionKey) return;
+    if (currentSessionRef.current !== session && incomingCallRef.current !== session) return;
+
+    sessionEndHandledRef.current = sessionKey;
+    clearEstablishTimeout();
+    clearIceDisconnectTimer();
+
+    const caller = extractCaller(session);
+    const wasActive = callStateRef.current === "active";
+    const direction = callDirectionRef.current;
+
+    stopRingtone();
+    setIsConnectingCall(false);
+
+    if (direction === "inbound") {
+      emitInboundCallEvent({
+        phase: options?.phase || (wasActive ? "ended" : "rejected"),
+        callerName: caller.name,
+        callerExt: caller.ext,
+      });
+    }
+
+    setNextCallState("idle");
+    resetCallUi({ force: true });
+    setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+  };
+
+  const scheduleIceDisconnectEnd = (session: SipInvitation) => {
+    clearIceDisconnectTimer();
+    iceDisconnectTimerRef.current = window.setTimeout(() => {
+      const pc = getPeerConnection(session);
+      if (!pc || currentSessionRef.current !== session) return;
+      if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+        console.warn("[SIP MEDIA] ending call after ICE disconnect", pc.iceConnectionState);
+        finalizeCallSessionEnd(session, { phase: "ended" });
+      }
+    }, 2500);
+  };
+
+  const attachPeerConnectionLifecycle = (session: SipInvitation, pc: RTCPeerConnection) => {
+    pc.oniceconnectionstatechange = () => {
+      const iceState = pc.iceConnectionState;
+      console.log("[SIP MEDIA] ICE state", iceState);
+
+      if (iceState === "failed" || iceState === "closed") {
+        finalizeCallSessionEnd(session, { phase: "ended" });
+        return;
+      }
+
+      if (iceState === "disconnected") {
+        scheduleIceDisconnectEnd(session);
+        return;
+      }
+
+      if (iceState === "connected" || iceState === "completed") {
+        clearIceDisconnectTimer();
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      const connectionState = pc.connectionState;
+      console.log("[SIP MEDIA] PC state", connectionState);
+
+      if (connectionState === "failed" || connectionState === "closed") {
+        finalizeCallSessionEnd(session, { phase: "ended" });
+      }
+    };
+  };
+
   const playRemoteAudioFromPeerConnection = async (session: SipInvitation) => {
     const audio = remoteAudioRef.current;
     const pc = getPeerConnection(session);
@@ -660,13 +761,7 @@ export function InboundCallReceiver({
         void playRemoteAudioFromPeerConnection(session);
       }, 1500);
 
-      pc.oniceconnectionstatechange = () => {
-        console.log("[SIP MEDIA] ICE state", pc.iceConnectionState);
-      };
-
-      pc.onconnectionstatechange = () => {
-        console.log("[SIP MEDIA] PC state", pc.connectionState);
-      };
+      attachPeerConnectionLifecycle(session, pc);
 
       setMediaFlag("localAudioTrackAttached", true);
 
@@ -742,13 +837,16 @@ export function InboundCallReceiver({
     clearCallTimer();
     clearOutboundDialTimeout();
     clearRtpStatsInterval();
+    clearIceDisconnectTimer();
+    clearEstablishTimeout();
     stopRingtone();
+    setIsConnectingCall(false);
+    setNextCallState("idle");
     stopLocalAudioStream();
     setMediaDiagnostics(emptyMediaDiagnostics);
     setShowEnableAudioButton(false);
     setNeedsAudioUnlock(false);
     setCallDuration(0);
-    setNextCallState("idle");
     setCallDirection("inbound");
     callDirectionRef.current = "inbound";
     setIncomingCall(null);
@@ -907,6 +1005,7 @@ export function InboundCallReceiver({
               peerConnectionConfiguration: {
                 iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }],
               },
+              iceGatheringTimeout: 0,
             },
           });
 
@@ -939,6 +1038,7 @@ export function InboundCallReceiver({
       window.localStorage.setItem("ops_matrix_sip_extension", effectiveExtension);
       window.localStorage.setItem("it_webrtc_inbound_extension", effectiveExtension);
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+      void getOrCreateLocalStream().catch(() => undefined);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown SIP error";
       console.error("[InboundCallReceiver] registration failed", error);
@@ -965,6 +1065,9 @@ export function InboundCallReceiver({
 
         incomingCallRef.current = sipInvitation;
         currentSessionRef.current = sipInvitation;
+        activeSessionKeyRef.current = `session-${Date.now()}`;
+        sessionEndHandledRef.current = null;
+        setIsConnectingCall(false);
         setIncomingCall(sipInvitation);
         setHasActiveSession(true);
         setCallDirection("inbound");
@@ -980,11 +1083,20 @@ export function InboundCallReceiver({
           callerExt: extractCaller(sipInvitation).ext,
         });
 
+        sipInvitation.delegate = {
+          onBye: () => {
+            console.info("[SIP] remote BYE received");
+            finalizeCallSessionEnd(sipInvitation, { phase: "ended" });
+          },
+        };
+
         sipInvitation.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== sipInvitation) return;
           const sessionState = normalizeSessionState(state);
 
           if (sessionState === normalizeSessionState(SIP.SessionState.Established)) {
+            clearEstablishTimeout();
+            setIsConnectingCall(false);
             stopRingtone();
             void bindSessionMedia(sipInvitation).catch((error) =>
               console.error("[SIP MEDIA] bindSessionMedia failed", error),
@@ -1004,14 +1116,9 @@ export function InboundCallReceiver({
             sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
             sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
-            emitInboundCallEvent({
-              phase: "ended",
-              callerName: extractCaller(sipInvitation).name,
-              callerExt: extractCaller(sipInvitation).ext,
+            finalizeCallSessionEnd(sipInvitation, {
+              phase: callStateRef.current === "active" ? "ended" : "rejected",
             });
-            setNextCallState("idle");
-            resetCallUi({ force: true });
-            setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
           }
         });
       },
@@ -1137,9 +1244,7 @@ export function InboundCallReceiver({
         await getOrCreateLocalStream();
 
         const inviter = new SIP.Inviter(userAgent as never, targetUri, {
-          sessionDescriptionHandlerOptions: {
-            constraints: { audio: true, video: false },
-          },
+          sessionDescriptionHandlerOptions: sessionMediaOptions,
         }) as unknown as SipInvitation & { invite: () => Promise<void> };
 
         currentSessionRef.current = inviter;
@@ -1252,30 +1357,39 @@ export function InboundCallReceiver({
   };
 
   const handleAnswer = async () => {
-    if (!currentSessionRef.current) return;
+    const session = currentSessionRef.current;
+    if (!session) return;
 
     try {
       stopRingtone();
-      setCallStatus("Requesting microphone access...");
+      setIsConnectingCall(true);
+      setCallStatus("Answering call...");
+
       await getOrCreateLocalStream();
-      await currentSessionRef.current.accept({
-        sessionDescriptionHandlerOptions: {
-          constraints: { audio: true, video: false },
-        },
+
+      await session.accept({
+        sessionDescriptionHandlerOptions: sessionMediaOptions,
       });
-      void bindSessionMedia(currentSessionRef.current).catch((error) =>
+
+      setCallStatus("Connecting call...");
+      void bindSessionMedia(session).catch((error) =>
         console.error("[SIP MEDIA] bindSessionMedia failed during answer", error),
       );
-      await playRemoteAudioFromPeerConnection(currentSessionRef.current);
-      setNextCallState("active");
-      startCallTimer();
-      setCallStatus("In Call (Active)");
-      emitInboundCallEvent({
-        phase: "active",
-        callerName: callerInfo.name,
-        callerExt: callerInfo.ext,
-      });
+
+      clearEstablishTimeout();
+      establishTimeoutRef.current = window.setTimeout(() => {
+        if (
+          currentSessionRef.current === session &&
+          callStateRef.current !== "active" &&
+          sessionEndHandledRef.current !== activeSessionKeyRef.current
+        ) {
+          console.warn("[SIP] call establish timeout — ending session");
+          void handleHangupRef.current();
+        }
+      }, 20000);
     } catch (error) {
+      setIsConnectingCall(false);
+      clearEstablishTimeout();
       const message = error instanceof Error ? error.message : "Microphone access failed";
       console.error("[InboundCallReceiver] answer failed", error);
       setCallStatus(`Answer failed: ${message}`);
@@ -1292,11 +1406,14 @@ export function InboundCallReceiver({
     } catch (error) {
       console.warn("[InboundCallReceiver] reject failed", error);
     } finally {
+      sessionEndHandledRef.current = activeSessionKeyRef.current;
       emitInboundCallEvent({
         phase: "rejected",
         callerName: caller.name,
         callerExt: caller.ext,
       });
+      setIsConnectingCall(false);
+      clearEstablishTimeout();
       resetCallUi({ force: true });
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
@@ -1341,12 +1458,15 @@ export function InboundCallReceiver({
       console.warn("[InboundCallReceiver] hangup failed", error);
     } finally {
       if (direction === "inbound") {
+        sessionEndHandledRef.current = activeSessionKeyRef.current;
         emitInboundCallEvent({
           phase: currentCallState === "active" ? "ended" : "rejected",
           callerName: caller.name,
           callerExt: caller.ext,
         });
       }
+      setIsConnectingCall(false);
+      clearEstablishTimeout();
       setNextCallState("idle");
       resetCallUi({ force: true });
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
@@ -1474,9 +1594,15 @@ export function InboundCallReceiver({
               >
                 {callDirection === "outbound" && callState === "ringing"
                   ? "Dialing... waiting for the other side to answer"
-                  : callState === "active"
-                    ? "Call connected"
-                    : "اختر الإجراء الآن | Answer or Reject"}
+                  : isConnectingCall
+                    ? isLightInboundModal
+                      ? "جاري ربط المكالمة..."
+                      : "Connecting call..."
+                    : callState === "active"
+                      ? isLightInboundModal
+                        ? "تم الاتصال"
+                        : "Call connected"
+                      : "اختر الإجراء الآن | Answer or Reject"}
               </p>
               <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-slate-900/55 p-3 text-left">
                 {[
@@ -1557,7 +1683,13 @@ export function InboundCallReceiver({
                   </button>
                 </div>
               )}
-              <div className={`${callState === "active" || callDirection === "outbound" ? "hidden" : "grid"} mt-4 shrink-0 grid-cols-2 gap-4 border-t border-slate-800 pt-4`}>
+              {isConnectingCall && callDirection === "inbound" && (
+                <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {isLightInboundModal ? "جاري فتح الخط للعميل..." : "Opening line for caller..."}
+                </div>
+              )}
+              <div className={`${callState === "active" || callDirection === "outbound" || isConnectingCall ? "hidden" : "grid"} mt-4 shrink-0 grid-cols-2 gap-4 border-t border-slate-800 pt-4`}>
                 <button
                   type="button"
                   onClick={() => void handleAnswer()}
