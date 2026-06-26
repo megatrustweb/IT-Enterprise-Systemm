@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save } from "lucide-react";
+import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
 
 type CallerInfo = {
   name: string;
@@ -279,11 +279,13 @@ let activeUiHandlers:
 type InboundCallReceiverProps = {
   showPanel?: boolean;
   incomingEnabled?: boolean;
+  suppressCallModal?: boolean;
 };
 
 export function InboundCallReceiver({
   showPanel = true,
   incomingEnabled = true,
+  suppressCallModal = false,
 }: InboundCallReceiverProps) {
   const [incomingCall, setIncomingCall] = useState<SipInvitation | null>(null);
   const [callStatus, setCallStatus] = useState("Disconnected");
@@ -649,8 +651,8 @@ export function InboundCallReceiver({
     }, 100);
   };
 
-  const resetCallUi = () => {
-    if (callStateRef.current === "active") {
+  const resetCallUi = (options?: { force?: boolean }) => {
+    if (!options?.force && callStateRef.current === "active") {
       console.warn("[SIP MEDIA] Skipping resetCallUi during active call");
       return;
     }
@@ -1074,7 +1076,8 @@ export function InboundCallReceiver({
             sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
             sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
-            resetCallUi();
+            setNextCallState("idle");
+            resetCallUi({ force: true });
             const nextState = hasConnected ? "Ended" : "Failed";
             const message = hasConnected ? "Ended" : "Failed";
             setCallStatus(hasConnected ? "Outbound call ended." : "Outbound call failed or was rejected.");
@@ -1108,9 +1111,15 @@ export function InboundCallReceiver({
       }
     };
 
+    const handleExternalHangup = () => {
+      void handleHangup();
+    };
+
     window.addEventListener("ops:sip-outbound-call", handleOutboundCall);
+    window.addEventListener("ops:sip-hangup", handleExternalHangup);
     return () => {
       window.removeEventListener("ops:sip-outbound-call", handleOutboundCall);
+      window.removeEventListener("ops:sip-hangup", handleExternalHangup);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1162,26 +1171,34 @@ export function InboundCallReceiver({
   };
 
   const handleHangup = async () => {
-    if (!currentSessionRef.current) return;
+    const session = currentSessionRef.current;
+
+    if (!session) {
+      setNextCallState("idle");
+      resetCallUi({ force: true });
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+      return;
+    }
 
     try {
       stopRingtone();
       clearOutboundDialTimeout();
-      if (callState === "active" && currentSessionRef.current.bye) {
-        await currentSessionRef.current.bye();
-      } else if (callDirection === "outbound" && currentSessionRef.current.cancel) {
-        await currentSessionRef.current.cancel();
-      } else if (currentSessionRef.current.terminate) {
-        await currentSessionRef.current.terminate();
-      } else if (currentSessionRef.current.bye) {
-        await currentSessionRef.current.bye();
+      if (callState === "active" && session.bye) {
+        await session.bye();
+      } else if (callDirection === "outbound" && session.cancel) {
+        await session.cancel();
+      } else if (session.terminate) {
+        await session.terminate();
+      } else if (session.bye) {
+        await session.bye();
       } else {
-        await currentSessionRef.current.reject();
+        await session.reject();
       }
     } catch (error) {
       console.warn("[InboundCallReceiver] hangup failed", error);
     } finally {
-      resetCallUi();
+      setNextCallState("idle");
+      resetCallUi({ force: true });
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
   };
@@ -1203,12 +1220,28 @@ export function InboundCallReceiver({
     }
   };
 
+  const dismissCallPopup = () => {
+    setNextCallState("idle");
+    resetCallUi({ force: true });
+    setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+  };
+
   const isRegistered = callStatus.includes("Registered");
   const incomingCallPortal =
-    isMounted && (incomingCall || hasActiveSession || callState === "active")
+    !suppressCallModal &&
+    isMounted &&
+    (incomingCall || hasActiveSession || callState === "active")
       ? createPortal(
           <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xl">
             <div className="relative z-[2147483647] flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 border-emerald-400 bg-slate-950 p-6 text-center text-slate-100 shadow-[0_0_100px_rgba(16,185,129,0.55)]">
+              <button
+                type="button"
+                onClick={dismissCallPopup}
+                className="absolute end-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-300/35 hover:bg-rose-500/10 hover:text-rose-100"
+                aria-label="إغلاق"
+              >
+                <X className="h-4 w-4" />
+              </button>
               <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]">
                 <PhoneCall className="h-8 w-8 animate-pulse" />
               </div>

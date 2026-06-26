@@ -763,9 +763,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     >
       {isCallCenterEgyPage && (
         <>
-          <div className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(135deg,rgba(2,6,23,0.94),rgba(6,78,59,0.74),rgba(2,6,23,0.92))]" />
+          <div className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(135deg,rgba(7,31,26,0.96),rgba(12,61,50,0.82),rgba(7,31,26,0.94))]" />
           <div
-            className="pointer-events-none fixed inset-0 z-0 opacity-[0.16]"
+            className="pointer-events-none fixed inset-0 z-0 opacity-[0.12]"
             style={{
               backgroundImage: "url('/Logos/Sanad.jpg')",
               backgroundPosition: "center",
@@ -773,7 +773,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               backgroundSize: "cover",
             }}
           />
-          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_22%,rgba(16,185,129,0.18),transparent_30%),radial-gradient(circle_at_20%_76%,rgba(20,184,166,0.12),transparent_34%)]" />
+          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_22%,rgba(52,211,153,0.14),transparent_30%),radial-gradient(circle_at_20%_76%,rgba(45,212,191,0.1),transparent_34%)]" />
         </>
       )}
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-4 sm:p-6">
@@ -863,7 +863,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                             ? "الكول سنتر"
                             : "Call Center Workplace"
                         : item.href === "/dashboard/call-center-egy"
-                          ? "Call Center EGY"
+                          ? "مركز اتصال سند"
                           : t[item.labelKey as keyof typeof t]}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-slate-400">
@@ -900,7 +900,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                               ? "مساحة عمل الوكلاء والاتصال بالعملاء"
                               : "Agent leads, notes, and click-to-call"
                             : item.href === "/dashboard/call-center-egy"
-                              ? "Egypt call center workspace with mapped outbound extensions"
+                              ? "مؤسسة تطبيق سند — تسجيل ومتابعة المكالمات"
                               : t[item.descriptionKey as keyof typeof t]}
                     </span>
                   </span>
@@ -1134,6 +1134,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           <InboundCallReceiver
             showPanel={false}
             incomingEnabled={!isCallCenterEgyOnlyUser}
+            suppressCallModal={isCallCenterEgyPage}
           />
           {children}
         </motion.section>
