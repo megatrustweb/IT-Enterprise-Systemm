@@ -280,12 +280,14 @@ type InboundCallReceiverProps = {
   showPanel?: boolean;
   incomingEnabled?: boolean;
   suppressCallModal?: boolean;
+  inboundModalVariant?: "dark" | "light";
 };
 
 export function InboundCallReceiver({
   showPanel = true,
   incomingEnabled = true,
   suppressCallModal = false,
+  inboundModalVariant = "dark",
 }: InboundCallReceiverProps) {
   const [incomingCall, setIncomingCall] = useState<SipInvitation | null>(null);
   const [callStatus, setCallStatus] = useState("Disconnected");
@@ -325,6 +327,11 @@ export function InboundCallReceiver({
   const hasInitializedRef = useRef(false);
   const isRegisteringRef = useRef(false);
   const registeredExtensionRef = useRef<string | null>(null);
+  const incomingEnabledRef = useRef(incomingEnabled);
+
+  useEffect(() => {
+    incomingEnabledRef.current = incomingEnabled;
+  }, [incomingEnabled]);
 
   const clearCallTimer = () => {
     if (callTimerRef.current !== null) {
@@ -875,7 +882,7 @@ export function InboundCallReceiver({
 
     activeUiHandlers = {
       handleInvite: (sipInvitation, SIP) => {
-        if (!incomingEnabled) {
+        if (!incomingEnabledRef.current) {
           void sipInvitation.reject().catch(() => undefined);
           setCallStatus("Incoming calls disabled for this workspace.");
           return;
@@ -928,12 +935,27 @@ export function InboundCallReceiver({
 
     window.addEventListener("ops:sip-logout", handleSipLogout);
 
+    const handleSipReregister = (event: Event) => {
+      const requestedExtension = (event as CustomEvent<{ extension?: string }>).detail?.extension;
+      const mappedExtension = getMappedExtensionFromUsername();
+      const nextExtension = (mappedExtension || requestedExtension || getStoredExtension()).replace(
+        /[^\d]/g,
+        "",
+      );
+      if (!nextExtension) return;
+      setExtension(nextExtension);
+      void registerAgent(nextExtension, { force: true });
+    };
+
+    window.addEventListener("ops:sip-reregister", handleSipReregister);
+
     return () => {
       hasInitializedRef.current = false;
       if (activeUiHandlers?.handleInvite) activeUiHandlers = null;
       clearCallTimer();
       stopRingtone();
       window.removeEventListener("ops:sip-logout", handleSipLogout);
+      window.removeEventListener("ops:sip-reregister", handleSipReregister);
       clearOutboundDialTimeout();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1236,37 +1258,73 @@ export function InboundCallReceiver({
   };
 
   const isRegistered = callStatus.includes("Registered");
-  const incomingCallPortal =
-    !suppressCallModal &&
+  const shouldShowCallModal =
     isMounted &&
-    (incomingCall || hasActiveSession || callState === "active")
+    (incomingCall || hasActiveSession || callState === "active") &&
+    (!suppressCallModal || callDirection === "inbound");
+  const isLightInboundModal = inboundModalVariant === "light";
+  const incomingCallPortal = shouldShowCallModal
       ? createPortal(
-          <div className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xl">
-            <div className="relative z-[2147483647] flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 border-emerald-400 bg-slate-950 p-6 text-center text-slate-100 shadow-[0_0_100px_rgba(16,185,129,0.55)]">
+          <div
+            className={`fixed inset-0 z-[2147483647] flex items-start justify-center overflow-y-auto p-4 pt-6 backdrop-blur-xl sm:pt-8 ${
+              isLightInboundModal ? "bg-slate-900/35" : "bg-black/85"
+            }`}
+          >
+            <div
+              className={`relative z-[2147483647] flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 p-6 text-center shadow-2xl ${
+                isLightInboundModal
+                  ? "border-teal-200 bg-white text-slate-900 shadow-[0_28px_80px_rgba(15,23,42,0.18)]"
+                  : "border-emerald-400 bg-slate-950 text-slate-100 shadow-[0_0_100px_rgba(16,185,129,0.55)]"
+              }`}
+            >
               <button
                 type="button"
                 onClick={dismissCallPopup}
-                className="absolute end-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-300/35 hover:bg-rose-500/10 hover:text-rose-100"
+                className={`absolute end-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                  isLightInboundModal
+                    ? "border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-rose-300/35 hover:bg-rose-500/10 hover:text-rose-100"
+                }`}
                 aria-label="إغلاق"
               >
                 <X className="h-4 w-4" />
               </button>
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]">
+              <div
+                className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border ${
+                  isLightInboundModal
+                    ? "border-teal-200 bg-teal-50 text-teal-600 shadow-sm"
+                    : "border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]"
+                }`}
+              >
                 <PhoneCall className="h-8 w-8 animate-pulse" />
               </div>
-              <h3 className="text-xl font-black text-white">
+              <h3 className={`text-xl font-black ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
                 {callDirection === "outbound"
                   ? "مكالمة صادرة"
-                  : "مكالمة واردة للدعم الفني"}
+                  : isLightInboundModal
+                    ? "مكالمة واردة — مركز سند"
+                    : "مكالمة واردة للدعم الفني"}
               </h3>
-              <p className="mt-3 font-mono text-lg font-bold text-emerald-300">
+              <p
+                className={`mt-3 font-mono text-lg font-bold ${
+                  isLightInboundModal ? "text-teal-700" : "text-emerald-300"
+                }`}
+              >
                 {callerInfo.name}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className={`mt-1 text-xs ${isLightInboundModal ? "text-slate-500" : "text-slate-400"}`}>
                 {callDirection === "outbound" ? "الداخلي المطلوب:" : "الداخلي المتصل:"}{" "}
-                <span className="font-mono text-white">{callerInfo.ext}</span>
+                <span className={`font-mono ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
+                  {callerInfo.ext}
+                </span>
               </p>
-              <p className="mt-5 rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-3 py-2 text-sm font-bold text-cyan-100">
+              <p
+                className={`mt-5 rounded-2xl border px-3 py-2 text-sm font-bold ${
+                  isLightInboundModal
+                    ? "border-sky-200 bg-sky-50 text-sky-800"
+                    : "border-cyan-300/20 bg-cyan-500/10 text-cyan-100"
+                }`}
+              >
                 {callDirection === "outbound" && callState === "ringing"
                   ? "Dialing... waiting for the other side to answer"
                   : callState === "active"
