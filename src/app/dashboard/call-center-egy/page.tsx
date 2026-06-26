@@ -48,7 +48,7 @@ type ActiveCall = {
   lead: Lead;
   startedAt: number;
   endedAt?: number;
-  source: "crm" | "manual";
+  source: "crm" | "manual" | "inbound";
   manualLogId?: string;
 };
 
@@ -97,6 +97,8 @@ const SESSION_STATS_KEY = "call-center-egy-session-stats";
 const CALL_ME_BACK_STORAGE_KEY = "call-center-egy-call-me-back";
 const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
 const INITIAL_CALL_ME_BACK_MINUTES = 10;
+const INBOUND_ROUTE_PREFIX = "IN:";
+type CallLogDirectionFilter = "all" | "inbound" | "outbound";
 
 type SessionCallStats = {
   date: string;
@@ -294,6 +296,14 @@ const pageCopy = {
     callMeBackSnooze: (minutes: number) => `تأجيل ${minutes} دقيقة`,
     callMeBackScheduled: (minutes: number) => `سيظهر التذكير بعد ${minutes} دقيقة`,
     callMeBackRedialNote: "معاودة اتصال — تذكير المعاودة",
+    inboundBadge: "واردة",
+    outboundBadge: "صادرة",
+    filterAllCalls: "كل المكالمات",
+    filterInboundCalls: "المكالمات الواردة",
+    filterOutboundCalls: "المكالمات الصادرة",
+    inboundCallName: "مكالمة واردة",
+    inboundMotivation: "متسيبش الخير يضيع من إيدك.. مكالمة واحدة قد تغير حياة إنسان",
+    callerLabel: "المتصل",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -381,6 +391,14 @@ const pageCopy = {
     callMeBackSnooze: (minutes: number) => `Snooze ${minutes} min`,
     callMeBackScheduled: (minutes: number) => `Reminder scheduled in ${minutes} minutes`,
     callMeBackRedialNote: "Callback — Call Me Back reminder",
+    inboundBadge: "Inbound",
+    outboundBadge: "Outbound",
+    filterAllCalls: "All Calls",
+    filterInboundCalls: "Inbound Calls",
+    filterOutboundCalls: "Outbound Calls",
+    inboundCallName: "Inbound Call",
+    inboundMotivation: "Don't let charity slip away.. one call can change a life",
+    callerLabel: "Caller",
   },
 } as const;
 
@@ -392,6 +410,7 @@ const dispositionDbLabels: Record<string, { ar: string; en: string }> = {
   Handled: { ar: "تمت المعالجة", en: "Handled" },
   Dialed: { ar: "تم الاتصال", en: "Dialed" },
   Redial: { ar: "إعادة اتصال", en: "Redial" },
+  Inbound: { ar: "مكالمة واردة", en: "Inbound" },
   Completed: { ar: "مكتمل", en: "Completed" },
 };
 
@@ -442,6 +461,26 @@ function getDateRange(dateValue: string) {
   };
 }
 
+function isInboundCallLog(log: ManualCallLog) {
+  return log.routed_number.startsWith(INBOUND_ROUTE_PREFIX) || log.status === "Inbound";
+}
+
+function isOutboundCallLog(log: ManualCallLog) {
+  return !isInboundCallLog(log);
+}
+
+function getInboundCallerExt(log: ManualCallLog) {
+  if (log.routed_number.startsWith(INBOUND_ROUTE_PREFIX)) {
+    return log.routed_number.slice(INBOUND_ROUTE_PREFIX.length);
+  }
+  return log.phone_number;
+}
+
+function isEgyptianMobileNumber(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return /^01\d{8,9}$/.test(digits);
+}
+
 export default function CallCenterEgyPage() {
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -464,6 +503,7 @@ export default function CallCenterEgyPage() {
   const [isSavingManualCall, setIsSavingManualCall] = useState(false);
   const [manualLogDate, setManualLogDate] = useState(() => getDateInputValue());
   const [manualLogSearch, setManualLogSearch] = useState("");
+  const [logDirectionFilter, setLogDirectionFilter] = useState<CallLogDirectionFilter>("all");
   const [duplicateManualCall, setDuplicateManualCall] = useState<DuplicateManualCall | null>(null);
   const [dailyRegisteredCalls, setDailyRegisteredCalls] = useState(0);
   const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
@@ -473,6 +513,7 @@ export default function CallCenterEgyPage() {
     useState<CallMeBackReminder | null>(null);
   const [isCallMeBackDialing, setIsCallMeBackDialing] = useState(false);
   const currentCallConnectedRef = useRef(false);
+  const inboundSessionLogIdRef = useRef<string | null>(null);
 
   const markCurrentCallConnected = () => {
     if (currentCallConnectedRef.current) return;
@@ -503,6 +544,14 @@ export default function CallCenterEgyPage() {
     if (!callsMadeToday) return 0;
     return Math.min(100, Math.round((connectedCalls / callsMadeToday) * 100));
   }, [callsMadeToday, connectedCalls]);
+
+  const visibleManualCallLogs = useMemo(() => {
+    return manualCallLogs.filter((log) => {
+      if (logDirectionFilter === "inbound") return isInboundCallLog(log);
+      if (logDirectionFilter === "outbound") return isOutboundCallLog(log);
+      return true;
+    });
+  }, [manualCallLogs, logDirectionFilter]);
 
   useEffect(() => {
     if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
@@ -537,6 +586,120 @@ export default function CallCenterEgyPage() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [agentProfile.username, activeCallMeBackReminder]);
+
+  useEffect(() => {
+    const handleInboundSipCall = async (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          phase: "ringing" | "active" | "ended" | "rejected";
+          callerName: string;
+          callerExt: string;
+        }>
+      ).detail;
+
+      if (!detail || !agentProfile.username || agentProfile.username === "unknown-agent") return;
+
+      if (detail.phase === "ringing") {
+        if (inboundSessionLogIdRef.current) return;
+
+        const callerExt = detail.callerExt.trim();
+        const callerDigits = callerExt.replace(/\D/g, "");
+        const phoneNumber = callerDigits || callerExt;
+        const startedAt = new Date().toISOString();
+
+        const { data, error } = await supabase
+          .from("call_center_manual_calls")
+          .insert({
+            agent_username: agentProfile.username,
+            agent_display_name: agentProfile.displayName,
+            agent_extension: agentExtension || null,
+            phone_number: phoneNumber,
+            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
+            status: "Inbound",
+            notes:
+              detail.callerName && detail.callerName !== callerExt
+                ? `${t.callerLabel}: ${detail.callerName}`
+                : null,
+            started_at: startedAt,
+          })
+          .select("*")
+          .single();
+
+        if (error) {
+          console.warn("[Call Center EGY] Unable to save inbound call log.", error);
+          return;
+        }
+
+        const savedLog = data as ManualCallLog;
+        inboundSessionLogIdRef.current = savedLog.id;
+
+        const shouldShowInCurrentHistory =
+          manualLogSearch.replace(/\D/g, "")
+            ? savedLog.phone_number.includes(manualLogSearch.replace(/\D/g, ""))
+            : getDateInputValue(new Date(savedLog.started_at)) === manualLogDate;
+
+        if (shouldShowInCurrentHistory) {
+          setManualCallLogs((current) => [savedLog, ...current].slice(0, 100));
+        }
+        if (getDateInputValue(new Date(savedLog.started_at)) === getDateInputValue()) {
+          setDailyRegisteredCalls((current) => current + 1);
+        }
+
+        setActiveCall({
+          lead: {
+            id: `inbound-${savedLog.id}`,
+            name: detail.callerName || t.inboundCallName,
+            city: t.leadCity,
+            priority: "High",
+            phone: phoneNumber,
+            interest: t.inboundCallName,
+            status: "Inbound",
+          },
+          startedAt: Date.now(),
+          source: "inbound",
+          manualLogId: savedLog.id,
+        });
+        setAgentStatus("Busy");
+        setSipPhase("ringing");
+        setCallNotes(savedLog.notes || "");
+        return;
+      }
+
+      if (detail.phase === "active") {
+        setSipPhase("active");
+        setAgentStatus("Busy");
+        markCurrentCallConnected();
+        return;
+      }
+
+      if (detail.phase === "ended" || detail.phase === "rejected") {
+        setSipPhase("idle");
+        setAgentStatus("Wrap-up");
+        setActiveCall((current) => {
+          if (!current || current.source !== "inbound") return current;
+          const endedAt = Date.now();
+          const duration = Math.floor((endedAt - current.startedAt) / 1000);
+          if (current.manualLogId && duration >= 0) {
+            void persistCallDuration(current.manualLogId, duration);
+          }
+          return { ...current, endedAt };
+        });
+        inboundSessionLogIdRef.current = null;
+      }
+    };
+
+    window.addEventListener("ops:sip-inbound-call", handleInboundSipCall);
+    return () => window.removeEventListener("ops:sip-inbound-call", handleInboundSipCall);
+  }, [
+    agentExtension,
+    agentProfile.displayName,
+    agentProfile.username,
+    manualLogDate,
+    manualLogSearch,
+    t.callerLabel,
+    t.inboundCallName,
+    t.leadCity,
+  ]);
 
   useEffect(() => {
     const nextProfile = resolveCallCenterAgentProfile({
@@ -1009,6 +1172,30 @@ export default function CallCenterEgyPage() {
       minute: "2-digit",
     });
 
+    if (isInboundCallLog(log)) {
+      const callerExt = getInboundCallerExt(log);
+      if (isEgyptianMobileNumber(log.phone_number)) {
+        await startManualCall(log.phone_number.replace(/\D/g, ""), {
+          status: "Redial",
+          allowDialOnSaveError: true,
+          existingLogId: log.id,
+          redialNote: t.redialFromHistory(lastDate),
+        });
+      } else {
+        window.dispatchEvent(
+          new CustomEvent("ops:sip-outbound-call", {
+            detail: {
+              ext: callerExt.replace(/[^\d*#]/g, ""),
+              name: log.notes || callerExt,
+            },
+          }),
+        );
+      }
+      setIsSavingManualCall(false);
+      setRedialingLogId(null);
+      return;
+    }
+
     await startManualCall(log.phone_number, {
       status: "Redial",
       allowDialOnSaveError: true,
@@ -1025,7 +1212,11 @@ export default function CallCenterEgyPage() {
 
     setIsSavingDisposition(disposition);
     try {
-      if (activeCall.source === "manual" && activeCall.manualLogId && !activeCall.manualLogId.startsWith("pending-")) {
+      if (
+        (activeCall.source === "manual" || activeCall.source === "inbound") &&
+        activeCall.manualLogId &&
+        !activeCall.manualLogId.startsWith("pending-")
+      ) {
         const endedAt = activeCall.endedAt
           ? new Date(activeCall.endedAt).toISOString()
           : new Date().toISOString();
@@ -1433,9 +1624,36 @@ export default function CallCenterEgyPage() {
                 <Loader2 className="h-5 w-5 animate-spin text-teal-600" />
               ) : (
                 <span className="rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-bold text-teal-700">
-                  {manualCallLogs.length}
+                  {visibleManualCallLogs.length}
                 </span>
               )}
+            </div>
+
+            <div className="mb-4 grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["all", t.filterAllCalls],
+                  ["inbound", t.filterInboundCalls],
+                  ["outbound", t.filterOutboundCalls],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setLogDirectionFilter(value)}
+                  className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                    logDirectionFilter === value
+                      ? value === "inbound"
+                        ? "border-violet-300 bg-violet-100 text-violet-900"
+                        : value === "outbound"
+                          ? "border-teal-300 bg-teal-100 text-teal-900"
+                          : "border-slate-300 bg-slate-100 text-slate-900"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
             <div className="mb-4 grid gap-3 xl:grid-cols-[1fr_1.2fr]">
@@ -1479,38 +1697,68 @@ export default function CallCenterEgyPage() {
             </div>
 
             <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
-              {!isLoadingManualLogs && manualCallLogs.length === 0 && (
+              {!isLoadingManualLogs && visibleManualCallLogs.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-7 text-center text-sm text-slate-500">
                   {manualLogSearch.replace(/\D/g, "") ? t.noMatch : t.noCallsToday}
                 </div>
               )}
 
-              {manualCallLogs.map((log) => {
+              {visibleManualCallLogs.map((log) => {
                 const logDuration = getLogDurationSeconds(log);
                 const isRedialingThis = redialingLogId === log.id;
+                const inboundLog = isInboundCallLog(log);
 
                 return (
                   <motion.div
                     key={log.id}
                     whileHover={{ scale: 1.01, rotateX: -2 }}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-teal-200 hover:shadow-md"
+                    className={`rounded-2xl border p-4 shadow-sm transition ${
+                      inboundLog
+                        ? "border-violet-200 bg-violet-50/70 hover:border-violet-300 hover:shadow-md"
+                        : "border-slate-200 bg-white hover:border-teal-200 hover:shadow-md"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
+                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${
+                              inboundLog
+                                ? "border-violet-200 bg-violet-100 text-violet-800"
+                                : "border-teal-200 bg-teal-50 text-teal-800"
+                            }`}
+                          >
+                            {inboundLog ? t.inboundBadge : t.outboundBadge}
+                          </span>
+                        </div>
                         <p className="truncate font-mono text-lg font-black text-slate-900" dir="ltr">
                           {log.phone_number}
                         </p>
                         <p className="mt-1 text-xs text-slate-500" dir="ltr">
-                          {t.viaExt(log.routed_number, log.agent_extension || "-")}
+                          {inboundLog
+                            ? `${t.callerLabel}: ${getInboundCallerExt(log)}`
+                            : t.viaExt(log.routed_number, log.agent_extension || "-")}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-full border border-sky-100 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                          inboundLog
+                            ? "border-violet-200 bg-violet-100 text-violet-800"
+                            : "border-sky-100 bg-sky-50 text-sky-700"
+                        }`}
+                      >
                         {formatDispositionLabel(log.disposition || log.status, isAr)}
                       </span>
                     </div>
 
                     <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 text-xs text-slate-600">
-                      <span className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                      <span
+                        className={`rounded-xl border px-3 py-2 ${
+                          inboundLog
+                            ? "border-violet-100 bg-white/80"
+                            : "border-slate-100 bg-slate-50"
+                        }`}
+                      >
                         {new Date(log.started_at).toLocaleString(locale, {
                           day: "2-digit",
                           month: "short",
@@ -1519,7 +1767,11 @@ export default function CallCenterEgyPage() {
                         })}
                       </span>
                       <span
-                        className="inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3 py-2 font-mono text-sm font-bold text-teal-800"
+                        className={`inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-mono text-sm font-bold ${
+                          inboundLog
+                            ? "border-violet-200 bg-violet-100 text-violet-800"
+                            : "border-teal-100 bg-teal-50 text-teal-800"
+                        }`}
                         dir="ltr"
                         title={t.duration}
                       >
@@ -1532,7 +1784,11 @@ export default function CallCenterEgyPage() {
                       type="button"
                       onClick={() => void handleRedialFromLog(log)}
                       disabled={isLiveCallBlocking || isSavingManualCall}
-                      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-2.5 text-xs font-black text-white shadow-md shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45 ${
+                        inboundLog
+                          ? "bg-gradient-to-r from-violet-600 to-indigo-600 shadow-violet-200"
+                          : "bg-gradient-to-r from-teal-600 to-cyan-600 shadow-teal-200"
+                      }`}
                     >
                       {isRedialingThis ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1610,6 +1866,11 @@ export default function CallCenterEgyPage() {
             <h3 className="mt-2 text-lg font-black text-slate-900">
               {activeCall ? activeCall.lead.name : t.noActiveCall}
             </h3>
+            {activeCall?.source === "inbound" && (
+              <p className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold leading-6 text-violet-900">
+                {t.inboundMotivation}
+              </p>
+            )}
             {activeCall?.lead.phone && (
               <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
                 {activeCall.lead.phone}

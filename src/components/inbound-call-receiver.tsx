@@ -220,6 +220,18 @@ function validateM5000SipConfig(extension: string, connectionConfig: typeof m500
   return null;
 }
 
+function emitInboundCallEvent(detail: {
+  phase: "ringing" | "active" | "ended" | "rejected";
+  callerName: string;
+  callerExt: string;
+}) {
+  window.dispatchEvent(
+    new CustomEvent("ops:sip-inbound-call", {
+      detail,
+    }),
+  );
+}
+
 function extractCaller(invitation: SipInvitation): CallerInfo {
   const name =
     invitation.remoteIdentity?.displayName ||
@@ -899,6 +911,11 @@ export function InboundCallReceiver({
         setCallerInfo(extractCaller(sipInvitation));
         setCallStatus(`Incoming call from Ring Group ${defaultConfig.ringGroup}`);
         startRingtone();
+        emitInboundCallEvent({
+          phase: "ringing",
+          callerName: extractCaller(sipInvitation).name,
+          callerExt: extractCaller(sipInvitation).ext,
+        });
 
         sipInvitation.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== sipInvitation) return;
@@ -912,12 +929,22 @@ export function InboundCallReceiver({
             setNextCallState("active");
             startCallTimer();
             setCallStatus("In Call (Active)");
+            emitInboundCallEvent({
+              phase: "active",
+              callerName: extractCaller(sipInvitation).name,
+              callerExt: extractCaller(sipInvitation).ext,
+            });
           }
 
           if (
             sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
             sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
+            emitInboundCallEvent({
+              phase: "ended",
+              callerName: extractCaller(sipInvitation).name,
+              callerExt: extractCaller(sipInvitation).ext,
+            });
             resetCallUi();
             setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
           }
@@ -1176,6 +1203,11 @@ export function InboundCallReceiver({
       setNextCallState("active");
       startCallTimer();
       setCallStatus("In Call (Active)");
+      emitInboundCallEvent({
+        phase: "active",
+        callerName: callerInfo.name,
+        callerExt: callerInfo.ext,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Microphone access failed";
       console.error("[InboundCallReceiver] answer failed", error);
@@ -1186,12 +1218,18 @@ export function InboundCallReceiver({
   const handleReject = async () => {
     if (!currentSessionRef.current) return;
 
+    const caller = callerInfo;
     try {
       stopRingtone();
       await currentSessionRef.current.reject();
     } catch (error) {
       console.warn("[InboundCallReceiver] reject failed", error);
     } finally {
+      emitInboundCallEvent({
+        phase: "rejected",
+        callerName: caller.name,
+        callerExt: caller.ext,
+      });
       resetCallUi();
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
@@ -1201,6 +1239,7 @@ export function InboundCallReceiver({
     const session = currentSessionRef.current;
     const currentCallState = callStateRef.current;
     const direction = callDirectionRef.current;
+    const caller = callerInfo;
 
     if (!session) {
       setNextCallState("idle");
@@ -1212,7 +1251,15 @@ export function InboundCallReceiver({
     try {
       stopRingtone();
       clearOutboundDialTimeout();
-      if (currentCallState === "active" && session.bye) {
+      if (direction === "inbound") {
+        if (currentCallState === "active" && session.bye) {
+          await session.bye();
+        } else if (session.reject) {
+          await session.reject();
+        } else if (session.terminate) {
+          await session.terminate();
+        }
+      } else if (currentCallState === "active" && session.bye) {
         await session.bye();
       } else if (direction === "outbound" && session.cancel) {
         await session.cancel();
@@ -1226,6 +1273,13 @@ export function InboundCallReceiver({
     } catch (error) {
       console.warn("[InboundCallReceiver] hangup failed", error);
     } finally {
+      if (direction === "inbound") {
+        emitInboundCallEvent({
+          phase: currentCallState === "active" ? "ended" : "rejected",
+          callerName: caller.name,
+          callerExt: caller.ext,
+        });
+      }
       setNextCallState("idle");
       resetCallUi({ force: true });
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
@@ -1252,17 +1306,26 @@ export function InboundCallReceiver({
   };
 
   const dismissCallPopup = () => {
-    setNextCallState("idle");
-    resetCallUi({ force: true });
-    setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+    void handleHangup();
   };
+
+  const isLightInboundModal = inboundModalVariant === "light";
+  const inboundModalTitle = isLightInboundModal
+    ? callDirection === "inbound"
+      ? "مكالمة واردة — مؤسسة تطبيق سند"
+      : "مكالمة صادرة — مؤسسة تطبيق سند"
+    : callDirection === "outbound"
+      ? "مكالمة صادرة"
+      : "مكالمة واردة للدعم الفني";
+
+  const inboundModalMotivation =
+    "متسيبش الخير يضيع من إيدك.. مكالمة واحدة قد تغير حياة إنسان";
 
   const isRegistered = callStatus.includes("Registered");
   const shouldShowCallModal =
     isMounted &&
     (incomingCall || hasActiveSession || callState === "active") &&
     (!suppressCallModal || callDirection === "inbound");
-  const isLightInboundModal = inboundModalVariant === "light";
   const incomingCallPortal = shouldShowCallModal
       ? createPortal(
           <div
@@ -1299,21 +1362,23 @@ export function InboundCallReceiver({
                 <PhoneCall className="h-8 w-8 animate-pulse" />
               </div>
               <h3 className={`text-xl font-black ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
-                {callDirection === "outbound"
-                  ? "مكالمة صادرة"
-                  : isLightInboundModal
-                    ? "مكالمة واردة — مركز سند"
-                    : "مكالمة واردة للدعم الفني"}
+                {inboundModalTitle}
               </h3>
-              <p
-                className={`mt-3 font-mono text-lg font-bold ${
-                  isLightInboundModal ? "text-teal-700" : "text-emerald-300"
-                }`}
-              >
-                {callerInfo.name}
-              </p>
+              {isLightInboundModal && callDirection === "inbound" ? (
+                <p className="mt-3 px-1 text-sm font-bold leading-7 text-teal-800">
+                  {inboundModalMotivation}
+                </p>
+              ) : (
+                <p
+                  className={`mt-3 font-mono text-lg font-bold ${
+                    isLightInboundModal ? "text-teal-700" : "text-emerald-300"
+                  }`}
+                >
+                  {callerInfo.name}
+                </p>
+              )}
               <p className={`mt-1 text-xs ${isLightInboundModal ? "text-slate-500" : "text-slate-400"}`}>
-                {callDirection === "outbound" ? "الداخلي المطلوب:" : "الداخلي المتصل:"}{" "}
+                {callDirection === "outbound" ? "الداخلي المطلوب:" : "المتصل:"}{" "}
                 <span className={`font-mono ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
                   {callerInfo.ext}
                 </span>
