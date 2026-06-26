@@ -29,10 +29,10 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase";
 import {
-  SANAD_WHATSAPP_DEFAULT_MESSAGE,
   resolveWhatsAppCustomerName,
   sendWhatsAppAfterCall,
-} from "@/lib/whatsapp-after-call";
+} from "@/lib/whatsappClient";
+import { WhatsAppInboundListener } from "@/components/WhatsAppInboundListener";
 
 type SipPhase = "idle" | "ringing" | "active";
 
@@ -312,14 +312,8 @@ const pageCopy = {
     inboundDonorCaller: "متبرع جديد",
     inboundDonorLogTitle: "متبرع لمؤسسة تطبيق سند",
     callerLabel: "المتصل",
-    whatsAppTitle: "واتساب العميل",
-    whatsAppHint: "أرسلي رسالة سند التلقائية للعميل بعد المكالمة أو يدوياً من هنا.",
-    whatsAppPhoneLabel: "رقم الواتساب",
-    whatsAppNoPhone: "لا يوجد رقم عميل — اتصلي أو أدخلي رقماً في لوحة الوكيل.",
-    whatsAppSend: "إرسال واتساب",
-    whatsAppSending: "جاري الإرسال...",
-    whatsAppSuccess: "تم إرسال رسالة الواتساب بنجاح",
-    whatsAppError: "فشل إرسال رسالة الواتساب",
+    whatsAppAutoStatus:
+      "سيتم إرسال متابعة الواتساب تلقائياً بعد المكالمات التي تم الرد عليها.",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -417,14 +411,8 @@ const pageCopy = {
     inboundDonorCaller: "New Donor",
     inboundDonorLogTitle: "Donor — Sanad Application Foundation",
     callerLabel: "Caller",
-    whatsAppTitle: "Customer WhatsApp",
-    whatsAppHint: "Send the Sanad follow-up message manually or after an answered call.",
-    whatsAppPhoneLabel: "WhatsApp number",
-    whatsAppNoPhone: "No customer number — dial or enter a number in the cockpit.",
-    whatsAppSend: "Send WhatsApp",
-    whatsAppSending: "Sending...",
-    whatsAppSuccess: "WhatsApp message sent successfully",
-    whatsAppError: "Failed to send WhatsApp message",
+    whatsAppAutoStatus:
+      "WhatsApp follow-up will be sent automatically after answered calls.",
   },
 } as const;
 
@@ -547,11 +535,6 @@ export default function CallCenterEgyPage() {
   const inboundSessionLogIdRef = useRef<string | null>(null);
   const whatsappSentForCallRef = useRef<Record<string, boolean>>({});
   const lastActiveCallForWhatsAppRef = useRef<ActiveCall | null>(null);
-  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
-  const [whatsAppResult, setWhatsAppResult] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
 
   const markCurrentCallConnected = () => {
     if (currentCallConnectedRef.current) return;
@@ -596,21 +579,6 @@ export default function CallCenterEgyPage() {
     [t.inboundDonorLogTitle, t.inboundCallName, t.manualCallName, t.redialName],
   );
 
-  const whatsAppCustomerPhone = useMemo(() => {
-    const activeDigits = activeCall?.lead.phone?.replace(/\D/g, "") || "";
-    if (activeDigits.length >= 10) return activeCall!.lead.phone;
-
-    const dialDigits = manualDialNumber.replace(/\D/g, "");
-    if (dialDigits.length >= 10) return manualDialNumber;
-
-    return "";
-  }, [activeCall, manualDialNumber]);
-
-  const whatsAppCustomerName = useMemo(
-    () => resolveWhatsAppCustomerName(activeCall?.lead.name, genericWhatsAppNames),
-    [activeCall?.lead.name, genericWhatsAppNames],
-  );
-
   useEffect(() => {
     if (activeCall) {
       lastActiveCallForWhatsAppRef.current = activeCall;
@@ -651,8 +619,8 @@ export default function CallCenterEgyPage() {
         agentId,
         agentName,
         customerName,
-        message: SANAD_WHATSAPP_DEFAULT_MESSAGE,
       });
+
       console.log("[Call Center EGY] WhatsApp auto-message sent after call:", callId);
     } catch (error) {
       whatsappSentForCallRef.current[callId] = false;
@@ -677,37 +645,6 @@ export default function CallCenterEgyPage() {
 
   const triggerAutoWhatsAppRef = useRef(triggerAutoWhatsAppAfterCall);
   triggerAutoWhatsAppRef.current = triggerAutoWhatsAppAfterCall;
-
-  const handleSendWhatsApp = async () => {
-    if (!whatsAppCustomerPhone || isSendingWhatsApp) return;
-
-    try {
-      setIsSendingWhatsApp(true);
-      setWhatsAppResult(null);
-
-      await sendWhatsAppAfterCall({
-        phone: whatsAppCustomerPhone,
-        callId: activeCall?.manualLogId || activeCall?.lead.id || `manual-${Date.now()}`,
-        leadId: activeCall?.lead.id,
-        agentId: agentProfile.username,
-        agentName: agentProfile.displayName,
-        customerName: whatsAppCustomerName,
-        message: SANAD_WHATSAPP_DEFAULT_MESSAGE,
-      });
-
-      setWhatsAppResult({
-        type: "success",
-        message: t.whatsAppSuccess,
-      });
-    } catch (error) {
-      setWhatsAppResult({
-        type: "error",
-        message: error instanceof Error ? error.message : t.whatsAppError,
-      });
-    } finally {
-      setIsSendingWhatsApp(false);
-    }
-  };
 
   useEffect(() => {
     if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
@@ -1979,51 +1916,11 @@ export default function CallCenterEgyPage() {
             </div>
           </div>
 
-          <div className="mt-4 rounded-[1.35rem] border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-white p-4 shadow-sm">
-            <div className="mb-3 flex items-start gap-3">
-              <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 p-2.5 text-white shadow-md">
-                <MessageCircle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base font-black text-slate-900">{t.whatsAppTitle}</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-600">{t.whatsAppHint}</p>
-              </div>
+          <div className="mt-4 flex items-start gap-3 rounded-[1.35rem] border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+            <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2 text-white shadow-sm">
+              <MessageCircle className="h-4 w-4" />
             </div>
-
-            <div className="rounded-xl border border-emerald-100 bg-white/90 px-3 py-2.5">
-              <p className="text-[11px] font-bold text-emerald-800">{t.whatsAppPhoneLabel}</p>
-              <p className="mt-1 font-mono text-sm font-black text-slate-900" dir="ltr">
-                {whatsAppCustomerPhone || t.whatsAppNoPhone}
-              </p>
-            </div>
-
-            <pre className="mt-3 max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-[11px] leading-5 text-slate-600">
-              {SANAD_WHATSAPP_DEFAULT_MESSAGE}
-            </pre>
-
-            <button
-              type="button"
-              disabled={isSendingWhatsApp || !isValidWhatsAppPhone(whatsAppCustomerPhone)}
-              onClick={() => void handleSendWhatsApp()}
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3 text-sm font-black text-white shadow-md shadow-emerald-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {isSendingWhatsApp ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <MessageCircle className="h-4 w-4" />
-              )}
-              {isSendingWhatsApp ? t.whatsAppSending : t.whatsAppSend}
-            </button>
-
-            {whatsAppResult && (
-              <p
-                className={`mt-2 text-sm font-semibold ${
-                  whatsAppResult.type === "success" ? "text-emerald-700" : "text-rose-600"
-                }`}
-              >
-                {whatsAppResult.message}
-              </p>
-            )}
+            <p className="text-xs font-semibold leading-6 text-emerald-900">{t.whatsAppAutoStatus}</p>
           </div>
         </motion.div>
 
@@ -2178,6 +2075,8 @@ export default function CallCenterEgyPage() {
           </button>
         </motion.aside>
       </section>
+
+      <WhatsAppInboundListener />
     </div>
   );
 }

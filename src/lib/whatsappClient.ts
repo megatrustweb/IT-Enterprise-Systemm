@@ -1,15 +1,4 @@
-export const SANAD_WHATSAPP_DEFAULT_MESSAGE = `سعدنا بحديثنا معك اليوم. في سند، بنكَبّر بيك!
-عشان تتابع أثر خيرك في أي وقت، حمل تطبيقنا من هنا: https://appsanad.com/
-استخدام التطبيق:
-
-تصفح المشاريع المتاحة.
-
-اختر ما يلمس قلبك.
-
-اضغط 'تبرع' وساهم في التغيير.
-دمت سنداً لمن يحتاج.`;
-
-export type SendWhatsAppAfterCallPayload = {
+export type SendWhatsAppPayload = {
   phone: string;
   callId?: string;
   leadId?: string;
@@ -19,13 +8,7 @@ export type SendWhatsAppAfterCallPayload = {
   message?: string;
 };
 
-export type SendWhatsAppAfterCallResult = {
-  ok: boolean;
-  error?: string;
-  [key: string]: unknown;
-};
-
-export async function sendWhatsAppAfterCall(payload: SendWhatsAppAfterCallPayload) {
+export async function sendWhatsAppAfterCall(payload: SendWhatsAppPayload) {
   const response = await fetch("/api/whatsapp/send-after-call", {
     method: "POST",
     headers: {
@@ -34,7 +17,7 @@ export async function sendWhatsAppAfterCall(payload: SendWhatsAppAfterCallPayloa
     body: JSON.stringify(payload),
   });
 
-  const result = (await response.json()) as SendWhatsAppAfterCallResult;
+  const result = await response.json();
 
   if (!response.ok || !result.ok) {
     throw new Error(result.error || "Failed to send WhatsApp message");
