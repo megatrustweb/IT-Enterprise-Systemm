@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
   CalendarDays,
   CircleDot,
@@ -17,7 +18,6 @@ import {
   Signal,
   ShieldAlert,
   TimerReset,
-  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -81,6 +81,48 @@ const dispositions = [
 const successfulDispositions = new Set(["Interested", "Handled"]);
 const defaultAgentProfile = resolveCallCenterAgentProfile({ username: "m_4058" });
 const WRAP_UP_MS = 15_000;
+const MIN_CONNECTED_SECONDS = 3;
+const SESSION_STATS_KEY = "call-center-egy-session-stats";
+
+type SessionCallStats = {
+  date: string;
+  callsMadeToday: number;
+  connectedCalls: number;
+};
+
+function getSessionStatsKey(username: string) {
+  return `${SESSION_STATS_KEY}:${username}:${getDateInputValue()}`;
+}
+
+function loadSessionCallStats(username: string): SessionCallStats {
+  const empty = { date: getDateInputValue(), callsMadeToday: 0, connectedCalls: 0 };
+  if (!username || typeof window === "undefined") return empty;
+
+  try {
+    const raw = window.sessionStorage.getItem(getSessionStatsKey(username));
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as SessionCallStats;
+    if (parsed.date !== getDateInputValue()) return empty;
+    return {
+      date: parsed.date,
+      callsMadeToday: Number(parsed.callsMadeToday) || 0,
+      connectedCalls: Number(parsed.connectedCalls) || 0,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function saveSessionCallStats(username: string, stats: Omit<SessionCallStats, "date">) {
+  if (!username || typeof window === "undefined") return;
+
+  const payload: SessionCallStats = {
+    date: getDateInputValue(),
+    callsMadeToday: stats.callsMadeToday,
+    connectedCalls: stats.connectedCalls,
+  };
+  window.sessionStorage.setItem(getSessionStatsKey(username), JSON.stringify(payload));
+}
 
 const pageCopy = {
   ar: {
@@ -98,6 +140,19 @@ const pageCopy = {
     duplicateTitle: "رقم مسجّل مسبقاً",
     duplicateHeading: "هذا الرقم اتسجّل قبل كده",
     duplicateBody: "موجود في سجل المكالمات. تقدر تشوف التفاصيل أو تعيد الاتصال.",
+    duplicateNumber: "الرقم",
+    closeLabel: "إغلاق",
+    logoAlt: "مؤسسة تطبيق سند",
+    phonePlaceholder: "01xxxxxxxxx",
+    leadCity: "مصر",
+    leadInterest: "مكالمة صادرة يدوية",
+    callTag: (n: string) => `مكالمة ${n}`,
+    statusUnknown: "غير محدد",
+    statusDialed: "تم الاتصال",
+    statusRedial: "إعادة اتصال",
+    statusCompleted: "مكتمل",
+    redialFromHistory: (d: string) => `معاودة من السجل — ${d}`,
+    redialDuplicate: (d: string, r: string) => `إعادة اتصال — آخر تسجيل: ${d} (${r})`,
     lastCallDate: "تاريخ آخر مكالمة",
     lastResult: "آخر نتيجة",
     callAgain: "اتصال مرة أخرى",
@@ -105,7 +160,6 @@ const pageCopy = {
     orgBadge: "مؤسسة تطبيق سند — مركز الاتصال",
     pageTitle: "لوحة تسجيل المكالمات",
     pageDesc: "منصة بسيطة وواضحة لفريق سند لتسجيل مكالمات التبرع والمتابعة، مع حفظ السجل اليومي ومنع التكرار غير المقصود.",
-    currentAgent: "الموظف الحالي",
     agentStatus: "حالة الوكيل",
     available: "متاح",
     busy: "في مكالمة",
@@ -119,7 +173,7 @@ const pageCopy = {
     registeredToday: "مسجّل اليوم",
     registeredTodayHint: "إجمالي الأرقام المحفوظة في قاعدة البيانات اليوم",
     connectRatio: "نسبة الاتصال",
-    connectRatioHint: "نسبة المكالمات الناجحة من إجمالي مكالمات الجلسة",
+    connectRatioHint: "نسبة المكالمات التي تم الرد عليها من محاولات الاتصال في هذه الجلسة",
     live: "مباشر",
     callLog: "سجل المكالمات",
     savedCalls: "المكالمات المحفوظة",
@@ -165,6 +219,19 @@ const pageCopy = {
     duplicateTitle: "Previously Registered",
     duplicateHeading: "This number was saved before",
     duplicateBody: "It exists in call history. You can review details or call again.",
+    duplicateNumber: "Number",
+    closeLabel: "Close",
+    logoAlt: "Sanad Application Foundation",
+    phonePlaceholder: "01xxxxxxxxx",
+    leadCity: "Egypt",
+    leadInterest: "Manual outbound call",
+    callTag: (n: string) => `Call ${n}`,
+    statusUnknown: "Unknown",
+    statusDialed: "Dialed",
+    statusRedial: "Redial",
+    statusCompleted: "Completed",
+    redialFromHistory: (d: string) => `Redial from history — ${d}`,
+    redialDuplicate: (d: string, r: string) => `Redial — last record: ${d} (${r})`,
     lastCallDate: "Last call date",
     lastResult: "Last result",
     callAgain: "Call Again",
@@ -172,7 +239,6 @@ const pageCopy = {
     orgBadge: "Sanad Application Foundation — Call Center",
     pageTitle: "Call Registration Console",
     pageDesc: "A clear workspace for Sanad agents to register donation calls, track daily history, and prevent accidental duplicates.",
-    currentAgent: "Current Agent",
     agentStatus: "Agent Status",
     available: "Available",
     busy: "On Call",
@@ -186,7 +252,7 @@ const pageCopy = {
     registeredToday: "Registered Today",
     registeredTodayHint: "Numbers saved in the database today",
     connectRatio: "Connected Ratio",
-    connectRatioHint: "Successful calls out of session total",
+    connectRatioHint: "Answered calls out of session dials today",
     live: "Live",
     callLog: "Call Log",
     savedCalls: "Saved Calls",
@@ -218,6 +284,23 @@ const pageCopy = {
     useCockpitDial: "Use the Agent Cockpit to dial.",
   },
 } as const;
+
+const dispositionDbLabels: Record<string, { ar: string; en: string }> = {
+  Interested: { ar: "مهتم", en: "Interested" },
+  "No Answer": { ar: "لا رد", en: "No Answer" },
+  Busy: { ar: "مشغول", en: "Busy" },
+  "Call Back Later": { ar: "معاودة لاحقاً", en: "Call Back Later" },
+  Handled: { ar: "تمت المعالجة", en: "Handled" },
+  Dialed: { ar: "تم الاتصال", en: "Dialed" },
+  Redial: { ar: "إعادة اتصال", en: "Redial" },
+  Completed: { ar: "مكتمل", en: "Completed" },
+};
+
+function formatDispositionLabel(value: string | null, isAr: boolean) {
+  if (!value) return isAr ? pageCopy.ar.statusUnknown : pageCopy.en.statusUnknown;
+  const label = dispositionDbLabels[value];
+  return label ? (isAr ? label.ar : label.en) : value;
+}
 
 function getLogDurationSeconds(log: ManualCallLog) {
   if (log.duration_seconds !== null && log.duration_seconds >= 0) {
@@ -287,6 +370,21 @@ export default function CallCenterEgyPage() {
   const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
   const [sipPhase, setSipPhase] = useState<SipPhase>("idle");
   const [wrapUpSecondsLeft, setWrapUpSecondsLeft] = useState(0);
+  const currentCallConnectedRef = useRef(false);
+
+  const markCurrentCallConnected = () => {
+    if (currentCallConnectedRef.current) return;
+    currentCallConnectedRef.current = true;
+    setConnectedCalls((current) => current + 1);
+  };
+
+  const resetCurrentCallConnectionFlag = () => {
+    currentCallConnectedRef.current = false;
+  };
+
+  const recordSessionDial = () => {
+    setCallsMadeToday((current) => current + 1);
+  };
 
   const canSaveToActiveCall = useMemo(() => {
     if (!activeCall) return false;
@@ -301,8 +399,20 @@ export default function CallCenterEgyPage() {
 
   const connectedRatio = useMemo(() => {
     if (!callsMadeToday) return 0;
-    return Math.round((connectedCalls / callsMadeToday) * 100);
+    return Math.min(100, Math.round((connectedCalls / callsMadeToday) * 100));
   }, [callsMadeToday, connectedCalls]);
+
+  useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+    const saved = loadSessionCallStats(agentProfile.username);
+    setCallsMadeToday(saved.callsMadeToday);
+    setConnectedCalls(saved.connectedCalls);
+  }, [agentProfile.username]);
+
+  useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+    saveSessionCallStats(agentProfile.username, { callsMadeToday, connectedCalls });
+  }, [agentProfile.username, callsMadeToday, connectedCalls]);
 
   useEffect(() => {
     const nextProfile = resolveCallCenterAgentProfile({
@@ -482,6 +592,7 @@ export default function CallCenterEgyPage() {
       if (state === "active") {
         setSipPhase("active");
         setAgentStatus("Busy");
+        markCurrentCallConnected();
         return;
       }
 
@@ -493,6 +604,9 @@ export default function CallCenterEgyPage() {
             const duration = Math.floor(
               ((current.endedAt ?? Date.now()) - current.startedAt) / 1000,
             );
+            if (duration >= MIN_CONNECTED_SECONDS) {
+              markCurrentCallConnected();
+            }
             if (current.manualLogId && duration >= 0) {
               void persistCallDuration(current.manualLogId, duration);
             }
@@ -507,7 +621,10 @@ export default function CallCenterEgyPage() {
     const handleOutboundState = (event: Event) => {
       const state = (event as CustomEvent<{ state?: string }>).detail?.state;
       if (state === "Calling" || state === "Ringing") setSipPhase("ringing");
-      if (state === "Connected") setSipPhase("active");
+      if (state === "Connected") {
+        setSipPhase("active");
+        markCurrentCallConnected();
+      }
       if (state === "Ended" || state === "Failed") setSipPhase("idle");
     };
 
@@ -546,16 +663,17 @@ export default function CallCenterEgyPage() {
     manualLogId: string,
     options?: { status?: string; redialName?: boolean },
   ) => {
-    dispatchSipCall(routedNumber, `${isAr ? "مكالمة" : "Call"} ${cleanedNumber}`);
-    setCallsMadeToday((current) => current + 1);
+    dispatchSipCall(routedNumber, t.callTag(cleanedNumber));
+    resetCurrentCallConnectionFlag();
+    recordSessionDial();
     setActiveCall({
       lead: {
         id: `manual-${manualLogId}`,
         name: options?.redialName ? t.redialName : t.manualCallName,
-        city: "مصر",
+        city: t.leadCity,
         priority: "Medium",
         phone: cleanedNumber,
-        interest: "مكالمة صادرة يدوية",
+        interest: t.leadInterest,
         status: options?.status || "Manual",
       },
       startedAt: Date.now(),
@@ -738,9 +856,10 @@ export default function CallCenterEgyPage() {
       status: "Redial",
       allowDialOnSaveError: true,
       existingLogId: lastCall.id,
-      redialNote: isAr
-        ? `إعادة اتصال — آخر تسجيل: ${lastDate} (${lastCall.disposition || lastCall.status})`
-        : `Redial — last record: ${lastDate} (${lastCall.disposition || lastCall.status})`,
+      redialNote: t.redialDuplicate(
+        lastDate,
+        lastCall.disposition || lastCall.status,
+      ),
     });
     setIsSavingManualCall(false);
   };
@@ -765,9 +884,7 @@ export default function CallCenterEgyPage() {
       status: "Redial",
       allowDialOnSaveError: true,
       existingLogId: log.id,
-      redialNote: isAr
-        ? `معاودة من السجل — ${lastDate}`
-        : `Redial from history — ${lastDate}`,
+      redialNote: t.redialFromHistory(lastDate),
     });
 
     setIsSavingManualCall(false);
@@ -805,7 +922,7 @@ export default function CallCenterEgyPage() {
           current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
         );
         if (successfulDispositions.has(disposition)) {
-          setConnectedCalls((current) => current + 1);
+          markCurrentCallConnected();
         }
         setActiveCall(null);
         setAgentStatus("Available");
@@ -823,10 +940,10 @@ export default function CallCenterEgyPage() {
 
   const statusTone =
     agentStatus === "Available"
-      ? "border-emerald-400/40 bg-emerald-50/10 text-emerald-100"
+      ? "border-teal-200 bg-teal-50 text-teal-800"
       : agentStatus === "Busy"
-        ? "border-rose-400/40 bg-rose-50/10 text-rose-100"
-        : "border-amber-400/40 bg-amber-50/10 text-amber-100";
+        ? "border-rose-200 bg-rose-50 text-rose-800"
+        : "border-amber-200 bg-amber-50 text-amber-800";
 
   const statusLabel =
     agentStatus === "Available" ? t.available : agentStatus === "Busy" ? t.busy : t.wrapUp;
@@ -837,24 +954,28 @@ export default function CallCenterEgyPage() {
       hint: t.callsTodayHint,
       value: callsMadeToday,
       icon: PhoneCall,
-      tone: "from-emerald-500/20 to-teal-600/10",
-      iconColor: "text-emerald-300",
+      accent: "from-teal-500 to-cyan-500",
+      glow: "shadow-teal-200/60",
     },
     {
       label: t.registeredToday,
       hint: t.registeredTodayHint,
       value: dailyRegisteredCalls,
       icon: CalendarDays,
-      tone: "from-sky-500/20 to-cyan-600/10",
-      iconColor: "text-sky-300",
+      accent: "from-sky-500 to-indigo-500",
+      glow: "shadow-sky-200/60",
     },
     {
       label: t.connectRatio,
-      hint: t.connectRatioHint,
+      hint: callsMadeToday
+        ? isAr
+          ? `${connectedCalls} من ${callsMadeToday} مكالمة تم الرد عليها في هذه الجلسة`
+          : `${connectedCalls} of ${callsMadeToday} session dials were answered`
+        : t.connectRatioHint,
       value: `${connectedRatio}%`,
       icon: Signal,
-      tone: "from-violet-500/20 to-indigo-600/10",
-      iconColor: "text-violet-300",
+      accent: "from-orange-400 to-rose-400",
+      glow: "shadow-orange-200/60",
     },
   ];
 
@@ -865,46 +986,64 @@ export default function CallCenterEgyPage() {
   });
 
   return (
-    <div className="min-h-screen space-y-5 text-slate-100" dir={isAr ? "rtl" : "ltr"}>
+    <div className="relative min-h-screen space-y-6 text-slate-800" dir={isAr ? "rtl" : "ltr"}>
+      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <motion.div
+          className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-teal-300/40 to-cyan-200/20 blur-3xl"
+          animate={{ y: [0, -28, 0], rotateZ: [0, 8, 0] }}
+          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.div
+          className="absolute right-0 top-32 h-80 w-80 rounded-full bg-gradient-to-br from-orange-300/35 to-rose-200/20 blur-3xl"
+          animate={{ y: [0, 24, 0], rotateZ: [0, -10, 0] }}
+          transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.div
+          className="absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-gradient-to-br from-sky-300/30 to-indigo-200/20 blur-3xl"
+          animate={{ scale: [1, 1.08, 1], opacity: [0.5, 0.8, 0.5] }}
+          transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+        />
+      </div>
+
       {duplicateManualCall && (
-        <div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-[#0a2820]/90 p-4 backdrop-blur-md">
-          <div className="w-full max-w-lg rounded-[2rem] border border-amber-300/30 bg-gradient-to-b from-[#0f3d32] to-[#0a2820] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+        <div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-md">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, rotateX: 8 }}
+            animate={{ opacity: 1, scale: 1, rotateX: 0 }}
+            className="w-full max-w-lg rounded-[2rem] border border-orange-200 bg-white/95 p-6 shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
+          >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-500/15 text-amber-200">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-orange-200 bg-orange-50 text-orange-600">
                   <ShieldAlert className="h-6 w-6" />
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-amber-200/90">
-                    {t.duplicateTitle}
-                  </p>
-                  <h2 className="mt-1 text-xl font-black text-white">
-                    {t.duplicateHeading}
-                  </h2>
+                  <p className="text-xs font-semibold text-orange-600">{t.duplicateTitle}</p>
+                  <h2 className="mt-1 text-xl font-black text-slate-900">{t.duplicateHeading}</h2>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setDuplicateManualCall(null)}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-300/35 hover:bg-rose-500/10 hover:text-rose-100"
-                aria-label="إغلاق"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                aria-label={t.closeLabel}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-              <p className="text-sm leading-7 text-slate-200">
-                {isAr ? "الرقم" : "Number"}{" "}
-                <span className="font-mono font-black text-amber-100">
+            <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <p className="text-sm leading-7 text-slate-600">
+                {t.duplicateNumber}{" "}
+                <span className="font-mono font-black text-slate-900" dir="ltr">
                   {duplicateManualCall.phoneNumber}
                 </span>{" "}
                 {t.duplicateBody}
               </p>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
-                  <p className="text-xs text-slate-400">{t.lastCallDate}</p>
-                  <p className="mt-1 text-sm font-bold text-white">
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-xs text-slate-500">{t.lastCallDate}</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
                     {new Date(duplicateManualCall.lastCall.started_at).toLocaleString(locale, {
                       day: "2-digit",
                       month: "short",
@@ -914,10 +1053,13 @@ export default function CallCenterEgyPage() {
                     })}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
-                  <p className="text-xs text-slate-400">{t.lastResult}</p>
-                  <p className="mt-1 text-sm font-bold text-white">
-                    {duplicateManualCall.lastCall.disposition || duplicateManualCall.lastCall.status}
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-xs text-slate-500">{t.lastResult}</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
+                    {formatDispositionLabel(
+                      duplicateManualCall.lastCall.disposition || duplicateManualCall.lastCall.status,
+                      isAr,
+                    )}
                   </p>
                 </div>
               </div>
@@ -928,7 +1070,7 @@ export default function CallCenterEgyPage() {
                 type="button"
                 onClick={() => void handleRedialDuplicate()}
                 disabled={isSavingManualCall}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-300/40 bg-emerald-500/20 px-4 py-3 text-sm font-black text-emerald-50 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingManualCall ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -940,111 +1082,107 @@ export default function CallCenterEgyPage() {
               <button
                 type="button"
                 onClick={() => setDuplicateManualCall(null)}
-                className="inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/[0.05] px-4 py-3 text-sm font-bold text-slate-200 transition hover:bg-white/10"
+                className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
               >
                 {t.closeViewHistory}
               </button>
             </div>
-          </div>
+          </motion.div>
         </div>
       )}
 
-      <section className="relative overflow-hidden rounded-[1.75rem] border border-emerald-400/20 bg-gradient-to-br from-[#0c3d32] via-[#0a3028] to-[#071f1a] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.35)]">
-        <div className="pointer-events-none absolute -left-16 -top-16 h-56 w-56 rounded-full bg-emerald-400/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -right-10 h-64 w-64 rounded-full bg-teal-300/10 blur-3xl" />
-
-        <div className="relative grid gap-6 xl:grid-cols-[1fr_320px] xl:items-center">
+      <motion.section
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-[2rem] border border-white/70 bg-white/75 p-6 shadow-[0_24px_60px_rgba(14,116,144,0.12)] backdrop-blur-xl"
+        style={{ transformStyle: "preserve-3d" }}
+      >
+        <div className="relative flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-4">
-            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-white/10 shadow-lg">
-              <Image
-                src="/Logos/Sanad.jpg"
-                alt="مؤسسة تطبيق سند"
-                fill
-                className="object-cover"
-                priority
-              />
-            </div>
+            <motion.div
+              className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-lg shadow-teal-100/80"
+              whileHover={{ rotateY: 12, scale: 1.03 }}
+              transition={{ type: "spring", stiffness: 180, damping: 16 }}
+            >
+              <Image src="/Logos/Sanad.jpg" alt={t.logoAlt} fill className="object-cover" priority />
+            </motion.div>
             <div>
-              <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-300/25 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-100">
-                <Heart className="h-3.5 w-3.5 fill-emerald-300 text-emerald-300" />
+              <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">
+                <Heart className="h-3.5 w-3.5 fill-teal-500 text-teal-500" />
                 {t.orgBadge}
               </p>
-              <h1 className="text-2xl font-black tracking-tight text-white sm:text-4xl">
+              <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">
                 {t.pageTitle}
               </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-emerald-50/80">
-                {t.pageDesc}
-              </p>
+              <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-600">{t.pageDesc}</p>
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-white/10 bg-black/20 p-4 backdrop-blur-sm">
-              <p className="text-xs text-emerald-200/70">{t.currentAgent}</p>
-              <div className="mt-2 flex items-center gap-2 text-lg font-black text-white">
-                <UserRound className="h-5 w-5 text-emerald-300" />
-                {agentProfile.displayName}
-              </div>
-            </div>
-            <div className={`rounded-2xl border p-4 ${statusTone}`}>
-              <p className="text-xs opacity-80">{t.agentStatus}</p>
-              <select
-                value={agentStatus}
-                onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
-                className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm font-bold text-white outline-none"
-              >
-                <option value="Available">{t.available}</option>
-                <option value="Busy">{t.busy}</option>
-                <option value="Wrap-up">{t.wrapUp}</option>
-              </select>
-              <p className="mt-1 text-[11px] opacity-70">{statusLabel}</p>
-            </div>
+          <div className={`w-full max-w-xs rounded-2xl border p-4 shadow-sm ${statusTone}`}>
+            <p className="text-xs font-semibold opacity-80">{t.agentStatus}</p>
+            <select
+              value={agentStatus}
+              onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
+              className="mt-2 w-full rounded-xl border border-white/60 bg-white/80 px-3 py-2 text-sm font-bold text-slate-800 outline-none"
+            >
+              <option value="Available">{t.available}</option>
+              <option value="Busy">{t.busy}</option>
+              <option value="Wrap-up">{t.wrapUp}</option>
+            </select>
+            <p className="mt-1 text-[11px] opacity-70">{statusLabel}</p>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       <section className="grid gap-4 md:grid-cols-3">
-        {metrics.map((metric) => {
+        {metrics.map((metric, index) => {
           const Icon = metric.icon;
           return (
-            <div
+            <motion.div
               key={metric.label}
-              className={`rounded-2xl border border-white/10 bg-gradient-to-br ${metric.tone} p-5 shadow-lg`}
+              initial={{ opacity: 0, y: 20, rotateX: 10 }}
+              animate={{ opacity: 1, y: 0, rotateX: 0 }}
+              transition={{ delay: index * 0.08, duration: 0.45 }}
+              whileHover={{ y: -6, rotateX: -4, rotateY: 4 }}
+              className={`rounded-[1.5rem] border border-white/80 bg-white/85 p-5 shadow-xl ${metric.glow} backdrop-blur-xl`}
+              style={{ transformStyle: "preserve-3d" }}
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-white">{metric.label}</span>
-                <Icon className={`h-5 w-5 ${metric.iconColor}`} />
+                <span className="text-sm font-bold text-slate-800">{metric.label}</span>
+                <div className={`rounded-2xl bg-gradient-to-br ${metric.accent} p-2.5 text-white shadow-md`}>
+                  <Icon className="h-5 w-5" />
+                </div>
               </div>
-              <p className="mt-4 text-4xl font-black tracking-tight text-white">
-                {metric.value}
-              </p>
-              <p className="mt-2 text-xs leading-5 text-slate-300/90">{metric.hint}</p>
-              <span className="mt-3 inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-500/10 px-3 py-1 text-[11px] text-emerald-100">
-                <CircleDot className="h-3 w-3 fill-emerald-300" />
+              <p className="mt-4 text-4xl font-black tracking-tight text-slate-900">{metric.value}</p>
+              <p className="mt-2 text-xs leading-5 text-slate-500">{metric.hint}</p>
+              <span className="mt-3 inline-flex items-center gap-2 rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-700">
+                <CircleDot className="h-3 w-3 fill-teal-500" />
                 {t.live}
               </span>
-            </div>
+            </motion.div>
           );
         })}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[1fr_360px]">
-        <div className="rounded-[1.5rem] border border-white/10 bg-[#0a2820]/90 p-5 shadow-lg">
-          <div className="rounded-[1.25rem] border border-emerald-300/15 bg-black/20 p-4">
+      <section className="grid gap-5 xl:grid-cols-[1fr_380px]">
+        <motion.div
+          initial={{ opacity: 0, x: isAr ? 20 : -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="rounded-[1.75rem] border border-white/80 bg-white/82 p-5 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl"
+        >
+          <div className="rounded-[1.35rem] border border-slate-100 bg-slate-50/70 p-4">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-emerald-300/80">{t.callLog}</p>
-                <h3 className="mt-1 text-xl font-black text-white">{t.savedCalls}</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  {manualLogSearch.replace(/\D/g, "")
-                    ? t.searchAllHistory
-                    : t.logForDay(logDayLabel)}
+                <p className="text-xs font-semibold text-teal-700">{t.callLog}</p>
+                <h3 className="mt-1 text-xl font-black text-slate-900">{t.savedCalls}</h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {manualLogSearch.replace(/\D/g, "") ? t.searchAllHistory : t.logForDay(logDayLabel)}
                 </p>
               </div>
               {isLoadingManualLogs ? (
-                <Loader2 className="h-5 w-5 animate-spin text-emerald-300" />
+                <Loader2 className="h-5 w-5 animate-spin text-teal-600" />
               ) : (
-                <span className="rounded-full border border-emerald-300/25 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-100">
+                <span className="rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-bold text-teal-700">
                   {manualCallLogs.length}
                 </span>
               )}
@@ -1052,21 +1190,20 @@ export default function CallCenterEgyPage() {
 
             <div className="mb-4 grid gap-3 xl:grid-cols-[1fr_1.2fr]">
               <label className="block">
-                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-300">
-                  <CalendarDays className="h-3.5 w-3.5 text-emerald-300" />
+                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <CalendarDays className="h-3.5 w-3.5 text-teal-600" />
                   {t.historyDate}
                 </span>
                 <input
                   type="date"
                   value={manualLogDate}
                   onChange={(event) => setManualLogDate(event.target.value || getDateInputValue())}
-                  className="h-11 w-full rounded-xl border border-white/10 bg-[#071f1a] px-3 text-sm font-bold text-slate-100 outline-none transition focus:border-emerald-300/45"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 outline-none transition focus:border-teal-400"
                 />
               </label>
-
               <label className="block">
-                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-300">
-                  <Search className="h-3.5 w-3.5 text-sky-300" />
+                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <Search className="h-3.5 w-3.5 text-sky-600" />
                   {t.searchNumber}
                 </span>
                 <div className="flex gap-2">
@@ -1075,13 +1212,13 @@ export default function CallCenterEgyPage() {
                     onChange={(event) => setManualLogSearch(event.target.value)}
                     placeholder={t.searchPlaceholder}
                     inputMode="tel"
-                    className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#071f1a] px-3 font-mono text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-sky-300/45"
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400"
                   />
                   {manualLogSearch && (
                     <button
                       type="button"
                       onClick={() => setManualLogSearch("")}
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 transition hover:border-sky-300/35 hover:text-sky-100"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-sky-200 hover:text-sky-700"
                       aria-label={t.clearSearch}
                     >
                       <X className="h-4 w-4" />
@@ -1093,7 +1230,7 @@ export default function CallCenterEgyPage() {
 
             <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
               {!isLoadingManualLogs && manualCallLogs.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-emerald-300/20 bg-black/20 p-7 text-center text-sm text-slate-400">
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-7 text-center text-sm text-slate-500">
                   {manualLogSearch.replace(/\D/g, "") ? t.noMatch : t.noCallsToday}
                 </div>
               )}
@@ -1103,80 +1240,88 @@ export default function CallCenterEgyPage() {
                 const isRedialingThis = redialingLogId === log.id;
 
                 return (
-                <div
-                  key={log.id}
-                  className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-emerald-300/30 hover:bg-white/[0.05]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-lg font-black text-white" dir="ltr">
-                        {log.phone_number}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-400" dir="ltr">
-                        {t.viaExt(log.routed_number, log.agent_extension || "-")}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full border border-sky-300/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-100">
-                      {log.disposition || log.status}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 text-xs text-slate-300">
-                    <span className="rounded-xl border border-white/10 bg-black/25 px-3 py-2">
-                      {new Date(log.started_at).toLocaleString(locale, {
-                        day: "2-digit",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                    <span
-                      className="inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border border-emerald-300/25 bg-emerald-500/10 px-3 py-2 font-mono text-sm font-bold text-emerald-100"
-                      dir="ltr"
-                      title={t.duration}
-                    >
-                      <Clock3 className="h-3.5 w-3.5 shrink-0" />
-                      {logDuration === null ? "--:--" : formatDuration(logDuration)}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleRedialFromLog(log)}
-                    disabled={isLiveCallBlocking || isSavingManualCall}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/35 bg-emerald-500/15 px-3 py-2.5 text-xs font-black text-emerald-50 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  <motion.div
+                    key={log.id}
+                    whileHover={{ scale: 1.01, rotateX: -2 }}
+                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-teal-200 hover:shadow-md"
                   >
-                    {isRedialingThis ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <PhoneForwarded className="h-4 w-4" />
-                    )}
-                    {isRedialingThis ? t.redialing : t.redial}
-                  </button>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-lg font-black text-slate-900" dir="ltr">
+                          {log.phone_number}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500" dir="ltr">
+                          {t.viaExt(log.routed_number, log.agent_extension || "-")}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-sky-100 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">
+                        {formatDispositionLabel(log.disposition || log.status, isAr)}
+                      </span>
+                    </div>
 
-                  {log.notes && (
-                    <p className="mt-3 line-clamp-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs leading-5 text-slate-300">
-                      {log.notes}
-                    </p>
-                  )}
-                </div>
-              );
+                    <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 text-xs text-slate-600">
+                      <span className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                        {new Date(log.started_at).toLocaleString(locale, {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      <span
+                        className="inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3 py-2 font-mono text-sm font-bold text-teal-800"
+                        dir="ltr"
+                        title={t.duration}
+                      >
+                        <Clock3 className="h-3.5 w-3.5 shrink-0" />
+                        {logDuration === null ? "--:--" : formatDuration(logDuration)}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRedialFromLog(log)}
+                      disabled={isLiveCallBlocking || isSavingManualCall}
+                      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-2.5 text-xs font-black text-white shadow-md shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {isRedialingThis ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <PhoneForwarded className="h-4 w-4" />
+                      )}
+                      {isRedialingThis ? t.redialing : t.redial}
+                    </button>
+
+                    {log.notes && (
+                      <p className="mt-3 line-clamp-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                        {log.notes}
+                      </p>
+                    )}
+                  </motion.div>
+                );
               })}
             </div>
           </div>
-        </div>
+        </motion.div>
 
-        <aside className="rounded-[1.5rem] border border-emerald-300/20 bg-[#0a2820]/95 p-5 shadow-lg">
+        <motion.aside
+          initial={{ opacity: 0, x: isAr ? -20 : 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="rounded-[1.75rem] border border-white/80 bg-white/88 p-5 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl"
+          style={{ transformStyle: "preserve-3d" }}
+        >
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-emerald-300/80">{t.callControl}</p>
-              <h2 className="mt-1 text-xl font-black text-white">{t.agentPanel}</h2>
+              <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
+              <h2 className="mt-1 text-xl font-black text-slate-900">{t.agentPanel}</h2>
             </div>
-            <Headphones className="h-6 w-6 text-emerald-300" />
+            <div className="rounded-2xl bg-gradient-to-br from-orange-400 to-rose-400 p-3 text-white shadow-lg">
+              <Headphones className="h-6 w-6" />
+            </div>
           </div>
 
-          <label className="mb-4 block rounded-2xl border border-emerald-300/25 bg-black/20 p-4">
-            <span className="text-xs text-emerald-200/80">{t.directDial}</span>
+          <label className="mb-4 block rounded-2xl border border-teal-100 bg-teal-50/60 p-4">
+            <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
             <div className="mt-2 flex gap-2">
               <input
                 value={manualDialNumber}
@@ -1187,20 +1332,18 @@ export default function CallCenterEgyPage() {
                     void handleManualDial();
                   }
                 }}
-                placeholder="01xxxxxxxxx"
+                placeholder={t.phonePlaceholder}
                 inputMode="tel"
                 disabled={isLiveCallBlocking}
-                className="min-w-0 flex-1 rounded-xl border border-emerald-300/20 bg-[#071f1a] px-3 py-2.5 font-mono text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-300/50 disabled:opacity-50"
+                className="min-w-0 flex-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:opacity-50"
               />
               <button
                 type="button"
                 onClick={() => void handleManualDial()}
                 disabled={
-                  !manualDialNumber.replace(/\D/g, "") ||
-                  isSavingManualCall ||
-                  isLiveCallBlocking
+                  !manualDialNumber.replace(/\D/g, "") || isSavingManualCall || isLiveCallBlocking
                 }
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-500/25 px-4 text-sm font-black text-white transition hover:bg-emerald-500/35 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-sm font-black text-white shadow-md transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isSavingManualCall ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1210,45 +1353,44 @@ export default function CallCenterEgyPage() {
                 {isSavingManualCall ? t.saving : t.dial}
               </button>
             </div>
-            <p className="mt-2 text-[11px] text-emerald-200/60">{t.prefixHint}</p>
           </label>
 
-          <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-            <p className="text-xs text-slate-400">{t.currentCall}</p>
-            <h3 className="mt-2 text-lg font-black text-white">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-xs text-slate-500">{t.currentCall}</p>
+            <h3 className="mt-2 text-lg font-black text-slate-900">
               {activeCall ? activeCall.lead.name : t.noActiveCall}
             </h3>
             {activeCall?.lead.phone && (
-              <p className="mt-1 font-mono text-sm text-emerald-200" dir="ltr">
+              <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
                 {activeCall.lead.phone}
               </p>
             )}
-            <p className="mt-2 text-xs text-slate-400" dir="ltr">
+            <p className="mt-2 text-xs text-slate-500" dir="ltr">
               {t.extLabel(agentExtension)}
             </p>
 
             {sipPhase === "ringing" && (
-              <p className="mt-3 rounded-xl border border-amber-300/25 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-100">
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
                 {t.calling}
               </p>
             )}
             {sipPhase === "active" && (
-              <p className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-100">
+              <p className="mt-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
                 {t.connected}
               </p>
             )}
             {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
-              <p className="mt-3 rounded-xl border border-sky-300/25 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-100">
+              <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">
                 {t.wrapUpRemaining(wrapUpSecondsLeft)}
               </p>
             )}
 
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-300/20 bg-emerald-500/10 px-4 py-3">
-              <span className="inline-flex items-center gap-2 text-sm text-emerald-100">
-                <Clock3 className="h-4 w-4" />
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-inner">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <Clock3 className="h-4 w-4 text-teal-600" />
                 {t.duration}
               </span>
-              <span className="font-mono text-2xl font-black text-white" dir="ltr">
+              <span className="font-mono text-2xl font-black text-slate-900" dir="ltr">
                 {formatDuration(elapsedSeconds)}
               </span>
             </div>
@@ -1257,7 +1399,7 @@ export default function CallCenterEgyPage() {
               <button
                 type="button"
                 onClick={handleHangupCall}
-                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-300/40 bg-rose-500/20 px-4 py-3 text-sm font-black text-rose-50 transition hover:bg-rose-500/30"
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-black text-rose-700 transition hover:bg-rose-100"
               >
                 <PhoneOff className="h-4 w-4" />
                 {t.hangUp}
@@ -1266,8 +1408,8 @@ export default function CallCenterEgyPage() {
           </div>
 
           <label className="mt-4 block">
-            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <MessageSquareText className="h-4 w-4 text-sky-300" />
+            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <MessageSquareText className="h-4 w-4 text-sky-600" />
               {t.callNotes}
             </span>
             <textarea
@@ -1276,7 +1418,7 @@ export default function CallCenterEgyPage() {
               onBlur={() => void persistNotes()}
               disabled={!canSaveToActiveCall}
               placeholder={t.notesPlaceholder}
-              className="min-h-28 w-full resize-none rounded-xl border border-white/10 bg-[#071f1a] p-4 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-emerald-300/45 disabled:cursor-not-allowed disabled:opacity-45"
+              className="min-h-28 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45"
             />
           </label>
 
@@ -1287,7 +1429,7 @@ export default function CallCenterEgyPage() {
                 type="button"
                 onClick={() => void saveDisposition(disposition.key)}
                 disabled={!canSaveToActiveCall || Boolean(isSavingDisposition)}
-                className="rounded-xl border border-white/10 bg-black/25 px-3 py-3 text-xs font-bold text-slate-200 transition hover:border-emerald-300/35 hover:bg-emerald-500/10 hover:text-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isSavingDisposition === disposition.key ? (
                   <span className="inline-flex items-center gap-2">
@@ -1304,12 +1446,12 @@ export default function CallCenterEgyPage() {
           <button
             type="button"
             onClick={() => void resetCockpit()}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-100 transition hover:bg-amber-500/20"
+            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-bold text-orange-800 transition hover:bg-orange-100"
           >
             <TimerReset className="h-4 w-4" />
             {t.endReset}
           </button>
-        </aside>
+        </motion.aside>
       </section>
     </div>
   );

@@ -174,6 +174,75 @@ const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
   },
 ];
 
+const internalDirectoryGroupCopy: Record<
+  string,
+  { ar: { title: string; subtitle: string }; en: { title: string; subtitle: string } }
+> = {
+  "Management & Core Departments": {
+    ar: {
+      title: "الإدارة والأقسام الأساسية",
+      subtitle: "القيادة التنفيذية ومديرو الأقسام",
+    },
+    en: {
+      title: "Management & Core Departments",
+      subtitle: "Executive and department leadership",
+    },
+  },
+  "Customer Service & Call Center": {
+    ar: {
+      title: "خدمة العملاء ومركز الاتصال",
+      subtitle: "مجموعة الاتصال للسعودية والعمليات",
+    },
+    en: {
+      title: "Customer Service & Call Center",
+      subtitle: "KSA and operations dialing group",
+    },
+  },
+  "Internal Offices": {
+    ar: {
+      title: "المكاتب الداخلية",
+      subtitle: "الفروع والمكاتب وغرف الاجتماعات والفرق",
+    },
+    en: {
+      title: "Internal Offices",
+      subtitle: "Branches, offices, meeting rooms, and teams",
+    },
+  },
+  "Service & Test Codes": {
+    ar: {
+      title: "أكواد الخدمة والاختبار",
+      subtitle: "أدوات المبدّل ومسارات التشخيص",
+    },
+    en: {
+      title: "Service & Test Codes",
+      subtitle: "PBX utilities and diagnostic routes",
+    },
+  },
+};
+
+const internalDirectoryModalCopy = {
+  ar: {
+    badgeDefault: "دليل الاتصال الداخلي — ميجا تراست",
+    badgeSanad: "دليل الاتصال الداخلي — سند",
+    title: "اتصال داخلي عبر الخط 102",
+    subtitle: "اختر التحويلة لبدء مكالمة داخلية مباشرة من خط SIP النشط.",
+    close: "إغلاق",
+    extensions: (count: number) => `${count} تحويلة`,
+    extension: (ext: string) => `تحويلة ${ext}`,
+    call: "اتصال",
+  },
+  en: {
+    badgeDefault: "Megatrust Internal Directory",
+    badgeSanad: "Sanad Internal Directory",
+    title: "Outbound Calls via Extension 102",
+    subtitle: "Select an extension to start a direct internal call from the active SIP line.",
+    close: "Close",
+    extensions: (count: number) => `${count} extensions`,
+    extension: (ext: string) => `Extension ${ext}`,
+    call: "Call",
+  },
+} as const;
+
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
   m_3002: "6666",
@@ -758,14 +827,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   return (
     <main 
-      className={`relative min-h-screen text-slate-100 ${isCallCenterEgyPage ? "overflow-hidden bg-[#061c1a]" : "bg-transparent"}`}
+      className={`relative min-h-screen ${isCallCenterEgyPage ? "overflow-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800" : "bg-transparent text-slate-100"}`}
       dir={language === "ar" ? "rtl" : "ltr"}
     >
       {isCallCenterEgyPage && (
         <>
-          <div className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(135deg,rgba(7,31,26,0.96),rgba(12,61,50,0.82),rgba(7,31,26,0.94))]" />
+          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_18%_20%,rgba(45,212,191,0.18),transparent_34%),radial-gradient(circle_at_82%_12%,rgba(251,146,60,0.16),transparent_30%),radial-gradient(circle_at_50%_90%,rgba(56,189,248,0.14),transparent_36%)]" />
           <div
-            className="pointer-events-none fixed inset-0 z-0 opacity-[0.12]"
+            className="pointer-events-none fixed inset-0 z-0 opacity-[0.05]"
             style={{
               backgroundImage: "url('/Logos/Sanad.jpg')",
               backgroundPosition: "center",
@@ -773,16 +842,23 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               backgroundSize: "cover",
             }}
           />
-          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_22%,rgba(52,211,153,0.14),transparent_30%),radial-gradient(circle_at_20%_76%,rgba(45,212,191,0.1),transparent_34%)]" />
         </>
       )}
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-4 sm:p-6">
-        <aside className={`${isCallCenterEgyPage ? "border border-white/10 bg-slate-950/78 shadow-[0_24px_80px_rgba(2,6,23,0.38)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
+        <aside className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/85 text-slate-800 shadow-[0_20px_50px_rgba(15,23,42,0.08)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
           <Link
             href="/"
-            className="group mb-8 flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/35 p-3 transition-all duration-300 hover:border-cyan-300/50 hover:bg-cyan-500/10 hover:shadow-[0_0_24px_rgba(34,211,238,0.18)]"
+            className={`group mb-8 flex items-center gap-3 rounded-2xl border p-3 transition-all duration-300 ${
+              isCallCenterEgyPage
+                ? "border-slate-200/80 bg-white shadow-sm hover:border-teal-300 hover:bg-teal-50/60"
+                : "border-white/10 bg-slate-900/35 hover:border-cyan-300/50 hover:bg-cyan-500/10 hover:shadow-[0_0_24px_rgba(34,211,238,0.18)]"
+            }`}
           >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/30 bg-slate-950/60 p-2 shadow-[0_0_22px_rgba(34,211,238,0.16)] transition-transform duration-300 group-hover:scale-105">
+            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl p-2 transition-transform duration-300 group-hover:scale-105 ${
+              isCallCenterEgyPage
+                ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm"
+                : "border border-cyan-300/30 bg-slate-950/60 shadow-[0_0_22px_rgba(34,211,238,0.16)]"
+            }`}>
               <Image
                 src="/mega-trust-logo.png"
                 alt="MegaTrust Group logo"
@@ -793,18 +869,34 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               />
             </div>
             <div className="min-w-0">
-              <p className="truncate bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-xl font-black tracking-tight text-transparent">
+              <p className={`truncate text-xl font-black tracking-tight ${
+                isCallCenterEgyPage
+                  ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent"
+                  : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"
+              }`}>
                 MegaMatrix
               </p>
-              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300/80">
+              <p className={`mt-0.5 font-mono text-[10px] uppercase tracking-[0.22em] ${
+                isCallCenterEgyPage ? "text-teal-600/90" : "text-cyan-300/80"
+              }`}>
                 Ops Center
               </p>
             </div>
           </Link>
 
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-3 py-1 text-[11px] text-cyan-200">
-            <Sparkles className="h-3.5 w-3.5" />
-            {t.platformModules}
+          <div
+            dir={language === "ar" ? "rtl" : "ltr"}
+            className={`mb-5 inline-flex w-full items-center justify-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${
+            isCallCenterEgyPage
+              ? "border-teal-200 bg-teal-50 text-teal-800"
+              : "border-cyan-300/30 bg-cyan-500/10 text-cyan-200"
+          }`}>
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            {isCallCenterEgyPage
+              ? language === "ar"
+                ? "منصة مركز اتصال سند"
+                : "Sanad Call Center Platform"
+              : t.platformModules}
           </div>
 
           <nav className={`space-y-2 ${language === "ar" ? "text-right" : "text-left"}`}>
@@ -815,17 +907,27 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`group flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-all duration-300 ${
+                  className={`group flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all duration-300 ${
                     isActive
-                      ? item.activeClass
-                      : `border-white/10 bg-slate-900/35 text-slate-200 ${item.hoverClass}`
+                      ? isCallCenterEgyPage
+                        ? "border-teal-300 bg-teal-50 text-teal-950 shadow-sm"
+                        : item.activeClass
+                      : isCallCenterEgyPage
+                        ? "border-slate-200 bg-white text-slate-800 hover:border-teal-200 hover:bg-teal-50/70"
+                        : `border-white/10 bg-slate-900/35 text-slate-200 ${item.hoverClass}`
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110 ${item.iconClass}`}
+                    className={`h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110 ${
+                      isCallCenterEgyPage
+                        ? isActive
+                          ? "text-teal-700"
+                          : "text-teal-600"
+                        : item.iconClass
+                    }`}
                   />
                   <span className="min-w-0">
-                    <span className="block font-medium leading-tight">
+                    <span className={`block leading-tight ${isCallCenterEgyPage ? "text-sm font-bold" : "font-medium"}`}>
                       {item.href === "/dashboard/subscriptions"
                         ? language === "ar"
                           ? "الاشتراكات والفواتير"
@@ -863,10 +965,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                             ? "الكول سنتر"
                             : "Call Center Workplace"
                         : item.href === "/dashboard/call-center-egy"
-                          ? "مركز اتصال سند"
+                          ? language === "ar"
+                            ? "مركز اتصال سند"
+                            : "Sanad Call Center"
                           : t[item.labelKey as keyof typeof t]}
                     </span>
-                    <span className="mt-0.5 block text-[11px] text-slate-400">
+                    <span className={`mt-1 block text-xs leading-snug ${
+                      isCallCenterEgyPage ? "font-medium text-slate-600" : "text-[11px] text-slate-400"
+                    }`}>
                       {item.href === "/dashboard/taskedin-migration"
                         ? language === "ar"
                           ? "نقل وتدقيق بيانات التشغيل القديمة"
@@ -900,7 +1006,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                               ? "مساحة عمل الوكلاء والاتصال بالعملاء"
                               : "Agent leads, notes, and click-to-call"
                             : item.href === "/dashboard/call-center-egy"
-                              ? "مؤسسة تطبيق سند — تسجيل ومتابعة المكالمات"
+                              ? language === "ar"
+                                ? "مؤسسة تطبيق سند — تسجيل ومتابعة المكالمات"
+                                : "Sanad Application Foundation — call registration workspace"
                               : t[item.descriptionKey as keyof typeof t]}
                     </span>
                   </span>
@@ -916,9 +1024,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           transition={{ duration: 0.3 }}
           className="w-full"
         >
-          <div className="glass-panel relative z-[120] mb-5 flex items-center gap-4 rounded-3xl px-4 py-3 sm:px-5">
+          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-5 flex items-center gap-4 rounded-3xl px-4 py-3 sm:px-5`}>
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/25 bg-slate-950/60 p-2 shadow-[0_0_18px_rgba(34,211,238,0.14)]">
+              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
                 <Image
                   src="/mega-trust-logo.png"
                   alt="MegaTrust Group logo"
@@ -929,22 +1037,22 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 />
               </div>
               <div className="min-w-0">
-                <p className="truncate bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-lg font-black tracking-tight text-transparent">
+                <p className={`truncate text-lg font-black tracking-tight ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
                   MegaMatrix
                 </p>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300/80">
+                <p className={`font-mono text-[10px] uppercase tracking-[0.2em] ${isCallCenterEgyPage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
                   Ops Center
                 </p>
               </div>
             </div>
             <div className="ms-auto flex items-center gap-3">
-              <div className="hidden min-w-0 items-center gap-2 rounded-2xl border border-cyan-300/20 bg-slate-950/45 px-3 py-2 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md md:flex">
-                <UserCircle2 className="h-5 w-5 shrink-0 text-cyan-300" />
+              <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isCallCenterEgyPage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
+                <UserCircle2 className={`h-5 w-5 shrink-0 ${isCallCenterEgyPage ? "text-teal-600" : "text-cyan-300"}`} />
                 <div className="min-w-0">
-                  <p className="max-w-48 truncate text-sm font-bold text-slate-100">
+                  <p className={`max-w-48 truncate text-sm font-bold ${isCallCenterEgyPage ? "text-slate-800" : "text-slate-100"}`}>
                     {displayName}
                   </p>
-                  <p className="max-w-48 truncate text-[10px] uppercase tracking-[0.14em] text-slate-400">
+                  <p className={`max-w-48 truncate text-[10px] uppercase tracking-[0.14em] ${isCallCenterEgyPage ? "text-slate-500" : "text-slate-400"}`}>
                     {displayTitle}
                   </p>
                 </div>
@@ -954,7 +1062,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 type="button"
                 onClick={() => setIsOutboundDirectoryOpen(true)}
                 title={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
-                className="group inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-300/45 bg-emerald-500/15 px-3 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/75 hover:bg-emerald-500/25"
+                className={`group inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 transition-all duration-200 hover:-translate-y-0.5 ${
+                  isCallCenterEgyPage
+                    ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
+                    : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
+                }`}
                 aria-label={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
               >
                 <PhoneCall className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
@@ -968,7 +1080,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   type="button"
                   onClick={markNotificationsAsRead}
                   title={language === "en" ? "Notifications" : "الإشعارات"}
-                  className="group relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-cyan-100"
+                  className={`group relative inline-flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 hover:-translate-y-0.5 ${
+                    isCallCenterEgyPage
+                      ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                      : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-cyan-100"
+                  }`}
                   aria-label={language === "en" ? "Notifications" : "الإشعارات"}
                 >
                   <Bell className="h-4 w-4 transition-colors duration-200 group-hover:text-cyan-300" />
@@ -1038,12 +1154,16 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 )}
               </div>
 
-              <LanguageSwitcher />
+              <LanguageSwitcher variant={isCallCenterEgyPage ? "light" : "dark"} />
               <button
                 type="button"
                 onClick={handleLogout}
                 title={language === "en" ? "Logout" : "تسجيل الخروج"}
-                className="group inline-flex items-center gap-2 rounded-xl border border-slate-800/85 bg-slate-900/50 px-3 py-1.5 text-sm font-medium text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-500/30 hover:bg-rose-950/20 hover:text-rose-100"
+                className={`group inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 ${
+                  isCallCenterEgyPage
+                    ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                    : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-rose-500/30 hover:bg-rose-950/20 hover:text-rose-100"
+                }`}
                 aria-label={language === "en" ? "Logout" : "تسجيل الخروج"}
               >
                 <LogOut className="h-4 w-4 text-slate-400 transition-colors duration-200 group-hover:text-rose-400" />
@@ -1055,48 +1175,116 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           </div>
           {isOutboundDirectoryOpen && (
             <div
-              className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl"
+              className={`fixed inset-0 z-[2147483000] flex justify-center overflow-y-auto p-4 backdrop-blur-xl sm:p-6 ${
+                isCallCenterEgyPage ? "items-start bg-slate-900/35 pt-4 sm:pt-5" : "items-center bg-black/80"
+              }`}
               onClick={() => setIsOutboundDirectoryOpen(false)}
             >
               <div
-                className="max-h-[88vh] w-full max-w-5xl overflow-hidden rounded-3xl border border-emerald-300/30 bg-slate-950/95 shadow-[0_0_90px_rgba(16,185,129,0.34)]"
+                className={`w-full max-w-5xl overflow-hidden rounded-3xl border ${
+                  isCallCenterEgyPage
+                    ? "max-h-[min(88vh,calc(100vh-2rem))] border-slate-200/90 bg-white/95 shadow-[0_28px_80px_rgba(15,23,42,0.18)]"
+                    : "max-h-[88vh] border-emerald-300/30 bg-slate-950/95 shadow-[0_0_90px_rgba(16,185,129,0.34)]"
+                }`}
+                dir={language === "ar" ? "rtl" : "ltr"}
                 onClick={(event) => event.stopPropagation()}
               >
-                <div className="flex flex-col gap-4 border-b border-white/10 bg-gradient-to-l from-emerald-500/10 via-cyan-500/5 to-transparent p-5 sm:flex-row sm:items-center sm:justify-between">
+                {(() => {
+                  const directoryCopy = internalDirectoryModalCopy[language];
+                  const badgeLabel = isCallCenterEgyPage
+                    ? directoryCopy.badgeSanad
+                    : directoryCopy.badgeDefault;
+
+                  return (
+                    <>
+                <div
+                  className={`flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between ${
+                    isCallCenterEgyPage
+                      ? "border-slate-200 bg-gradient-to-r from-teal-50 via-white to-orange-50"
+                      : "border-white/10 bg-gradient-to-l from-emerald-500/10 via-cyan-500/5 to-transparent"
+                  }`}
+                >
                   <div>
-                    <p className="inline-flex items-center gap-2 rounded-full border border-emerald-300/30 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-200">
+                    <p
+                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] ${
+                        isCallCenterEgyPage
+                          ? "border-teal-200 bg-teal-50 text-teal-800"
+                          : "border-emerald-300/30 bg-emerald-500/10 font-mono tracking-[0.24em] text-emerald-200"
+                      }`}
+                    >
                       <PhoneCall className="h-3.5 w-3.5" />
-                      Megatrust Internal Directory
+                      {badgeLabel}
                     </p>
-                    <h2 className="mt-3 text-2xl font-black text-white">
-                      Outbound Calls via Extension 102
+                    <h2
+                      className={`mt-3 text-2xl font-black ${
+                        isCallCenterEgyPage ? "text-slate-900" : "text-white"
+                      }`}
+                    >
+                      {directoryCopy.title}
                     </h2>
-                    <p className="mt-1 text-sm text-slate-400">
-                      Select an extension to start a direct internal call from the active SIP line.
+                    <p
+                      className={`mt-1 text-sm ${
+                        isCallCenterEgyPage ? "text-slate-600" : "text-slate-400"
+                      }`}
+                    >
+                      {directoryCopy.subtitle}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsOutboundDirectoryOpen(false)}
-                    className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-bold text-slate-200 transition hover:border-rose-300/40 hover:bg-rose-500/10 hover:text-rose-100"
+                    className={`rounded-2xl border px-4 py-2 text-sm font-bold transition ${
+                      isCallCenterEgyPage
+                        ? "border-slate-200 bg-white text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                        : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-rose-300/40 hover:bg-rose-500/10 hover:text-rose-100"
+                    }`}
                   >
-                    Close
+                    {directoryCopy.close}
                   </button>
                 </div>
 
                 <div className="max-h-[68vh] space-y-5 overflow-y-auto p-5">
-                  {extensionDirectoryGroups.map((group) => (
+                  {extensionDirectoryGroups.map((group) => {
+                    const groupCopy =
+                      internalDirectoryGroupCopy[group.title]?.[language] ?? {
+                        title: group.title,
+                        subtitle: group.subtitle,
+                      };
+
+                    return (
                     <section
                       key={group.title}
-                      className="rounded-3xl border border-white/10 bg-white/[0.035] p-4"
+                      className={`rounded-3xl border p-4 ${
+                        isCallCenterEgyPage
+                          ? "border-slate-200 bg-slate-50/80"
+                          : "border-white/10 bg-white/[0.035]"
+                      }`}
                     >
                       <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                         <div>
-                          <h3 className="text-base font-black text-white">{group.title}</h3>
-                          <p className="text-xs text-slate-400">{group.subtitle}</p>
+                          <h3
+                            className={`text-base font-black ${
+                              isCallCenterEgyPage ? "text-slate-900" : "text-white"
+                            }`}
+                          >
+                            {groupCopy.title}
+                          </h3>
+                          <p
+                            className={`text-xs ${
+                              isCallCenterEgyPage ? "text-slate-600" : "text-slate-400"
+                            }`}
+                          >
+                            {groupCopy.subtitle}
+                          </p>
                         </div>
-                        <span className="w-fit rounded-full border border-cyan-300/25 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-bold text-cyan-100">
-                          {group.items.length} extensions
+                        <span
+                          className={`w-fit rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+                            isCallCenterEgyPage
+                              ? "border-teal-200 bg-teal-50 text-teal-800"
+                              : "border-cyan-300/25 bg-cyan-500/10 text-cyan-100"
+                          }`}
+                        >
+                          {directoryCopy.extensions(group.items.length)}
                         </span>
                       </div>
 
@@ -1104,30 +1292,51 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                         {group.items.map((item) => (
                           <div
                             key={`${group.title}-${item.ext}`}
-                            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-700/70 bg-slate-950/70 p-3 transition hover:border-emerald-300/40 hover:bg-emerald-500/10"
+                            className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
+                              isCallCenterEgyPage
+                                ? "border-slate-200 bg-white hover:border-teal-200 hover:bg-teal-50/60 hover:shadow-sm"
+                                : "border-slate-700/70 bg-slate-950/70 hover:border-emerald-300/40 hover:bg-emerald-500/10"
+                            }`}
                           >
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-black text-slate-100">
+                              <p
+                                className={`truncate text-sm font-black ${
+                                  isCallCenterEgyPage ? "text-slate-900" : "text-slate-100"
+                                }`}
+                              >
                                 {item.name}
                               </p>
-                              <p className="mt-1 font-mono text-xs text-emerald-300">
-                                Extension {item.ext}
+                              <p
+                                className={`mt-1 font-mono text-xs ${
+                                  isCallCenterEgyPage ? "text-teal-700" : "text-emerald-300"
+                                }`}
+                                dir="ltr"
+                              >
+                                {directoryCopy.extension(item.ext)}
                               </p>
                             </div>
                             <button
                               type="button"
                               onClick={() => startOutboundCall(item)}
-                              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-100 shadow-[0_0_18px_rgba(16,185,129,0.16)] transition hover:-translate-y-0.5 hover:bg-emerald-500/25"
+                              className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-black transition hover:-translate-y-0.5 ${
+                                isCallCenterEgyPage
+                                  ? "border-teal-200 bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-sm hover:brightness-105"
+                                  : "border-emerald-300/40 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_rgba(16,185,129,0.16)] hover:bg-emerald-500/25"
+                              }`}
                             >
                               <PhoneCall className="h-4 w-4" />
-                              اتصال
+                              {directoryCopy.call}
                             </button>
                           </div>
                         ))}
                       </div>
                     </section>
-                  ))}
+                    );
+                  })}
                 </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}
