@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity,
   CalendarDays,
   CircleDot,
   Clock3,
@@ -275,7 +274,6 @@ export default function CallCenterEgyPage() {
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callNotes, setCallNotes] = useState("");
-  const [lastMessage, setLastMessage] = useState<string | null>(null);
   const [callsMadeToday, setCallsMadeToday] = useState(0);
   const [connectedCalls, setConnectedCalls] = useState(0);
   const [isSavingDisposition, setIsSavingDisposition] = useState<string | null>(null);
@@ -296,7 +294,10 @@ export default function CallCenterEgyPage() {
     return Date.now() - activeCall.endedAt < WRAP_UP_MS;
   }, [activeCall, wrapUpSecondsLeft]);
 
-  const canHangUp = Boolean(activeCall && sipPhase !== "idle");
+  const canHangUp = Boolean(
+    activeCall && (sipPhase === "ringing" || sipPhase === "active" || !activeCall.endedAt),
+  );
+  const isLiveCallBlocking = Boolean(activeCall && !activeCall.endedAt);
 
   const connectedRatio = useMemo(() => {
     if (!callsMadeToday) return 0;
@@ -353,7 +354,6 @@ export default function CallCenterEgyPage() {
 
       if (error) {
         console.warn("[Call Center EGY] Unable to load manual call logs.", error);
-        setLastMessage(t.tableNotReady);
         setManualCallLogs([]);
       } else {
         setManualCallLogs((data ?? []) as ManualCallLog[]);
@@ -366,9 +366,11 @@ export default function CallCenterEgyPage() {
     return () => {
       isMounted = false;
     };
-  }, [agentProfile.username, manualLogDate, manualLogSearch, t.tableNotReady]);
+  }, [agentProfile.username, manualLogDate, manualLogSearch]);
 
   const persistCallDuration = async (manualLogId: string, durationSeconds: number) => {
+    if (manualLogId.startsWith("pending-")) return;
+
     const endedAt = new Date().toISOString();
     const { data, error } = await supabase
       .from("call_center_manual_calls")
@@ -494,7 +496,6 @@ export default function CallCenterEgyPage() {
             if (current.manualLogId && duration >= 0) {
               void persistCallDuration(current.manualLogId, duration);
             }
-            setLastMessage(t.callEndedChooseDisposition);
             return current.endedAt ? current : { ...current, endedAt: Date.now() };
           }
           setAgentStatus("Available");
@@ -532,10 +533,52 @@ export default function CallCenterEgyPage() {
     );
   };
 
+  const prepareForOutboundCall = async () => {
+    window.dispatchEvent(new Event("ops:sip-hangup"));
+    setSipPhase("idle");
+    setWrapUpSecondsLeft(0);
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+  };
+
+  const beginActiveCallSession = (
+    cleanedNumber: string,
+    routedNumber: string,
+    manualLogId: string,
+    options?: { status?: string; redialName?: boolean },
+  ) => {
+    dispatchSipCall(routedNumber, `${isAr ? "مكالمة" : "Call"} ${cleanedNumber}`);
+    setCallsMadeToday((current) => current + 1);
+    setActiveCall({
+      lead: {
+        id: `manual-${manualLogId}`,
+        name: options?.redialName ? t.redialName : t.manualCallName,
+        city: "مصر",
+        priority: "Medium",
+        phone: cleanedNumber,
+        interest: "مكالمة صادرة يدوية",
+        status: options?.status || "Manual",
+      },
+      startedAt: Date.now(),
+      source: "manual",
+      manualLogId,
+    });
+    setAgentStatus("Busy");
+    setSipPhase("ringing");
+    setCallNotes("");
+    setManualDialNumber("");
+  };
+
   const startManualCall = async (
     cleanedNumber: string,
-    options?: { status?: string; redialNote?: string },
+    options?: {
+      status?: string;
+      redialNote?: string;
+      existingLogId?: string;
+      allowDialOnSaveError?: boolean;
+    },
   ) => {
+    await prepareForOutboundCall();
+
     const routedNumber = `8${cleanedNumber}`;
     const startedAt = new Date().toISOString();
 
@@ -555,8 +598,24 @@ export default function CallCenterEgyPage() {
       .single();
 
     if (error) {
-      setLastMessage(t.saveCallFailed);
       console.warn("[Call Center EGY] Unable to save manual call log.", error);
+
+      if (options?.allowDialOnSaveError && options.existingLogId) {
+        beginActiveCallSession(cleanedNumber, routedNumber, options.existingLogId, {
+          status: options.status,
+          redialName: options.status === "Redial",
+        });
+        return true;
+      }
+
+      if (options?.allowDialOnSaveError) {
+        beginActiveCallSession(cleanedNumber, routedNumber, `pending-${Date.now()}`, {
+          status: options.status,
+          redialName: options.status === "Redial",
+        });
+        return true;
+      }
+
       return false;
     }
 
@@ -573,39 +632,38 @@ export default function CallCenterEgyPage() {
       setDailyRegisteredCalls((current) => current + 1);
     }
 
-    dispatchSipCall(routedNumber, `${isAr ? "مكالمة" : "Call"} ${cleanedNumber}`);
-    setLastMessage(
-      options?.status === "Redial"
-        ? t.redialSuccess(cleanedNumber, routedNumber)
-        : t.dialSuccess(routedNumber),
-    );
-    setCallsMadeToday((current) => current + 1);
-    setActiveCall({
-      lead: {
-        id: `manual-${savedLog.id}`,
-        name: options?.status === "Redial" ? t.redialName : t.manualCallName,
-        city: "مصر",
-        priority: "Medium",
-        phone: cleanedNumber,
-        interest: "مكالمة صادرة يدوية",
-        status: options?.status || "Manual",
-      },
-      startedAt: Date.now(),
-      source: "manual",
-      manualLogId: savedLog.id,
+    beginActiveCallSession(cleanedNumber, routedNumber, savedLog.id, {
+      status: options?.status,
+      redialName: options?.status === "Redial",
     });
-    setAgentStatus("Busy");
-    setSipPhase("ringing");
-    setManualDialNumber("");
     return true;
   };
 
   const handleHangupCall = () => {
     window.dispatchEvent(new Event("ops:sip-hangup"));
+    setSipPhase("idle");
+  };
+
+  const resetCockpit = async () => {
+    handleHangupCall();
+    if (activeCall?.manualLogId && !activeCall.manualLogId.startsWith("pending-")) {
+      const duration = Math.floor(
+        ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
+      );
+      if (duration >= 0) {
+        await persistCallDuration(activeCall.manualLogId, duration);
+      }
+      await persistNotes();
+    }
+    setActiveCall(null);
+    setAgentStatus("Available");
+    setSipPhase("idle");
+    setWrapUpSecondsLeft(0);
+    setCallNotes("");
   };
 
   const persistNotes = async () => {
-    if (!activeCall?.manualLogId || !canSaveToActiveCall) return;
+    if (!activeCall?.manualLogId || !canSaveToActiveCall || activeCall.manualLogId.startsWith("pending-")) return;
 
     const trimmed = callNotes.trim();
     const { data, error } = await supabase
@@ -642,7 +700,6 @@ export default function CallCenterEgyPage() {
 
     if (duplicateCheckError) {
       setIsSavingManualCall(false);
-      setLastMessage(t.duplicateCheckFailed);
       console.warn("[Call Center EGY] Unable to check duplicate manual call.", duplicateCheckError);
       return;
     }
@@ -665,6 +722,8 @@ export default function CallCenterEgyPage() {
 
     const { phoneNumber, lastCall } = duplicateManualCall;
     setDuplicateManualCall(null);
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
     setIsSavingManualCall(true);
 
     const lastDate = new Date(lastCall.started_at).toLocaleString(locale, {
@@ -677,6 +736,8 @@ export default function CallCenterEgyPage() {
 
     await startManualCall(phoneNumber, {
       status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: lastCall.id,
       redialNote: isAr
         ? `إعادة اتصال — آخر تسجيل: ${lastDate} (${lastCall.disposition || lastCall.status})`
         : `Redial — last record: ${lastDate} (${lastCall.disposition || lastCall.status})`,
@@ -685,8 +746,11 @@ export default function CallCenterEgyPage() {
   };
 
   const handleRedialFromLog = async (log: ManualCallLog) => {
-    if (isSavingManualCall || redialingLogId || activeCall) return;
+    if (isSavingManualCall || redialingLogId) return;
+    if (activeCall && !activeCall.endedAt) return;
 
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
     setRedialingLogId(log.id);
     setIsSavingManualCall(true);
 
@@ -699,6 +763,8 @@ export default function CallCenterEgyPage() {
 
     await startManualCall(log.phone_number, {
       status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: log.id,
       redialNote: isAr
         ? `معاودة من السجل — ${lastDate}`
         : `Redial from history — ${lastDate}`,
@@ -711,10 +777,9 @@ export default function CallCenterEgyPage() {
   const saveDisposition = async (disposition: string) => {
     if (!activeCall || !canSaveToActiveCall) return;
 
-    const completedLead = activeCall.lead;
     setIsSavingDisposition(disposition);
     try {
-      if (activeCall.source === "manual") {
+      if (activeCall.source === "manual" && activeCall.manualLogId && !activeCall.manualLogId.startsWith("pending-")) {
         const endedAt = activeCall.endedAt
           ? new Date(activeCall.endedAt).toISOString()
           : new Date().toISOString();
@@ -739,7 +804,6 @@ export default function CallCenterEgyPage() {
         setManualCallLogs((current) =>
           current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
         );
-        setLastMessage(t.savedCall(disposition));
         if (successfulDispositions.has(disposition)) {
           setConnectedCalls((current) => current + 1);
         }
@@ -750,10 +814,8 @@ export default function CallCenterEgyPage() {
         setCallNotes("");
         return;
       }
-
-      setLastMessage(t.savedCall(completedLead.name));
     } catch (error) {
-      setLastMessage(error instanceof Error ? error.message : t.saveDispositionFailed);
+      console.warn("[Call Center EGY] save disposition failed", error);
     } finally {
       setIsSavingDisposition(null);
     }
@@ -1081,7 +1143,7 @@ export default function CallCenterEgyPage() {
                   <button
                     type="button"
                     onClick={() => void handleRedialFromLog(log)}
-                    disabled={Boolean(activeCall) || isSavingManualCall}
+                    disabled={isLiveCallBlocking || isSavingManualCall}
                     className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/35 bg-emerald-500/15 px-3 py-2.5 text-xs font-black text-emerald-50 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {isRedialingThis ? (
@@ -1127,7 +1189,7 @@ export default function CallCenterEgyPage() {
                 }}
                 placeholder="01xxxxxxxxx"
                 inputMode="tel"
-                disabled={Boolean(activeCall && !activeCall.endedAt)}
+                disabled={isLiveCallBlocking}
                 className="min-w-0 flex-1 rounded-xl border border-emerald-300/20 bg-[#071f1a] px-3 py-2.5 font-mono text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-300/50 disabled:opacity-50"
               />
               <button
@@ -1136,7 +1198,7 @@ export default function CallCenterEgyPage() {
                 disabled={
                   !manualDialNumber.replace(/\D/g, "") ||
                   isSavingManualCall ||
-                  Boolean(activeCall && !activeCall.endedAt)
+                  isLiveCallBlocking
                 }
                 className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-500/25 px-4 text-sm font-black text-white transition hover:bg-emerald-500/35 disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -1241,36 +1303,12 @@ export default function CallCenterEgyPage() {
 
           <button
             type="button"
-            onClick={() => {
-              if (canHangUp) handleHangupCall();
-              if (activeCall?.manualLogId) {
-                const duration = Math.floor(
-                  ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
-                );
-                if (duration >= 0) {
-                  void persistCallDuration(activeCall.manualLogId, duration);
-                }
-                void persistNotes();
-              }
-              setActiveCall(null);
-              setAgentStatus("Available");
-              setSipPhase("idle");
-              setWrapUpSecondsLeft(0);
-              setCallNotes("");
-              setLastMessage(t.resetPanel);
-            }}
+            onClick={() => void resetCockpit()}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-100 transition hover:bg-amber-500/20"
           >
             <TimerReset className="h-4 w-4" />
             {t.endReset}
           </button>
-
-          {lastMessage && (
-            <div className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-500/10 px-4 py-3 text-xs leading-6 text-emerald-100">
-              <Activity className="ms-2 inline h-4 w-4" />
-              {lastMessage}
-            </div>
-          )}
         </aside>
       </section>
     </div>

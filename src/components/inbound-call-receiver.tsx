@@ -315,6 +315,8 @@ export function InboundCallReceiver({
   const outboundDialTimeoutRef = useRef<number | null>(null);
   const rtpStatsIntervalRef = useRef<number | null>(null);
   const callStateRef = useRef<CallState>("idle");
+  const callDirectionRef = useRef<CallDirection>("inbound");
+  const handleHangupRef = useRef<() => Promise<void>>(async () => {});
   const ringtoneContextRef = useRef<AudioContext | null>(null);
   const ringtoneGainRef = useRef<GainNode | null>(null);
   const ringtoneIntervalRef = useRef<number | null>(null);
@@ -667,6 +669,7 @@ export function InboundCallReceiver({
     setCallDuration(0);
     setNextCallState("idle");
     setCallDirection("inbound");
+    callDirectionRef.current = "inbound";
     setIncomingCall(null);
     setHasActiveSession(false);
     incomingCallRef.current = null;
@@ -883,6 +886,7 @@ export function InboundCallReceiver({
         setIncomingCall(sipInvitation);
         setHasActiveSession(true);
         setCallDirection("inbound");
+        callDirectionRef.current = "inbound";
         setNextCallState("ringing");
         setCallDuration(0);
         setCallerInfo(extractCaller(sipInvitation));
@@ -946,7 +950,7 @@ export function InboundCallReceiver({
 
       try {
         if (currentSessionRef.current) {
-          await handleHangup();
+          await handleHangupRef.current();
         }
 
         const SIP = sipModuleRef.current ?? (await import("sip.js"));
@@ -1029,6 +1033,7 @@ export function InboundCallReceiver({
         setIncomingCall(null);
         setHasActiveSession(true);
         setCallDirection("outbound");
+        callDirectionRef.current = "outbound";
         setNextCallState("ringing");
         setCallDuration(0);
         setCallerInfo({
@@ -1112,7 +1117,7 @@ export function InboundCallReceiver({
     };
 
     const handleExternalHangup = () => {
-      void handleHangup();
+      void handleHangupRef.current();
     };
 
     window.addEventListener("ops:sip-outbound-call", handleOutboundCall);
@@ -1172,6 +1177,8 @@ export function InboundCallReceiver({
 
   const handleHangup = async () => {
     const session = currentSessionRef.current;
+    const currentCallState = callStateRef.current;
+    const direction = callDirectionRef.current;
 
     if (!session) {
       setNextCallState("idle");
@@ -1183,9 +1190,9 @@ export function InboundCallReceiver({
     try {
       stopRingtone();
       clearOutboundDialTimeout();
-      if (callState === "active" && session.bye) {
+      if (currentCallState === "active" && session.bye) {
         await session.bye();
-      } else if (callDirection === "outbound" && session.cancel) {
+      } else if (direction === "outbound" && session.cancel) {
         await session.cancel();
       } else if (session.terminate) {
         await session.terminate();
@@ -1202,6 +1209,8 @@ export function InboundCallReceiver({
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
   };
+
+  handleHangupRef.current = handleHangup;
 
   const handleEnableAudio = async () => {
     const audio = remoteAudioRef.current;
