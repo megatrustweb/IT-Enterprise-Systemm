@@ -527,6 +527,55 @@ export function InboundCallReceiver({
   const getPeerConnection = (session: SipInvitation) =>
     session.sessionDescriptionHandler?.peerConnection || null;
 
+  const playRemoteAudioFromPeerConnection = async (session: SipInvitation) => {
+    const audio = remoteAudioRef.current;
+    const pc = getPeerConnection(session);
+    if (!audio || !pc) return false;
+
+    let remoteStream = remoteStreamRef.current;
+    if (!remoteStream) {
+      remoteStream = new MediaStream();
+      remoteStreamRef.current = remoteStream;
+    }
+
+    pc.getReceivers().forEach((receiver) => {
+      if (
+        receiver.track?.kind === "audio" &&
+        !remoteStream.getTracks().some((track) => track.id === receiver.track?.id)
+      ) {
+        remoteStream.addTrack(receiver.track);
+      }
+    });
+
+    if (remoteStream.getAudioTracks().length === 0) {
+      return false;
+    }
+
+    if (audio.srcObject !== remoteStream) {
+      audio.srcObject = remoteStream;
+    }
+
+    audio.autoplay = true;
+    audio.setAttribute("playsinline", "true");
+    audio.muted = false;
+    audio.volume = 1;
+    setMediaFlag("remoteAudioTrackReceived", true);
+
+    try {
+      await audio.play();
+      setNeedsAudioUnlock(false);
+      setShowEnableAudioButton(false);
+      setMediaFlag("remoteAudioPlaying", true);
+      return true;
+    } catch (error) {
+      console.error("[SIP MEDIA] remote audio play failed", error);
+      setNeedsAudioUnlock(true);
+      setShowEnableAudioButton(true);
+      setMediaFlag("remoteAudioPlaying", false);
+      return false;
+    }
+  };
+
   const bindSessionMedia = async (session: SipInvitation) => {
     const localStream = await getOrCreateLocalStream();
 
@@ -597,6 +646,17 @@ export function InboundCallReceiver({
           setMediaFlag("remoteAudioPlaying", false);
         }
       };
+
+      await playRemoteAudioFromPeerConnection(session);
+
+      if (rtpStatsIntervalRef.current) {
+        window.clearInterval(rtpStatsIntervalRef.current);
+      }
+
+      rtpStatsIntervalRef.current = window.setInterval(() => {
+        if (callStateRef.current !== "active") return;
+        void playRemoteAudioFromPeerConnection(session);
+      }, 1500);
 
       pc.oniceconnectionstatechange = () => {
         console.log("[SIP MEDIA] ICE state", pc.iceConnectionState);
@@ -694,6 +754,7 @@ export function InboundCallReceiver({
     incomingCallRef.current = null;
     currentSessionRef.current = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    remoteStreamRef.current = null;
     if (mediaBindIntervalRef.current) {
       window.clearInterval(mediaBindIntervalRef.current);
       mediaBindIntervalRef.current = null;
@@ -926,6 +987,7 @@ export function InboundCallReceiver({
             void bindSessionMedia(sipInvitation).catch((error) =>
               console.error("[SIP MEDIA] bindSessionMedia failed", error),
             );
+            void playRemoteAudioFromPeerConnection(sipInvitation);
             setNextCallState("active");
             startCallTimer();
             setCallStatus("In Call (Active)");
@@ -945,7 +1007,8 @@ export function InboundCallReceiver({
               callerName: extractCaller(sipInvitation).name,
               callerExt: extractCaller(sipInvitation).ext,
             });
-            resetCallUi();
+            setNextCallState("idle");
+            resetCallUi({ force: true });
             setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
           }
         });
@@ -1115,6 +1178,7 @@ export function InboundCallReceiver({
             void bindSessionMedia(inviter).catch((error) =>
               console.error("[SIP MEDIA] bindSessionMedia failed during Established", error),
             );
+            void playRemoteAudioFromPeerConnection(inviter);
             setNextCallState("active");
             startCallTimer();
             setCallStatus("Outbound Call Connected");
@@ -1200,6 +1264,7 @@ export function InboundCallReceiver({
       void bindSessionMedia(currentSessionRef.current).catch((error) =>
         console.error("[SIP MEDIA] bindSessionMedia failed during answer", error),
       );
+      await playRemoteAudioFromPeerConnection(currentSessionRef.current);
       setNextCallState("active");
       startCallTimer();
       setCallStatus("In Call (Active)");
@@ -1230,7 +1295,7 @@ export function InboundCallReceiver({
         callerName: caller.name,
         callerExt: caller.ext,
       });
-      resetCallUi();
+      resetCallUi({ force: true });
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
     }
   };
@@ -1291,6 +1356,11 @@ export function InboundCallReceiver({
   const handleEnableAudio = async () => {
     const audio = remoteAudioRef.current;
     if (!audio) return;
+
+    const session = currentSessionRef.current;
+    if (session) {
+      await playRemoteAudioFromPeerConnection(session);
+    }
 
     try {
       audio.muted = false;
@@ -1422,9 +1492,13 @@ export function InboundCallReceiver({
                 <button
                   type="button"
                   onClick={() => void handleEnableAudio()}
-                  className="mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl border border-cyan-300/50 bg-cyan-500/15 px-4 py-2 text-sm font-black text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.24)] transition hover:bg-cyan-500/25"
+                  className={`mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl border px-4 py-2 text-sm font-black transition ${
+                    isLightInboundModal
+                      ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                      : "border-cyan-300/50 bg-cyan-500/15 text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.24)] hover:bg-cyan-500/25"
+                  }`}
                 >
-                  Enable Call Audio
+                  {isLightInboundModal ? "تفعيل صوت العميل" : "Enable Call Audio"}
                 </button>
               )}
               {callState === "active" && (

@@ -462,7 +462,7 @@ function getDateRange(dateValue: string) {
 }
 
 function isInboundCallLog(log: ManualCallLog) {
-  return log.routed_number.startsWith(INBOUND_ROUTE_PREFIX) || log.status === "Inbound";
+  return log.routed_number.startsWith(INBOUND_ROUTE_PREFIX);
 }
 
 function isOutboundCallLog(log: ManualCallLog) {
@@ -615,7 +615,7 @@ export default function CallCenterEgyPage() {
             agent_extension: agentExtension || null,
             phone_number: phoneNumber,
             routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
-            status: "Inbound",
+            status: "Dialed",
             notes:
               detail.callerName && detail.callerName !== callerExt
                 ? `${t.callerLabel}: ${detail.callerName}`
@@ -625,13 +625,34 @@ export default function CallCenterEgyPage() {
           .select("*")
           .single();
 
+        const bootstrapInboundSession = (manualLogId: string, notes: string | null) => {
+          inboundSessionLogIdRef.current = manualLogId;
+          setActiveCall({
+            lead: {
+              id: `inbound-${manualLogId}`,
+              name: detail.callerName || t.inboundCallName,
+              city: t.leadCity,
+              priority: "High",
+              phone: phoneNumber,
+              interest: t.inboundCallName,
+              status: "Inbound",
+            },
+            startedAt: Date.now(),
+            source: "inbound",
+            manualLogId,
+          });
+          setAgentStatus("Busy");
+          setSipPhase("ringing");
+          setCallNotes(notes || "");
+        };
+
         if (error) {
           console.warn("[Call Center EGY] Unable to save inbound call log.", error);
+          bootstrapInboundSession(`pending-inbound-${Date.now()}`, null);
           return;
         }
 
         const savedLog = data as ManualCallLog;
-        inboundSessionLogIdRef.current = savedLog.id;
 
         const shouldShowInCurrentHistory =
           manualLogSearch.replace(/\D/g, "")
@@ -645,23 +666,7 @@ export default function CallCenterEgyPage() {
           setDailyRegisteredCalls((current) => current + 1);
         }
 
-        setActiveCall({
-          lead: {
-            id: `inbound-${savedLog.id}`,
-            name: detail.callerName || t.inboundCallName,
-            city: t.leadCity,
-            priority: "High",
-            phone: phoneNumber,
-            interest: t.inboundCallName,
-            status: "Inbound",
-          },
-          startedAt: Date.now(),
-          source: "inbound",
-          manualLogId: savedLog.id,
-        });
-        setAgentStatus("Busy");
-        setSipPhase("ringing");
-        setCallNotes(savedLog.notes || "");
+        bootstrapInboundSession(savedLog.id, savedLog.notes);
         return;
       }
 
