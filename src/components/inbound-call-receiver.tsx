@@ -54,7 +54,7 @@ type SipInvitation = {
     addListener: (listener: (state: string) => void) => void;
   };
   delegate?: {
-    onBye?: (request?: unknown) => void;
+    onBye?: (request?: { accept?: () => Promise<void> }) => void;
   };
   sessionDescriptionHandler?: {
     peerConnection?: RTCPeerConnection;
@@ -76,7 +76,7 @@ const defaultConfig = {
 
 const sessionMediaOptions = {
   constraints: { audio: true, video: false },
-  iceGatheringTimeout: 0,
+  iceGatheringTimeout: 500,
 };
 
 const M5000_EXTENSION = "1010";
@@ -342,6 +342,11 @@ export function InboundCallReceiver({
   const callStateRef = useRef<CallState>("idle");
   const callDirectionRef = useRef<CallDirection>("inbound");
   const handleHangupRef = useRef<() => Promise<void>>(async () => {});
+  const bindSessionMediaRef = useRef<(session: SipInvitation) => Promise<void>>(async () => {});
+  const playRemoteAudioRef = useRef<(session: SipInvitation) => Promise<boolean>>(async () => false);
+  const endInboundCallRef = useRef<
+    (session: SipInvitation, options?: { phase?: "ended" | "rejected" }) => void
+  >(() => {});
   const ringtoneContextRef = useRef<AudioContext | null>(null);
   const ringtoneGainRef = useRef<GainNode | null>(null);
   const ringtoneIntervalRef = useRef<number | null>(null);
@@ -583,21 +588,22 @@ export function InboundCallReceiver({
       });
     }
 
-    setNextCallState("idle");
     resetCallUi({ force: true });
     setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
   };
 
   const scheduleIceDisconnectEnd = (session: SipInvitation) => {
+    if (callStateRef.current !== "active") return;
+
     clearIceDisconnectTimer();
     iceDisconnectTimerRef.current = window.setTimeout(() => {
       const pc = getPeerConnection(session);
-      if (!pc || currentSessionRef.current !== session) return;
-      if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
-        console.warn("[SIP MEDIA] ending call after ICE disconnect", pc.iceConnectionState);
-        finalizeCallSessionEnd(session, { phase: "ended" });
+      if (!pc || currentSessionRef.current !== session || callStateRef.current !== "active") return;
+      if (pc.iceConnectionState === "failed") {
+        console.warn("[SIP MEDIA] ending call after ICE failure", pc.iceConnectionState);
+        endInboundCallRef.current(session, { phase: "ended" });
       }
-    }, 2500);
+    }, 4000);
   };
 
   const attachPeerConnectionLifecycle = (session: SipInvitation, pc: RTCPeerConnection) => {
@@ -605,12 +611,12 @@ export function InboundCallReceiver({
       const iceState = pc.iceConnectionState;
       console.log("[SIP MEDIA] ICE state", iceState);
 
-      if (iceState === "failed" || iceState === "closed") {
-        finalizeCallSessionEnd(session, { phase: "ended" });
+      if (iceState === "failed" && callStateRef.current === "active") {
+        endInboundCallRef.current(session, { phase: "ended" });
         return;
       }
 
-      if (iceState === "disconnected") {
+      if (iceState === "disconnected" && callStateRef.current === "active") {
         scheduleIceDisconnectEnd(session);
         return;
       }
@@ -621,12 +627,7 @@ export function InboundCallReceiver({
     };
 
     pc.onconnectionstatechange = () => {
-      const connectionState = pc.connectionState;
-      console.log("[SIP MEDIA] PC state", connectionState);
-
-      if (connectionState === "failed" || connectionState === "closed") {
-        finalizeCallSessionEnd(session, { phase: "ended" });
-      }
+      console.log("[SIP MEDIA] PC state", pc.connectionState);
     };
   };
 
@@ -1005,7 +1006,6 @@ export function InboundCallReceiver({
               peerConnectionConfiguration: {
                 iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }],
               },
-              iceGatheringTimeout: 0,
             },
           });
 
@@ -1083,13 +1083,6 @@ export function InboundCallReceiver({
           callerExt: extractCaller(sipInvitation).ext,
         });
 
-        sipInvitation.delegate = {
-          onBye: () => {
-            console.info("[SIP] remote BYE received");
-            finalizeCallSessionEnd(sipInvitation, { phase: "ended" });
-          },
-        };
-
         sipInvitation.stateChange?.addListener((state) => {
           if (currentSessionRef.current !== sipInvitation) return;
           const sessionState = normalizeSessionState(state);
@@ -1098,25 +1091,33 @@ export function InboundCallReceiver({
             clearEstablishTimeout();
             setIsConnectingCall(false);
             stopRingtone();
-            void bindSessionMedia(sipInvitation).catch((error) =>
-              console.error("[SIP MEDIA] bindSessionMedia failed", error),
-            );
-            void playRemoteAudioFromPeerConnection(sipInvitation);
-            setNextCallState("active");
-            startCallTimer();
-            setCallStatus("In Call (Active)");
-            emitInboundCallEvent({
-              phase: "active",
-              callerName: extractCaller(sipInvitation).name,
-              callerExt: extractCaller(sipInvitation).ext,
-            });
+
+            if (callStateRef.current !== "active") {
+              void bindSessionMediaRef.current(sipInvitation).catch((error) =>
+                console.error("[SIP MEDIA] bindSessionMedia failed", error),
+              );
+              void playRemoteAudioRef.current(sipInvitation);
+              setNextCallState("active");
+              startCallTimer();
+              setCallStatus("In Call (Active)");
+              emitInboundCallEvent({
+                phase: "active",
+                callerName: extractCaller(sipInvitation).name,
+                callerExt: extractCaller(sipInvitation).ext,
+              });
+            } else {
+              void bindSessionMediaRef.current(sipInvitation).catch((error) =>
+                console.error("[SIP MEDIA] bindSessionMedia failed", error),
+              );
+              void playRemoteAudioRef.current(sipInvitation);
+            }
           }
 
           if (
             sessionState === normalizeSessionState(SIP.SessionState.Terminated) ||
             sessionState === normalizeSessionState(SIP.SessionState.Terminating)
           ) {
-            finalizeCallSessionEnd(sipInvitation, {
+            endInboundCallRef.current(sipInvitation, {
               phase: callStateRef.current === "active" ? "ended" : "rejected",
             });
           }
@@ -1363,30 +1364,22 @@ export function InboundCallReceiver({
     try {
       stopRingtone();
       setIsConnectingCall(true);
-      setCallStatus("Answering call...");
-
+      setCallStatus("Requesting microphone access...");
       await getOrCreateLocalStream();
-
       await session.accept({
         sessionDescriptionHandlerOptions: sessionMediaOptions,
       });
-
-      setCallStatus("Connecting call...");
-      void bindSessionMedia(session).catch((error) =>
-        console.error("[SIP MEDIA] bindSessionMedia failed during answer", error),
-      );
-
-      clearEstablishTimeout();
-      establishTimeoutRef.current = window.setTimeout(() => {
-        if (
-          currentSessionRef.current === session &&
-          callStateRef.current !== "active" &&
-          sessionEndHandledRef.current !== activeSessionKeyRef.current
-        ) {
-          console.warn("[SIP] call establish timeout — ending session");
-          void handleHangupRef.current();
-        }
-      }, 20000);
+      await bindSessionMedia(session);
+      await playRemoteAudioFromPeerConnection(session);
+      setIsConnectingCall(false);
+      setNextCallState("active");
+      startCallTimer();
+      setCallStatus("In Call (Active)");
+      emitInboundCallEvent({
+        phase: "active",
+        callerName: callerInfo.name,
+        callerExt: callerInfo.ext,
+      });
     } catch (error) {
       setIsConnectingCall(false);
       clearEstablishTimeout();
@@ -1474,6 +1467,9 @@ export function InboundCallReceiver({
   };
 
   handleHangupRef.current = handleHangup;
+  endInboundCallRef.current = finalizeCallSessionEnd;
+  bindSessionMediaRef.current = bindSessionMedia;
+  playRemoteAudioRef.current = playRemoteAudioFromPeerConnection;
 
   const handleEnableAudio = async () => {
     const audio = remoteAudioRef.current;
