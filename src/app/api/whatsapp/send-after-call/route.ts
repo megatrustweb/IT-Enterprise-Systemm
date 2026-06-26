@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       ? `أستاذ/ة ${customerName}، شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`
       : `شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`;
 
-    const response = await fetch(`${gatewayUrl.replace(/\/$/, "")}/send-whatsapp`, {
+    const response = await fetch(`${gatewayUrl}/send-whatsapp`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -81,10 +81,7 @@ export async function POST(req: Request) {
       }),
     });
 
-    const result = await response.json().catch(() => ({
-      ok: false,
-      error: "Invalid response from WhatsApp gateway",
-    }));
+    const result = await response.json();
 
     return NextResponse.json(result, { status: response.status });
   } catch (error: unknown) {
