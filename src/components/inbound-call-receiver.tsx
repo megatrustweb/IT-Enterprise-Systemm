@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 type CallerInfo = {
   name: string;
@@ -301,6 +302,7 @@ export function InboundCallReceiver({
   suppressCallModal = false,
   inboundModalVariant = "dark",
 }: InboundCallReceiverProps) {
+  const { language } = useLanguage();
   const [incomingCall, setIncomingCall] = useState<SipInvitation | null>(null);
   const [callStatus, setCallStatus] = useState("Disconnected");
   const [callerInfo, setCallerInfo] = useState<CallerInfo>({ name: "", ext: "" });
@@ -1391,6 +1393,8 @@ export function InboundCallReceiver({
   const inboundModalMotivation =
     "متسيبش الخير يضيع من إيدك.. مكالمة واحدة قد تغير حياة إنسان";
 
+  const inboundDonorCallerLabel = language === "ar" ? "متبرع جديد" : "New Donor";
+
   const isRegistered = callStatus.includes("Registered");
   const shouldShowCallModal =
     isMounted &&
@@ -1449,8 +1453,16 @@ export function InboundCallReceiver({
               )}
               <p className={`mt-1 text-xs ${isLightInboundModal ? "text-slate-500" : "text-slate-400"}`}>
                 {callDirection === "outbound" ? "الداخلي المطلوب:" : "المتصل:"}{" "}
-                <span className={`font-mono ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
-                  {callerInfo.ext}
+                <span
+                  className={
+                    isLightInboundModal && callDirection === "inbound"
+                      ? "font-bold text-slate-900"
+                      : `font-mono ${isLightInboundModal ? "text-slate-900" : "text-white"}`
+                  }
+                >
+                  {isLightInboundModal && callDirection === "inbound"
+                    ? inboundDonorCallerLabel
+                    : callerInfo.ext}
                 </span>
               </p>
               <p

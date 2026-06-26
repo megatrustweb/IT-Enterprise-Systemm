@@ -303,6 +303,8 @@ const pageCopy = {
     filterOutboundCalls: "المكالمات الصادرة",
     inboundCallName: "مكالمة واردة",
     inboundMotivation: "متسيبش الخير يضيع من إيدك.. مكالمة واحدة قد تغير حياة إنسان",
+    inboundDonorCaller: "متبرع جديد",
+    inboundDonorLogTitle: "متبرع لمؤسسة تطبيق سند",
     callerLabel: "المتصل",
   },
   en: {
@@ -398,6 +400,8 @@ const pageCopy = {
     filterOutboundCalls: "Outbound Calls",
     inboundCallName: "Inbound Call",
     inboundMotivation: "Don't let charity slip away.. one call can change a life",
+    inboundDonorCaller: "New Donor",
+    inboundDonorLogTitle: "Donor — Sanad Application Foundation",
     callerLabel: "Caller",
   },
 } as const;
@@ -630,10 +634,10 @@ export default function CallCenterEgyPage() {
           setActiveCall({
             lead: {
               id: `inbound-${manualLogId}`,
-              name: detail.callerName || t.inboundCallName,
+              name: t.inboundDonorLogTitle,
               city: t.leadCity,
               priority: "High",
-              phone: phoneNumber,
+              phone: "",
               interest: t.inboundCallName,
               status: "Inbound",
             },
@@ -702,7 +706,7 @@ export default function CallCenterEgyPage() {
     manualLogDate,
     manualLogSearch,
     t.callerLabel,
-    t.inboundCallName,
+    t.inboundDonorLogTitle,
     t.leadCity,
   ]);
 
@@ -1736,14 +1740,17 @@ export default function CallCenterEgyPage() {
                             {inboundLog ? t.inboundBadge : t.outboundBadge}
                           </span>
                         </div>
-                        <p className="truncate font-mono text-lg font-black text-slate-900" dir="ltr">
-                          {log.phone_number}
+                        <p
+                          className={`truncate text-lg font-black text-slate-900 ${inboundLog ? "" : "font-mono"}`}
+                          dir={inboundLog ? "rtl" : "ltr"}
+                        >
+                          {inboundLog ? t.inboundDonorLogTitle : log.phone_number}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500" dir="ltr">
-                          {inboundLog
-                            ? `${t.callerLabel}: ${getInboundCallerExt(log)}`
-                            : t.viaExt(log.routed_number, log.agent_extension || "-")}
-                        </p>
+                        {!inboundLog && (
+                          <p className="mt-1 text-xs text-slate-500" dir="ltr">
+                            {t.viaExt(log.routed_number, log.agent_extension || "-")}
+                          </p>
+                        )}
                       </div>
                       <span
                         className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
@@ -1785,23 +1792,21 @@ export default function CallCenterEgyPage() {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleRedialFromLog(log)}
-                      disabled={isLiveCallBlocking || isSavingManualCall}
-                      className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45 ${
-                        inboundLog
-                          ? "bg-gradient-to-r from-violet-600 to-indigo-600 shadow-violet-200"
-                          : "bg-gradient-to-r from-teal-600 to-cyan-600 shadow-teal-200"
-                      }`}
-                    >
-                      {isRedialingThis ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <PhoneForwarded className="h-4 w-4" />
-                      )}
-                      {isRedialingThis ? t.redialing : t.redial}
-                    </button>
+                    {!inboundLog && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRedialFromLog(log)}
+                        disabled={isLiveCallBlocking || isSavingManualCall}
+                        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-2.5 text-xs font-black text-white shadow-md shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {isRedialingThis ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <PhoneForwarded className="h-4 w-4" />
+                        )}
+                        {isRedialingThis ? t.redialing : t.redial}
+                      </button>
+                    )}
 
                     {log.notes && (
                       <p className="mt-3 line-clamp-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
@@ -1876,14 +1881,11 @@ export default function CallCenterEgyPage() {
                 {t.inboundMotivation}
               </p>
             )}
-            {activeCall?.lead.phone && (
+            {activeCall?.lead.phone && activeCall.source !== "inbound" && (
               <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
                 {activeCall.lead.phone}
               </p>
             )}
-            <p className="mt-2 text-xs text-slate-500" dir="ltr">
-              {t.extLabel(agentExtension)}
-            </p>
 
             {sipPhase === "ringing" && (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
