@@ -224,7 +224,7 @@ const internalDirectoryModalCopy = {
   ar: {
     badgeDefault: "دليل الاتصال الداخلي — ميجا تراست",
     badgeSanad: "دليل الاتصال الداخلي — سند",
-    title: "اتصال داخلي عبر الخط 102",
+    title: (ext: string) => `اتصال داخلي عبر الخط ${ext}`,
     subtitle: "اختر التحويلة لبدء مكالمة داخلية مباشرة من خط SIP النشط.",
     close: "إغلاق",
     extensions: (count: number) => `${count} تحويلة`,
@@ -234,7 +234,7 @@ const internalDirectoryModalCopy = {
   en: {
     badgeDefault: "Megatrust Internal Directory",
     badgeSanad: "Sanad Internal Directory",
-    title: "Outbound Calls via Extension 102",
+    title: (ext: string) => `Outbound Calls via Extension ${ext}`,
     subtitle: "Select an extension to start a direct internal call from the active SIP line.",
     close: "Close",
     extensions: (count: number) => `${count} extensions`,
@@ -251,6 +251,12 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_748: "10010",
   m_4085: "10",
 };
+
+function getSessionSipExtension(sessionUsername: string | null) {
+  const normalized = sessionUsername?.toLowerCase().trim();
+  if (!normalized) return "102";
+  return SIP_EXTENSION_BY_USERNAME[normalized] || "102";
+}
 
 function isDashboardPathAllowed(pathname: string, allowedPaths: string[]) {
   if (pathname === "/dashboard") return allowedPaths.includes("/dashboard");
@@ -1191,6 +1197,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               >
                 {(() => {
                   const directoryCopy = internalDirectoryModalCopy[language];
+                  const sourceExtension = getSessionSipExtension(sessionUsername);
                   const badgeLabel = isCallCenterEgyPage
                     ? directoryCopy.badgeSanad
                     : directoryCopy.badgeDefault;
@@ -1220,7 +1227,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                         isCallCenterEgyPage ? "text-slate-900" : "text-white"
                       }`}
                     >
-                      {directoryCopy.title}
+                      {directoryCopy.title(sourceExtension)}
                     </h2>
                     <p
                       className={`mt-1 text-sm ${
@@ -1342,8 +1349,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           )}
           <InboundCallReceiver
             showPanel={false}
-            incomingEnabled={!isCallCenterEgyOnlyUser}
+            incomingEnabled={!isCallCenterEgyOnlyUser || isCallCenterEgyPage}
             suppressCallModal={isCallCenterEgyPage}
+            inboundModalVariant={isCallCenterEgyPage ? "light" : "dark"}
           />
           {children}
         </motion.section>

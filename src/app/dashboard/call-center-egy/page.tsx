@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  BellRing,
   CalendarDays,
   CircleDot,
   Clock3,
@@ -72,6 +73,16 @@ type DuplicateManualCall = {
   lastCall: ManualCallLog;
 };
 
+type CallMeBackReminder = {
+  id: string;
+  phoneNumber: string;
+  manualLogId: string | null;
+  remindAt: number;
+  snoozeMinutes: number;
+  agentUsername: string;
+  notes: string | null;
+};
+
 const dispositions = [
   { key: "Interested", ar: "مهتم", en: "Interested" },
   { key: "No Answer", ar: "لا رد", en: "No Answer" },
@@ -83,6 +94,9 @@ const defaultAgentProfile = resolveCallCenterAgentProfile({ username: "m_4058" }
 const WRAP_UP_MS = 15_000;
 const MIN_CONNECTED_SECONDS = 3;
 const SESSION_STATS_KEY = "call-center-egy-session-stats";
+const CALL_ME_BACK_STORAGE_KEY = "call-center-egy-call-me-back";
+const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
+const INITIAL_CALL_ME_BACK_MINUTES = 10;
 
 type SessionCallStats = {
   date: string;
@@ -122,6 +136,75 @@ function saveSessionCallStats(username: string, stats: Omit<SessionCallStats, "d
     connectedCalls: stats.connectedCalls,
   };
   window.sessionStorage.setItem(getSessionStatsKey(username), JSON.stringify(payload));
+}
+
+function getCallMeBackStorageKey(username: string) {
+  return `${CALL_ME_BACK_STORAGE_KEY}:${username}`;
+}
+
+function loadCallMeBackReminders(username: string): CallMeBackReminder[] {
+  if (!username || typeof window === "undefined") return [];
+
+  try {
+    const raw = window.localStorage.getItem(getCallMeBackStorageKey(username));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CallMeBackReminder[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCallMeBackReminders(username: string, reminders: CallMeBackReminder[]) {
+  if (!username || typeof window === "undefined") return;
+  window.localStorage.setItem(getCallMeBackStorageKey(username), JSON.stringify(reminders));
+}
+
+function upsertCallMeBackReminder(username: string, reminder: CallMeBackReminder) {
+  const next = loadCallMeBackReminders(username).filter(
+    (item) => item.phoneNumber !== reminder.phoneNumber,
+  );
+  next.push(reminder);
+  saveCallMeBackReminders(username, next);
+}
+
+function removeCallMeBackReminder(username: string, reminderId: string) {
+  const next = loadCallMeBackReminders(username).filter((item) => item.id !== reminderId);
+  saveCallMeBackReminders(username, next);
+}
+
+function updateCallMeBackReminder(username: string, reminder: CallMeBackReminder) {
+  const next = loadCallMeBackReminders(username).map((item) =>
+    item.id === reminder.id ? reminder : item,
+  );
+  saveCallMeBackReminders(username, next);
+}
+
+function getDueCallMeBackReminder(username: string): CallMeBackReminder | null {
+  const due = loadCallMeBackReminders(username)
+    .filter((item) => item.remindAt <= Date.now())
+    .sort((a, b) => a.remindAt - b.remindAt);
+  return due[0] ?? null;
+}
+
+function createCallMeBackReminder(input: {
+  phoneNumber: string;
+  manualLogId: string | null;
+  agentUsername: string;
+  notes: string | null;
+}): CallMeBackReminder {
+  return {
+    id:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `cmb-${Date.now()}`,
+    phoneNumber: input.phoneNumber,
+    manualLogId: input.manualLogId,
+    remindAt: Date.now() + INITIAL_CALL_ME_BACK_MINUTES * 60_000,
+    snoozeMinutes: INITIAL_CALL_ME_BACK_MINUTES,
+    agentUsername: input.agentUsername,
+    notes: input.notes,
+  };
 }
 
 const pageCopy = {
@@ -203,6 +286,14 @@ const pageCopy = {
     connected: "المكالمة متصلة",
     wrapUpRemaining: (s: number) => `متبقي ${s} ثانية لتسجيل النتيجة`,
     useCockpitDial: "استخدم لوحة الوكيل للاتصال.",
+    callMeBackTitle: "تذكير معاودة الاتصال",
+    callMeBackHeading: "حان وقت معاودة الاتصال",
+    callMeBackBody: "الرقم التالي مسجّل للمعاودة:",
+    callMeBackCallNow: "اتصال الآن",
+    callMeBackCancel: "إلغاء التذكير",
+    callMeBackSnooze: (minutes: number) => `تأجيل ${minutes} دقيقة`,
+    callMeBackScheduled: (minutes: number) => `سيظهر التذكير بعد ${minutes} دقيقة`,
+    callMeBackRedialNote: "معاودة اتصال — تذكير المعاودة",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -282,6 +373,14 @@ const pageCopy = {
     connected: "Call connected",
     wrapUpRemaining: (s: number) => `${s}s left to save result`,
     useCockpitDial: "Use the Agent Cockpit to dial.",
+    callMeBackTitle: "Call Me Back Reminder",
+    callMeBackHeading: "Time to call back",
+    callMeBackBody: "This number is scheduled for a callback:",
+    callMeBackCallNow: "Call Now",
+    callMeBackCancel: "Cancel Reminder",
+    callMeBackSnooze: (minutes: number) => `Snooze ${minutes} min`,
+    callMeBackScheduled: (minutes: number) => `Reminder scheduled in ${minutes} minutes`,
+    callMeBackRedialNote: "Callback — Call Me Back reminder",
   },
 } as const;
 
@@ -370,6 +469,9 @@ export default function CallCenterEgyPage() {
   const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
   const [sipPhase, setSipPhase] = useState<SipPhase>("idle");
   const [wrapUpSecondsLeft, setWrapUpSecondsLeft] = useState(0);
+  const [activeCallMeBackReminder, setActiveCallMeBackReminder] =
+    useState<CallMeBackReminder | null>(null);
+  const [isCallMeBackDialing, setIsCallMeBackDialing] = useState(false);
   const currentCallConnectedRef = useRef(false);
 
   const markCurrentCallConnected = () => {
@@ -415,6 +517,28 @@ export default function CallCenterEgyPage() {
   }, [agentProfile.username, callsMadeToday, connectedCalls]);
 
   useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+
+    const checkDueCallMeBack = () => {
+      if (activeCallMeBackReminder) return;
+      const due = getDueCallMeBackReminder(agentProfile.username);
+      if (due) setActiveCallMeBackReminder(due);
+    };
+
+    checkDueCallMeBack();
+    const interval = window.setInterval(checkDueCallMeBack, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") checkDueCallMeBack();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [agentProfile.username, activeCallMeBackReminder]);
+
+  useEffect(() => {
     const nextProfile = resolveCallCenterAgentProfile({
       username: getSessionValue("ops_matrix_username", "m_4058"),
       displayName: getSessionValue("ops_matrix_display_name"),
@@ -434,6 +558,11 @@ export default function CallCenterEgyPage() {
       window.localStorage.setItem("ops_matrix_cloud_extension", nextProfile.extension);
       window.localStorage.setItem("ops_matrix_sip_extension", nextProfile.extension);
       window.localStorage.setItem("it_webrtc_inbound_extension", nextProfile.extension);
+      window.dispatchEvent(
+        new CustomEvent("ops:sip-reregister", {
+          detail: { extension: nextProfile.extension },
+        }),
+      );
     }
   }, []);
 
@@ -924,6 +1053,19 @@ export default function CallCenterEgyPage() {
         if (successfulDispositions.has(disposition)) {
           markCurrentCallConnected();
         }
+        if (
+          disposition === CALL_BACK_LATER_DISPOSITION &&
+          activeCall.lead.phone &&
+          agentProfile.username
+        ) {
+          const reminder = createCallMeBackReminder({
+            phoneNumber: activeCall.lead.phone,
+            manualLogId: activeCall.manualLogId ?? null,
+            agentUsername: agentProfile.username,
+            notes: callNotes.trim() || null,
+          });
+          upsertCallMeBackReminder(agentProfile.username, reminder);
+        }
         setActiveCall(null);
         setAgentStatus("Available");
         setSipPhase("idle");
@@ -936,6 +1078,49 @@ export default function CallCenterEgyPage() {
     } finally {
       setIsSavingDisposition(null);
     }
+  };
+
+  const handleCancelCallMeBack = () => {
+    if (!activeCallMeBackReminder || !agentProfile.username) return;
+    removeCallMeBackReminder(agentProfile.username, activeCallMeBackReminder.id);
+    setActiveCallMeBackReminder(null);
+  };
+
+  const handleSnoozeCallMeBack = () => {
+    if (!activeCallMeBackReminder || !agentProfile.username) return;
+
+    const nextMinutes = activeCallMeBackReminder.snoozeMinutes * 2;
+    const updated: CallMeBackReminder = {
+      ...activeCallMeBackReminder,
+      snoozeMinutes: nextMinutes,
+      remindAt: Date.now() + nextMinutes * 60_000,
+    };
+    updateCallMeBackReminder(agentProfile.username, updated);
+    setActiveCallMeBackReminder(null);
+  };
+
+  const handleCallMeBackNow = async () => {
+    if (!activeCallMeBackReminder || !agentProfile.username || isCallMeBackDialing) return;
+    if (activeCall && !activeCall.endedAt) return;
+
+    const { phoneNumber, manualLogId, id } = activeCallMeBackReminder;
+    setIsCallMeBackDialing(true);
+    removeCallMeBackReminder(agentProfile.username, id);
+    setActiveCallMeBackReminder(null);
+
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
+    setIsSavingManualCall(true);
+
+    await startManualCall(phoneNumber, {
+      status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: manualLogId ?? undefined,
+      redialNote: t.callMeBackRedialNote,
+    });
+
+    setIsSavingManualCall(false);
+    setIsCallMeBackDialing(false);
   };
 
   const statusTone =
@@ -1086,6 +1271,71 @@ export default function CallCenterEgyPage() {
               >
                 {t.closeViewHistory}
               </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {activeCallMeBackReminder && (
+        <div className="fixed inset-0 z-[2147483100] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-6 backdrop-blur-md sm:pt-8">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, y: -12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="w-full max-w-lg rounded-[2rem] border border-sky-200 bg-white/95 p-6 shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-200 bg-sky-50 text-sky-600">
+                <BellRing className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-sky-600">{t.callMeBackTitle}</p>
+                <h2 className="mt-1 text-xl font-black text-slate-900">{t.callMeBackHeading}</h2>
+              </div>
+            </div>
+
+            <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <p className="text-sm leading-7 text-slate-600">{t.callMeBackBody}</p>
+              <p className="mt-3 font-mono text-2xl font-black text-teal-700" dir="ltr">
+                {activeCallMeBackReminder.phoneNumber}
+              </p>
+              {activeCallMeBackReminder.notes && (
+                <p className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                  {activeCallMeBackReminder.notes}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 grid gap-3">
+              <button
+                type="button"
+                onClick={() => void handleCallMeBackNow()}
+                disabled={isCallMeBackDialing || isLiveCallBlocking}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isCallMeBackDialing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PhoneCall className="h-4 w-4" />
+                )}
+                {t.callMeBackCallNow}
+              </button>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleSnoozeCallMeBack}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800 transition hover:bg-amber-100"
+                >
+                  <Clock3 className="h-4 w-4" />
+                  {t.callMeBackSnooze(activeCallMeBackReminder.snoozeMinutes * 2)}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelCallMeBack}
+                  className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                >
+                  {t.callMeBackCancel}
+                </button>
+              </div>
             </div>
           </motion.div>
         </div>
