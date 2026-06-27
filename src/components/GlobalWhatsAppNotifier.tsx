@@ -11,7 +11,42 @@ type InboundMessage = {
   body: string;
   created_at: string;
   conversation_id?: string | null;
+  direction?: string;
+  status?: string;
+  wa_message_id?: string | null;
 };
+
+function normalizePhoneDigits(input: string) {
+  const digits = String(input || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("01") && digits.length === 11) return `2${digits}`;
+  if (digits.startsWith("05") && digits.length === 10) return `966${digits.slice(1)}`;
+  return digits;
+}
+
+function looksLikeRealPhone(digits: string) {
+  if (!digits) return false;
+  if (digits.startsWith("20") && digits.length >= 12 && digits.length <= 13) return true;
+  if (digits.startsWith("01") && digits.length === 11) return true;
+  if (digits.startsWith("9665") && digits.length === 12) return true;
+  if (digits.startsWith("05") && digits.length === 10) return true;
+  return false;
+}
+
+function isWhatsAppLid(phone: string) {
+  const normalized = normalizePhoneDigits(phone);
+  return Boolean(normalized) && !looksLikeRealPhone(normalized);
+}
+
+function formatSenderLabel(
+  phone: string,
+  labels: { from: string; whatsAppId: string },
+) {
+  if (isWhatsAppLid(phone)) {
+    return `${labels.whatsAppId}: ${phone}`;
+  }
+  return `${labels.from} ${phone}`;
+}
 
 const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v1";
 
@@ -22,6 +57,7 @@ const copy = {
     centerSubtitle: (n: number) => `${n} رسالة غير مغلقة`,
     popupTitle: "رسالة واتساب جديدة",
     from: "من الرقم:",
+    whatsAppId: "WhatsApp ID",
     replyPlaceholder: "اكتب رد الموظفة هنا...",
     replyFailed: "فشل إرسال الرد",
     sendReply: "رد واتساب",
@@ -36,6 +72,7 @@ const copy = {
     centerSubtitle: (n: number) => `${n} open message${n === 1 ? "" : "s"}`,
     popupTitle: "New WhatsApp message",
     from: "From:",
+    whatsAppId: "WhatsApp ID",
     replyPlaceholder: "Type your reply here...",
     replyFailed: "Failed to send reply",
     sendReply: "Send reply",
@@ -115,7 +152,7 @@ export function GlobalWhatsAppNotifier() {
         if (Notification.permission !== "granted") return;
 
         new Notification(t.browserNotificationTitle, {
-          body: `${message.customer_phone}: ${message.body}`,
+          body: `${formatSenderLabel(message.customer_phone, t)}: ${message.body}`,
           icon: "/favicon.ico",
         });
       } catch {
@@ -324,7 +361,7 @@ export function GlobalWhatsAppNotifier() {
                   className="w-full text-start hover:opacity-90"
                 >
                   <div className="text-xs font-bold text-emerald-800" dir="ltr">
-                    {msg.customer_phone}
+                    {formatSenderLabel(msg.customer_phone, t)}
                   </div>
                   <div className="mt-1 line-clamp-2 text-sm text-slate-800">{msg.body}</div>
                   <div className="mt-1 text-[11px] text-slate-400">
@@ -354,7 +391,7 @@ export function GlobalWhatsAppNotifier() {
               <div>
                 <div className="text-sm font-bold text-emerald-800">{t.popupTitle}</div>
                 <div className="text-xs text-slate-500" dir="ltr">
-                  {t.from} {activeMessage.customer_phone}
+                  {formatSenderLabel(activeMessage.customer_phone, t)}
                 </div>
               </div>
             </div>
