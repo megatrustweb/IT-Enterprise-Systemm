@@ -7,6 +7,9 @@ import {
   type WhatsAppConversationRow,
 } from "@/lib/whatsapp-messages-db";
 import {
+  loadLidToPhoneMap,
+} from "@/lib/whatsapp-lid-mapping";
+import {
   buildLidToPhoneMap,
   looksLikeRealWhatsAppPhone,
   normalizeWhatsAppPhone,
@@ -31,6 +34,7 @@ type InboundPopupMessage = {
 function resolveInboundPhone(
   message: WhatsAppMessageRow,
   lidToPhone: Record<string, string>,
+  conversationByLid: Record<string, string>,
 ) {
   const raw = String(message.customer_phone || "").replace(/\D/g, "");
   if (!raw) return message.customer_phone;
@@ -45,6 +49,20 @@ function resolveInboundPhone(
   }
 
   return message.customer_phone;
+}
+
+function resolveInboundConversationId(
+  message: WhatsAppMessageRow,
+  conversationByLid: Record<string, string>,
+) {
+  if (message.conversation_id) return message.conversation_id;
+
+  const raw = String(message.customer_phone || "").replace(/\D/g, "");
+  if (raw && conversationByLid[raw]) {
+    return conversationByLid[raw];
+  }
+
+  return null;
 }
 
 function mapConversationToInbound(row: WhatsAppConversationRow): InboundPopupMessage | null {
@@ -66,6 +84,7 @@ function mergeInboundMessages(
   conversationRows: WhatsAppConversationRow[],
   messageRows: WhatsAppMessageRow[],
   lidToPhone: Record<string, string>,
+  conversationByLid: Record<string, string>,
 ) {
   const merged = new Map<string, InboundPopupMessage>();
 
@@ -78,12 +97,14 @@ function mergeInboundMessages(
     const id = String(row.id || "");
     if (!id) continue;
 
+    const resolvedPhone = resolveInboundPhone(row, lidToPhone, conversationByLid);
+
     merged.set(id, {
       id,
-      customer_phone: resolveInboundPhone(row, lidToPhone),
+      customer_phone: resolvedPhone,
       body: String(row.body || "").trim() || "(no text)",
       created_at: row.created_at,
-      conversation_id: row.conversation_id ?? null,
+      conversation_id: resolveInboundConversationId(row, conversationByLid),
       direction: row.direction,
       status: row.status ?? undefined,
       wa_message_id: row.wa_message_id ?? null,
@@ -124,13 +145,19 @@ export async function GET(req: Request) {
     const conversationRows = (conversationResult.data || []) as WhatsAppConversationRow[];
     const inboundRows = (messageResult.data || []) as WhatsAppMessageRow[];
     const { data: recentOutbound } = await listRecentOutboundForLidMap(500);
+    const { map: mappingTable, conversationByLid } = await loadLidToPhoneMap(500);
 
-    const lidToPhone = buildLidToPhoneMap([
-      ...inboundRows,
-      ...((recentOutbound || []) as WhatsAppMessageRow[]),
-    ]);
+    const lidToPhone = buildLidToPhoneMap(
+      [...inboundRows, ...((recentOutbound || []) as WhatsAppMessageRow[])],
+      mappingTable,
+    );
 
-    const messages = mergeInboundMessages(conversationRows, inboundRows, lidToPhone);
+    const messages = mergeInboundMessages(
+      conversationRows,
+      inboundRows,
+      lidToPhone,
+      conversationByLid,
+    );
 
     return NextResponse.json({
       ok: true,

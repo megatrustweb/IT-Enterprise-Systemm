@@ -9,6 +9,7 @@ export type WhatsAppMessageInsert = {
   wa_message_id?: string | null;
   conversation_id?: string | null;
   created_at?: string;
+  raw_payload?: Record<string, unknown> | null;
 };
 
 function getSupabaseAdmin(): SupabaseClient | null {
@@ -56,6 +57,7 @@ export async function insertWhatsAppMessage(input: WhatsAppMessageInsert) {
     wa_message_id: input.wa_message_id ?? null,
     conversation_id: input.conversation_id ?? null,
     created_at: input.created_at ?? new Date().toISOString(),
+    raw_payload: input.raw_payload ?? null,
   };
 
   if (row.wa_message_id) {
@@ -186,6 +188,65 @@ export async function markWhatsAppConversationRead(conversationId: string) {
     .eq("id", conversationId)
     .select("id, unread_count")
     .maybeSingle();
+}
+
+export async function updateWhatsAppConversationById(params: {
+  conversation_id: string;
+  customer_phone?: string;
+  last_message: string;
+  last_message_at: string;
+  incrementUnread?: boolean;
+}) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      data: null,
+      error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
+    };
+  }
+
+  const { data: existing, error: lookupError } = await supabase
+    .from("whatsapp_conversations")
+    .select("id, unread_count")
+    .eq("id", params.conversation_id)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { data: null, error: lookupError };
+  }
+
+  if (!existing?.id) {
+    return upsertWhatsAppConversation({
+      customer_phone: params.customer_phone || "",
+      last_message: params.last_message,
+      last_message_at: params.last_message_at,
+      incrementUnread: params.incrementUnread,
+    });
+  }
+
+  const unreadCount = params.incrementUnread
+    ? Number(existing.unread_count || 0) + 1
+    : Number(existing.unread_count || 0);
+
+  return supabase
+    .from("whatsapp_conversations")
+    .update({
+      last_message: params.last_message,
+      last_message_at: params.last_message_at,
+      unread_count: unreadCount,
+      updated_at: params.last_message_at,
+      status: "open",
+      ...(params.customer_phone
+        ? {
+            customer_phone:
+              normalizeWhatsAppPhone(params.customer_phone) ||
+              String(params.customer_phone || "").trim(),
+          }
+        : {}),
+    })
+    .eq("id", existing.id)
+    .select("*")
+    .single();
 }
 
 export async function upsertWhatsAppConversation(params: {

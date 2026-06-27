@@ -1,11 +1,17 @@
 import {
   insertWhatsAppMessage,
+  updateWhatsAppConversationById,
   upsertWhatsAppConversation,
   type WhatsAppMessageInsert,
 } from "@/lib/whatsapp-messages-db";
+import { saveLidMappingFromOutboundMessage } from "@/lib/whatsapp-lid-mapping";
 
 type InboundEventInput = Omit<WhatsAppMessageInsert, "direction">;
-type OutboundEventInput = Omit<WhatsAppMessageInsert, "direction">;
+type OutboundEventInput = Omit<WhatsAppMessageInsert, "direction"> & {
+  lead_id?: string | null;
+  call_id?: string | null;
+  agent_id?: string | null;
+};
 
 export async function saveWhatsAppInboundEvent(input: InboundEventInput) {
   const createdAt = input.created_at ?? new Date().toISOString();
@@ -19,12 +25,20 @@ export async function saveWhatsAppInboundEvent(input: InboundEventInput) {
     created_at: createdAt,
   });
 
-  const conversationResult = await upsertWhatsAppConversation({
-    customer_phone: input.customer_phone,
-    last_message: body,
-    last_message_at: createdAt,
-    incrementUnread: true,
-  });
+  const conversationResult = input.conversation_id
+    ? await updateWhatsAppConversationById({
+        conversation_id: input.conversation_id,
+        customer_phone: input.customer_phone,
+        last_message: body,
+        last_message_at: createdAt,
+        incrementUnread: true,
+      })
+    : await upsertWhatsAppConversation({
+        customer_phone: input.customer_phone,
+        last_message: body,
+        last_message_at: createdAt,
+        incrementUnread: true,
+      });
 
   return {
     message: messageResult.data,
@@ -51,6 +65,15 @@ export async function saveWhatsAppOutboundEvent(input: OutboundEventInput) {
     last_message: body,
     last_message_at: createdAt,
     incrementUnread: false,
+  });
+
+  await saveLidMappingFromOutboundMessage({
+    customer_phone: input.customer_phone,
+    wa_message_id: input.wa_message_id ?? null,
+    conversation_id: input.conversation_id ?? null,
+    lead_id: input.lead_id ?? null,
+    call_id: input.call_id ?? null,
+    agent_id: input.agent_id ?? null,
   });
 
   return {

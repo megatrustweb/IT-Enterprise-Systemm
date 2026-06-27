@@ -4,6 +4,11 @@ import {
   isAuthorizedWebhook,
 } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppInboundEvent } from "@/lib/whatsapp-inbound-store";
+import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
+import {
+  isWhatsAppLidPhone,
+  normalizeWhatsAppPhone,
+} from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +48,41 @@ export async function POST(req: Request) {
     const errors: string[] = [];
 
     for (const message of messages) {
-      const saved = await saveWhatsAppInboundEvent(message);
+      let resolved = { ...message };
+
+      if (isWhatsAppLidPhone(message.customer_phone)) {
+        const lidDigits = String(message.customer_phone || "").replace(/\D/g, "");
+        const mapped = await resolveCustomerPhoneFromLid(lidDigits);
+        if (mapped.data?.customer_phone) {
+          resolved = {
+            ...message,
+            customer_phone: normalizeWhatsAppPhone(mapped.data.customer_phone),
+            conversation_id: mapped.data.conversation_id ?? message.conversation_id ?? null,
+            raw_payload: {
+              from: message.customer_phone,
+              lid: lidDigits,
+              resolvedPhone: mapped.data.customer_phone,
+            },
+          };
+        } else {
+          resolved = {
+            ...message,
+            raw_payload: {
+              from: message.customer_phone,
+              lid: lidDigits,
+              resolvedPhone: null,
+            },
+          };
+        }
+      }
+
+      const saved = await saveWhatsAppInboundEvent(resolved);
+      if (saved.message && !saved.messageError) {
+        console.log("Inbound message saved for popup", {
+          customerPhone: resolved.customer_phone,
+          conversationId: resolved.conversation_id,
+        });
+      }
       const messageId = saved.message && "id" in saved.message ? String(saved.message.id) : null;
 
       if (messageId) {

@@ -47,6 +47,11 @@ function extractBodyFromPayload(payload: GatewayInboundPayload) {
 }
 
 function extractPhoneFromPayload(payload: GatewayInboundPayload) {
+  const fromField = String(payload.from || "");
+  if (fromField.endsWith("@lid")) {
+    return fromField.replace(/@lid$/i, "").replace(/\D/g, "");
+  }
+
   const raw =
     payload.customer_phone ||
     payload.customerPhone ||

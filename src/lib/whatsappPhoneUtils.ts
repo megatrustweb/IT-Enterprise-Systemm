@@ -84,8 +84,11 @@ export type WhatsAppMessageRow = {
   wa_message_id?: string | null;
 };
 
-export function buildLidToPhoneMap(messages: WhatsAppMessageRow[]) {
-  const map: Record<string, string> = {};
+export function buildLidToPhoneMap(
+  messages: WhatsAppMessageRow[],
+  extraMap: Record<string, string> = {},
+) {
+  const map: Record<string, string> = { ...extraMap };
 
   for (const message of messages) {
     if (message.direction !== "outbound") continue;

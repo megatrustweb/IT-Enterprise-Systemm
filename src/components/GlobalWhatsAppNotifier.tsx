@@ -209,14 +209,13 @@ export function GlobalWhatsAppNotifier() {
 
         for (const msg of sorted) {
           if (!msg?.id) continue;
-
-          const senderKey =
-            String(msg.customer_phone || "").trim() ||
-            String(msg.wa_message_id || "").trim() ||
-            msg.id;
-
-          if (!senderKey) continue;
           if (shownMessageIdsRef.current[msg.id]) continue;
+
+          const customerPhone =
+            normalizeWhatsAppPhone(msg.customer_phone) ||
+            String(msg.customer_phone || "").trim();
+
+          if (!customerPhone) continue;
 
           shownMessageIdsRef.current[msg.id] = true;
           saveShownIds(shownMessageIdsRef.current);
@@ -229,7 +228,7 @@ export function GlobalWhatsAppNotifier() {
 
           addInboundMessage({
             ...msg,
-            customer_phone: senderKey,
+            customer_phone: customerPhone,
             body: String(msg.body || "").trim() || "(no text)",
           });
         }

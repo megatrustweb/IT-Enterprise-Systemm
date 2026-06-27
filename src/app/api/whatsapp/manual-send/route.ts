@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
+import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
@@ -7,59 +8,18 @@ import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function normalizePhone(input: string) {
-  const digits = String(input || "").replace(/\D/g, "");
-
-  if (!digits) return "";
-
-  // Egypt local: 01xxxxxxxxx -> 201xxxxxxxxx
-  if (digits.startsWith("01") && digits.length === 11) {
-    return `2${digits}`;
-  }
-
-  // Saudi local: 05xxxxxxxx -> 9665xxxxxxxx
-  if (digits.startsWith("05") && digits.length === 10) {
-    return `966${digits.slice(1)}`;
-  }
-
-  return digits;
-}
-
-function looksLikeRealPhone(digits: string) {
-  if (!digits) return false;
-
-  // Egypt international
-  if (digits.startsWith("20") && digits.length >= 12 && digits.length <= 13) {
-    return true;
-  }
-
-  // Egypt local
-  if (digits.startsWith("01") && digits.length === 11) {
-    return true;
-  }
-
-  // Saudi international
-  if (digits.startsWith("9665") && digits.length === 12) {
-    return true;
-  }
-
-  // Saudi local
-  if (digits.startsWith("05") && digits.length === 10) {
-    return true;
-  }
-
-  return false;
-}
-
 async function resolvePhoneFromLid(inputPhone: string) {
   const digits = String(inputPhone || "").replace(/\D/g, "");
-
   if (!digits) return "";
 
-  const normalized = normalizePhone(digits);
-
-  if (looksLikeRealPhone(normalized)) {
+  const normalized = normalizeWhatsAppPhone(digits);
+  if (looksLikeRealWhatsAppPhone(normalized)) {
     return normalized;
+  }
+
+  const mapped = await resolveCustomerPhoneFromLid(digits);
+  if (mapped.data?.customer_phone) {
+    return normalizeWhatsAppPhone(mapped.data.customer_phone);
   }
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -69,11 +29,9 @@ async function resolvePhoneFromLid(inputPhone: string) {
     return normalized;
   }
 
+  const { createClient } = await import("@supabase/supabase-js");
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
+    auth: { persistSession: false, autoRefreshToken: false },
   });
 
   const { data, error } = await supabase
@@ -91,7 +49,7 @@ async function resolvePhoneFromLid(inputPhone: string) {
   }
 
   if (data?.customer_phone) {
-    return normalizePhone(data.customer_phone);
+    return normalizeWhatsAppPhone(data.customer_phone);
   }
 
   return normalized;
@@ -187,6 +145,9 @@ export async function POST(req: Request) {
       status: "sent",
       wa_message_id: waMessageId,
       conversation_id: leadId || null,
+      lead_id: leadId || null,
+      call_id: null,
+      agent_id: agentId || null,
     });
 
     if (saved.messageError || saved.conversationError) {
