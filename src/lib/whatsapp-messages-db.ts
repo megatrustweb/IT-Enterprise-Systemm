@@ -143,3 +143,47 @@ export async function listRecentOutboundForLidMap(limit = 500) {
     .order("created_at", { ascending: false })
     .limit(limit);
 }
+
+export type WhatsAppConversationRow = {
+  id: string;
+  customer_phone: string;
+  last_message: string | null;
+  last_message_at: string | null;
+  unread_count: number | null;
+  updated_at: string;
+};
+
+/** Gateway saves inbound replies here (not call_whatsapp_notifications). */
+export async function listUnreadWhatsAppConversations(params?: { limit?: number }) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      data: null,
+      error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
+    };
+  }
+
+  return supabase
+    .from("whatsapp_conversations")
+    .select("id, customer_phone, last_message, last_message_at, unread_count, updated_at")
+    .gt("unread_count", 0)
+    .order("last_message_at", { ascending: false })
+    .limit(params?.limit ?? 50);
+}
+
+export async function markWhatsAppConversationRead(conversationId: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      data: null,
+      error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
+    };
+  }
+
+  return supabase
+    .from("whatsapp_conversations")
+    .update({ unread_count: 0 })
+    .eq("id", conversationId)
+    .select("id, unread_count")
+    .maybeSingle();
+}

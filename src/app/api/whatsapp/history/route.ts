@@ -81,7 +81,46 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
-    const messages = (data || []) as WhatsAppMessageRow[];
+    let messages = (data || []) as WhatsAppMessageRow[];
+
+    if (!messages.length) {
+      let convQuery = supabase
+        .from("whatsapp_conversations")
+        .select("customer_phone, last_message, last_message_at, unread_count, updated_at")
+        .order("last_message_at", { ascending: false })
+        .limit(200);
+
+      if (search) {
+        convQuery = convQuery.ilike("customer_phone", `%${search}%`);
+      } else if (date) {
+        const range = getWhatsAppDateRange(date);
+        convQuery = convQuery
+          .gte("last_message_at", range.start)
+          .lt("last_message_at", range.end);
+      }
+
+      const { data: convRows, error: convError } = await convQuery;
+      if (convError) {
+        return NextResponse.json({ ok: false, error: convError.message }, { status: 500 });
+      }
+
+      const conversations = (convRows || []).map((row) => {
+        const phone = normalizeWhatsAppPhone(String(row.customer_phone || ""));
+        return {
+          phone,
+          displayPhone: phone,
+          isWhatsAppLid: isWhatsAppLidPhone(phone),
+          lastMessage: String(row.last_message || ""),
+          lastDirection: (row.unread_count || 0) > 0 ? "inbound" : "outbound",
+          lastAt: row.last_message_at || row.updated_at,
+          messageCount: 1,
+          inboundCount: (row.unread_count || 0) > 0 ? 1 : 0,
+          outboundCount: (row.unread_count || 0) > 0 ? 0 : 1,
+        } satisfies ConversationSummary;
+      });
+
+      return NextResponse.json({ ok: true, conversations, source: "whatsapp_conversations" });
+    }
 
     if (search) {
       const { data: outboundForLids } = await supabase
