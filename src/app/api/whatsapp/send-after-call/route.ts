@@ -132,6 +132,9 @@ export async function POST(req: Request) {
       status: "sent",
       wa_message_id: waMessageId,
       conversation_id: callId || null,
+      call_id: callId || null,
+      lead_id: leadId || null,
+      agent_id: agentId || null,
     });
 
     if (saved.messageError || saved.conversationError) {
