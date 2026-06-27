@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { syncInboundFromGateway } from "@/lib/whatsapp-gateway-inbound";
+import {
+  listRecentInboundMessages,
+  listRecentOutboundForLidMap,
+} from "@/lib/whatsapp-messages-db";
 import {
   buildLidToPhoneMap,
   looksLikeRealWhatsAppPhone,
@@ -32,50 +36,21 @@ function resolveInboundPhone(
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-    const since = url.searchParams.get("since");
+    const since = url.searchParams.get("since") || undefined;
+    const skipSync = url.searchParams.get("skip_sync") === "true";
 
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
-        { ok: false, error: "Supabase server environment variables are missing" },
-        { status: 500 },
-      );
+    if (!skipSync) {
+      await syncInboundFromGateway(since);
     }
 
-    const supabase = createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-
-    let query = supabase
-      .from("whatsapp_messages")
-      .select("id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id")
-      .eq("direction", "inbound")
-      .order("created_at", { ascending: false })
-      .limit(50);
-
-    if (since) {
-      query = query.gt("created_at", since);
-    }
-
-    const { data, error } = await query;
+    const { data, error } = await listRecentInboundMessages({ since, limit: 50 });
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
     const inboundRows = (data || []) as WhatsAppMessageRow[];
-
-    const { data: recentOutbound } = await supabase
-      .from("whatsapp_messages")
-      .select("id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id")
-      .eq("direction", "outbound")
-      .order("created_at", { ascending: false })
-      .limit(500);
+    const { data: recentOutbound } = await listRecentOutboundForLidMap(500);
 
     const lidToPhone = buildLidToPhoneMap([
       ...inboundRows,
@@ -92,6 +67,7 @@ export async function GET(req: Request) {
       ok: true,
       messages,
       serverTime: new Date().toISOString(),
+      inboundCount: messages.length,
     });
   } catch (error: unknown) {
     const message =

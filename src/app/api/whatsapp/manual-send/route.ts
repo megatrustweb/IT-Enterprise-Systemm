@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { insertWhatsAppMessage } from "@/lib/whatsapp-messages-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -166,9 +167,29 @@ export async function POST(req: Request) {
       );
     }
 
+    const waMessageId =
+      (typeof result?.wa_message_id === "string" && result.wa_message_id) ||
+      (typeof result?.messageId === "string" && result.messageId) ||
+      (typeof result?.id === "string" && result.id) ||
+      null;
+
+    const { error: saveError } = await insertWhatsAppMessage({
+      customer_phone: resolvedPhone,
+      body: String(message).trim(),
+      direction: "outbound",
+      status: "sent",
+      wa_message_id: waMessageId,
+      conversation_id: leadId || null,
+    });
+
+    if (saveError) {
+      console.warn("[WhatsApp] manual outbound save failed:", saveError.message);
+    }
+
     return NextResponse.json({
       ...result,
       resolvedPhone,
+      savedToSupabase: !saveError,
     });
   } catch (error: unknown) {
     console.error("[WhatsApp] manual-send API error:", error);

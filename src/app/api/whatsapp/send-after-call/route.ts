@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { insertWhatsAppMessage } from "@/lib/whatsapp-messages-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -109,7 +110,30 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json(gatewayResult);
+    const sentMessage = message || defaultMessage;
+    const waMessageId =
+      (typeof gatewayResult?.wa_message_id === "string" && gatewayResult.wa_message_id) ||
+      (typeof gatewayResult?.messageId === "string" && gatewayResult.messageId) ||
+      (typeof gatewayResult?.id === "string" && gatewayResult.id) ||
+      null;
+
+    const { error: saveError } = await insertWhatsAppMessage({
+      customer_phone: normalizedPhone,
+      body: sentMessage,
+      direction: "outbound",
+      status: "sent",
+      wa_message_id: waMessageId,
+      conversation_id: callId || null,
+    });
+
+    if (saveError) {
+      console.warn("[WhatsApp] outbound save after call failed:", saveError.message);
+    }
+
+    return NextResponse.json({
+      ...gatewayResult,
+      savedToSupabase: !saveError,
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to send WhatsApp message";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

@@ -32,7 +32,7 @@ function formatSenderLabel(
   return `${labels.from} ${label}`;
 }
 
-const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v2";
+const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v3";
 
 const copy = {
   ar: {
@@ -186,6 +186,10 @@ export function GlobalWhatsAppNotifier() {
           ? result.messages
           : [];
 
+        if (result.serverTime) {
+          lastSeenAtRef.current = result.serverTime;
+        }
+
         if (!incomingMessages.length) return;
 
         const sorted = [...incomingMessages].sort(
@@ -193,15 +197,14 @@ export function GlobalWhatsAppNotifier() {
         );
 
         for (const msg of sorted) {
-          if (!msg?.id || !msg.customer_phone) continue;
+          if (!msg?.id) continue;
 
-          const msgTime = new Date(msg.created_at).getTime();
-          const lastSeenTime = new Date(lastSeenAtRef.current).getTime();
+          const senderKey =
+            String(msg.customer_phone || "").trim() ||
+            String(msg.wa_message_id || "").trim() ||
+            msg.id;
 
-          if (msgTime > lastSeenTime) {
-            lastSeenAtRef.current = msg.created_at;
-          }
-
+          if (!senderKey) continue;
           if (shownMessageIdsRef.current[msg.id]) continue;
 
           shownMessageIdsRef.current[msg.id] = true;
@@ -209,6 +212,7 @@ export function GlobalWhatsAppNotifier() {
 
           addInboundMessage({
             ...msg,
+            customer_phone: senderKey,
             body: String(msg.body || "").trim() || "(no text)",
           });
         }
@@ -223,7 +227,7 @@ export function GlobalWhatsAppNotifier() {
       if (!stopped) {
         void pollInbound();
       }
-    }, 5000);
+    }, 3000);
 
     return () => {
       stopped = true;
