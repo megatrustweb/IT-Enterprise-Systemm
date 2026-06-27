@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getPostCallWhatsAppMessage } from "@/lib/whatsapp-after-call-message";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
@@ -56,11 +57,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const defaultMessage = customerName
-      ? `أستاذ/ة ${customerName}، شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`
-      : `شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`;
-
-    const sentMessage = message || defaultMessage;
+    const sentMessage = getPostCallWhatsAppMessage(message);
     const inboundWebhookUrl = getWhatsAppInboundWebhookUrl();
 
     const payload = {

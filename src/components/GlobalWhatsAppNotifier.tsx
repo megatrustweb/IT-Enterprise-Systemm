@@ -22,6 +22,16 @@ type InboundMessage = {
   source?: "conversation" | "message";
 };
 
+type ThreadMessage = {
+  id: string;
+  customer_phone: string;
+  body: string;
+  created_at: string;
+  direction: string;
+  status?: string | null;
+  wa_message_id?: string | null;
+};
+
 function formatSenderLabel(
   phone: string,
   labels: { from: string; whatsAppId: string },
@@ -65,6 +75,12 @@ const copy = {
     close: "إغلاق",
     enableNotifications: "تفعيل إشعارات الواتساب",
     browserNotificationTitle: "رسالة واتساب جديدة",
+    chatHistory: "سجل المحادثة",
+    inbound: "واردة",
+    outbound: "صادرة",
+    loadingHistory: "جاري تحميل المحادثة...",
+    noHistory: "لا توجد رسائل سابقة",
+    historyFailed: "تعذر تحميل سجل المحادثة",
   },
   en: {
     whatsApp: "WhatsApp",
@@ -81,6 +97,12 @@ const copy = {
     close: "Close",
     enableNotifications: "Enable WhatsApp Notifications",
     browserNotificationTitle: "New WhatsApp message",
+    chatHistory: "Chat history",
+    inbound: "Inbound",
+    outbound: "Outbound",
+    loadingHistory: "Loading conversation...",
+    noHistory: "No previous messages",
+    historyFailed: "Could not load chat history",
   },
 } as const;
 
@@ -117,12 +139,16 @@ export function GlobalWhatsAppNotifier() {
   const [isReplying, setIsReplying] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
   const [isCenterOpen, setIsCenterOpen] = useState(false);
+  const [chatHistory, setChatHistory] = useState<ThreadMessage[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(
     "default",
   );
 
   const shownMessageIdsRef = useRef<Record<string, boolean>>({});
   const lastSeenAtRef = useRef<string>(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  const chatHistoryEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     shownMessageIdsRef.current = loadShownIds();
@@ -251,6 +277,66 @@ export function GlobalWhatsAppNotifier() {
     };
   }, [addInboundMessage]);
 
+  const loadChatHistory = useCallback(
+    async (phone: string) => {
+      setIsLoadingHistory(true);
+      setHistoryError(null);
+      setChatHistory([]);
+
+      try {
+        const response = await fetch(
+          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
+          { cache: "no-store" },
+        );
+        const result = await response.json();
+
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || t.historyFailed);
+        }
+
+        setChatHistory(Array.isArray(result.messages) ? result.messages : []);
+      } catch (error: unknown) {
+        setHistoryError(error instanceof Error ? error.message : t.historyFailed);
+      } finally {
+        setIsLoadingHistory(false);
+      }
+    },
+    [t.historyFailed],
+  );
+
+  useEffect(() => {
+    if (!activeMessage?.customer_phone) {
+      setChatHistory([]);
+      setHistoryError(null);
+      return;
+    }
+
+    void loadChatHistory(activeMessage.customer_phone);
+  }, [activeMessage?.customer_phone, activeMessage?.id, loadChatHistory]);
+
+  useEffect(() => {
+    if (!activeMessage || isLoadingHistory) return;
+    chatHistoryEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeMessage, chatHistory, isLoadingHistory]);
+
+  const displayMessages = useMemo(() => {
+    if (chatHistory.length > 0) return chatHistory;
+
+    if (!activeMessage) return [];
+
+    return [
+      {
+        id: activeMessage.id,
+        customer_phone: activeMessage.customer_phone,
+        body: activeMessage.body,
+        created_at: activeMessage.created_at,
+        direction: activeMessage.direction || "inbound",
+        status: activeMessage.status ?? null,
+        wa_message_id: activeMessage.wa_message_id ?? null,
+      },
+    ];
+  }, [activeMessage, chatHistory]);
+
   async function handleEnableNotifications() {
     if (!("Notification" in window)) return;
 
@@ -290,6 +376,8 @@ export function GlobalWhatsAppNotifier() {
     setActiveMessage(null);
     setReplyText("");
     setReplyError(null);
+    setChatHistory([]);
+    setHistoryError(null);
   }
 
   function openMessage(message: InboundMessage) {
@@ -402,7 +490,7 @@ export function GlobalWhatsAppNotifier() {
           aria-modal="true"
           aria-labelledby="whatsapp-popup-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-emerald-200 bg-white shadow-2xl">
+          <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-emerald-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-emerald-100 px-5 py-4">
               <div className="flex items-center gap-3">
                 <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2.5 text-white">
@@ -428,9 +516,67 @@ export function GlobalWhatsAppNotifier() {
               </button>
             </div>
 
-            <div className="space-y-4 px-5 py-5">
-              <div className="whitespace-pre-wrap rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm leading-relaxed text-slate-800">
-                {activeMessage.body}
+            <div className="flex min-h-0 flex-1 flex-col space-y-4 px-5 py-5">
+              <div>
+                <div className="mb-2 text-xs font-bold text-slate-600">{t.chatHistory}</div>
+                <div className="max-h-[280px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                  {isLoadingHistory && (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+                      <span className="ms-2 text-sm text-slate-500">{t.loadingHistory}</span>
+                    </div>
+                  )}
+
+                  {!isLoadingHistory && historyError && (
+                    <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                      {historyError}
+                    </div>
+                  )}
+
+                  {!isLoadingHistory && displayMessages.length === 0 && (
+                    <div className="py-6 text-center text-sm text-slate-500">{t.noHistory}</div>
+                  )}
+
+                  {!isLoadingHistory && displayMessages.length > 0 && (
+                    <div className="space-y-3">
+                      {displayMessages.map((message, index) => {
+                        const isInbound = message.direction === "inbound";
+                        const isLatest = index === displayMessages.length - 1;
+
+                        return (
+                          <div
+                            key={message.id}
+                            className={`flex ${isInbound ? "justify-start" : "justify-end"}`}
+                          >
+                            <div
+                              className={`max-w-[90%] rounded-2xl border px-3 py-2.5 shadow-sm ${
+                                isInbound
+                                  ? "border-violet-200 bg-violet-50 text-slate-800"
+                                  : "border-emerald-200 bg-emerald-50 text-slate-800"
+                              } ${isLatest ? "ring-2 ring-emerald-300" : ""}`}
+                            >
+                              <div className="mb-1 text-[10px] font-bold">
+                                <span className={isInbound ? "text-violet-700" : "text-emerald-700"}>
+                                  {isInbound ? t.inbound : t.outbound}
+                                </span>
+                              </div>
+                              <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.body}</p>
+                              <p className="mt-1.5 text-[10px] text-slate-400">
+                                {new Date(message.created_at).toLocaleString(locale, {
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div ref={chatHistoryEndRef} />
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>
