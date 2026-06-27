@@ -1,9 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2, MessageCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, MessageCircle, Paperclip, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
+import {
+  buildWhatsAppMediaAttachment,
+  formatMediaMessageBody,
+  type WhatsAppMediaAttachment,
+  validateWhatsAppMediaFile,
+} from "@/lib/whatsapp-media-utils";
+import { formatWhatsAppDeliveryStatus } from "@/lib/whatsappPhoneUtils";
 
 type ManualWhatsAppBoxProps = {
   defaultPhone?: string;
@@ -18,29 +25,39 @@ const copy = {
     title: "واتساب العميل",
     subtitle: "أرسلي رسالة واتساب يدوياً لأي رقم عميل.",
     phoneLabel: "رقم الواتساب",
-    phonePlaceholder: "01xxxxxxxxx",
+    phonePlaceholder: "05xxxxxxxx",
     messageLabel: "الرسالة",
     messagePlaceholder: "اكتب رسالة الواتساب هنا...",
     send: "إرسال واتساب",
     sending: "جاري الإرسال...",
     success: "تم إرسال رسالة الواتساب بنجاح",
     phoneRequired: "يرجى إدخال رقم الواتساب",
-    messageRequired: "يرجى إدخال الرسالة",
+    messageRequired: "يرجى إدخال الرسالة أو إرفاق ملف",
     sendFailed: "فشل إرسال رسالة الواتساب",
+    attachFile: "إرفاق ملف",
+    removeAttachment: "إزالة المرفق",
+    mediaUnsupported:
+      "نوع الملف غير مدعوم. يُسمح بالصور (JPG, PNG, WebP, GIF) وPDF وWord وExcel وTXT.",
+    mediaTooLarge: "حجم الملف أكبر من 16MB — الحد الأقصى المسموح به في واتساب.",
   },
   en: {
     title: "Customer WhatsApp",
     subtitle: "Send a WhatsApp message manually to any customer number.",
     phoneLabel: "WhatsApp number",
-    phonePlaceholder: "01xxxxxxxxx",
+    phonePlaceholder: "05xxxxxxxx",
     messageLabel: "Message",
-    messagePlaceholder: "اكتب رسالة الواتساب هنا...",
+    messagePlaceholder: "Type your WhatsApp message here...",
     send: "Send WhatsApp",
     sending: "Sending...",
     success: "WhatsApp message sent successfully",
     phoneRequired: "Please enter WhatsApp number",
-    messageRequired: "Please enter message",
+    messageRequired: "Please enter a message or attach a file",
     sendFailed: "Failed to send WhatsApp message",
+    attachFile: "Attach file",
+    removeAttachment: "Remove attachment",
+    mediaUnsupported:
+      "Unsupported file type. Allowed: images (JPG, PNG, WebP, GIF), PDF, Word, Excel, TXT.",
+    mediaTooLarge: "File exceeds 16MB — WhatsApp maximum allowed size.",
   },
 } as const;
 
@@ -55,11 +72,13 @@ export function ManualWhatsAppBox({
   const t = copy[language];
   const [phone, setPhone] = useState(defaultPhone);
   const [message, setMessage] = useState("");
+  const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [result, setResult] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (defaultPhone) {
@@ -67,13 +86,55 @@ export function ManualWhatsAppBox({
     }
   }, [defaultPhone]);
 
+  useEffect(() => {
+    return () => {
+      if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+    };
+  }, [attachment]);
+
+  function clearAttachment() {
+    setAttachment((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function handleAttachmentSelect(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validation = validateWhatsAppMediaFile(file);
+    if (!validation.ok) {
+      setResult({
+        type: "error",
+        message: validation.error === "unsupported_type" ? t.mediaUnsupported : t.mediaTooLarge,
+      });
+      event.target.value = "";
+      return;
+    }
+
+    try {
+      setResult(null);
+      clearAttachment();
+      setAttachment(await buildWhatsAppMediaAttachment(file));
+    } catch (error: unknown) {
+      setResult({
+        type: "error",
+        message: error instanceof Error ? error.message : t.sendFailed,
+      });
+    } finally {
+      event.target.value = "";
+    }
+  }
+
   async function handleSend() {
     if (!phone.trim()) {
       setResult({ type: "error", message: t.phoneRequired });
       return;
     }
 
-    if (!message.trim()) {
+    if (!message.trim() && !attachment) {
       setResult({ type: "error", message: t.messageRequired });
       return;
     }
@@ -82,20 +143,31 @@ export function ManualWhatsAppBox({
       setIsSending(true);
       setResult(null);
 
-      await sendManualWhatsApp({
+      const response = await sendManualWhatsApp({
         phone: phone.trim(),
-        message: message.trim(),
+        message: message.trim() || undefined,
+        mediaBase64: attachment?.base64,
+        mimeType: attachment?.mimeType,
+        filename: attachment?.filename,
         leadId,
         agentId,
         agentName,
         customerName,
       });
 
+      const deliveryLabel = formatWhatsAppDeliveryStatus(
+        (response as { deliveryStatus?: string; status?: string }).deliveryStatus ||
+          (response as { status?: string }).status ||
+          "sent",
+        language,
+      );
+
       setResult({
         type: "success",
-        message: t.success,
+        message: deliveryLabel ? `${t.success} (${deliveryLabel})` : t.success,
       });
       setMessage("");
+      clearAttachment();
     } catch (error: unknown) {
       setResult({
         type: "error",
@@ -105,6 +177,8 @@ export function ManualWhatsAppBox({
       setIsSending(false);
     }
   }
+
+  const canSend = Boolean(phone.trim() && (message.trim() || attachment));
 
   return (
     <div className="mt-3 max-w-full overflow-hidden rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-white p-3 shadow-sm sm:mt-4 sm:rounded-[1.35rem] sm:p-4">
@@ -119,6 +193,14 @@ export function ManualWhatsAppBox({
       </div>
 
       <div className="space-y-3">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.doc,.docx,.xls,.xlsx,text/plain"
+          className="hidden"
+          onChange={(event) => void handleAttachmentSelect(event)}
+        />
+
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-600">{t.phoneLabel}</label>
           <input
@@ -131,19 +213,58 @@ export function ManualWhatsAppBox({
           />
         </div>
 
+        {attachment && (
+          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2">
+            {attachment.previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={attachment.previewUrl}
+                alt={attachment.filename}
+                className="h-14 w-14 rounded-lg border border-emerald-100 object-cover"
+              />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-emerald-100 bg-white text-[10px] font-bold text-emerald-700">
+                FILE
+              </div>
+            )}
+            <div className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
+              {attachment.filename}
+            </div>
+            <button
+              type="button"
+              onClick={clearAttachment}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-white"
+              aria-label={t.removeAttachment}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         <div>
-          <label className="mb-1 block text-xs font-bold text-slate-600">{t.messageLabel}</label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="block text-xs font-bold text-slate-600">{t.messageLabel}</label>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-50"
+            >
+              <Paperclip className="h-3.5 w-3.5" />
+              {t.attachFile}
+            </button>
+          </div>
           <textarea
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             placeholder={t.messagePlaceholder}
+            dir="auto"
             className="mobile-input min-h-[100px] w-full resize-none rounded-xl border border-emerald-100 bg-white px-3 py-3 text-slate-800 outline-none transition focus:border-emerald-400 sm:min-h-[110px]"
           />
         </div>
 
         <button
           type="button"
-          disabled={isSending || !phone.trim() || !message.trim()}
+          disabled={isSending || !canSend}
           onClick={() => void handleSend()}
           className="mobile-touch inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3.5 text-sm font-black text-white shadow-md shadow-emerald-200 transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
         >
