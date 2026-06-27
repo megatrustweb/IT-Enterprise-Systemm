@@ -32,6 +32,7 @@ import {
   resolveWhatsAppCustomerName,
   sendWhatsAppAfterCall,
 } from "@/lib/whatsappClient";
+import { canSendWhatsAppToPhone } from "@/lib/whatsappPhoneUtils";
 import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
 
@@ -507,8 +508,7 @@ function getDateRange(dateValue: string) {
 }
 
 function isValidWhatsAppPhone(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-  return digits.length >= 10;
+  return canSendWhatsAppToPhone(phone);
 }
 
 function isInboundCallLog(log: ManualCallLog) {
@@ -567,6 +567,16 @@ export default function CallCenterEgyPage() {
   const inboundSessionLogIdRef = useRef<string | null>(null);
   const whatsappSentForCallRef = useRef<Record<string, boolean>>({});
   const lastActiveCallForWhatsAppRef = useRef<ActiveCall | null>(null);
+  const activeCallRef = useRef<ActiveCall | null>(null);
+  const sipPhaseRef = useRef<SipPhase>("idle");
+
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+  }, [activeCall]);
+
+  useEffect(() => {
+    sipPhaseRef.current = sipPhase;
+  }, [sipPhase]);
 
   const markCurrentCallConnected = () => {
     if (currentCallConnectedRef.current) return;
@@ -651,8 +661,19 @@ export default function CallCenterEgyPage() {
       customerName,
     } = params;
 
-    if (!callWasAnswered) return;
-    if (!customerPhone || !isValidWhatsAppPhone(customerPhone)) return;
+    if (!callWasAnswered) {
+      console.warn("[Call Center EGY] Skipping WhatsApp after call: call was not answered", {
+        callId,
+      });
+      return;
+    }
+    if (!customerPhone || !isValidWhatsAppPhone(customerPhone)) {
+      console.warn("[Call Center EGY] Skipping WhatsApp after call: invalid customer phone", {
+        callId,
+        customerPhone,
+      });
+      return;
+    }
     if (!callId) return;
     if (whatsappSentForCallRef.current[callId]) return;
 
@@ -675,12 +696,30 @@ export default function CallCenterEgyPage() {
     }
   }
 
+  const wasCallAnsweredForWhatsApp = (call: ActiveCall | null) => {
+    if (!call) return false;
+    if (currentCallConnectedRef.current) return true;
+    if (sipPhaseRef.current === "active") return true;
+
+    const endedAt = call.endedAt ?? Date.now();
+    const durationSeconds = Math.floor((endedAt - call.startedAt) / 1000);
+    return durationSeconds >= MIN_CONNECTED_SECONDS;
+  };
+
   const triggerAutoWhatsAppAfterCall = () => {
-    const call = lastActiveCallForWhatsAppRef.current;
-    if (!call) return;
+    const call = lastActiveCallForWhatsAppRef.current ?? activeCallRef.current;
+    if (!call) {
+      console.warn("[Call Center EGY] Skipping WhatsApp after call: no active call snapshot");
+      return;
+    }
+
+    const callWasAnswered = wasCallAnsweredForWhatsApp(call);
+    if (callWasAnswered && !currentCallConnectedRef.current) {
+      markCurrentCallConnected();
+    }
 
     void sendWhatsAppOnCallEnd({
-      callWasAnswered: currentCallConnectedRef.current,
+      callWasAnswered,
       customerPhone: call.lead.phone,
       callId: call.manualLogId || call.lead.id,
       leadId: call.lead.id,
@@ -823,19 +862,28 @@ export default function CallCenterEgyPage() {
 
       if (detail.phase === "ended" || detail.phase === "rejected") {
         if (detail.phase === "ended") {
+          const endedAt = Date.now();
+          setActiveCall((current) => {
+            if (!current || current.source !== "inbound") return current;
+            const nextCall = { ...current, endedAt };
+            activeCallRef.current = nextCall;
+            lastActiveCallForWhatsAppRef.current = nextCall;
+            const duration = Math.floor((endedAt - current.startedAt) / 1000);
+            if (current.manualLogId && duration >= 0) {
+              void persistCallDuration(current.manualLogId, duration);
+            }
+            return nextCall;
+          });
           triggerAutoWhatsAppRef.current();
         }
         setSipPhase("idle");
         setAgentStatus("Wrap-up");
-        setActiveCall((current) => {
-          if (!current || current.source !== "inbound") return current;
-          const endedAt = Date.now();
-          const duration = Math.floor((endedAt - current.startedAt) / 1000);
-          if (current.manualLogId && duration >= 0) {
-            void persistCallDuration(current.manualLogId, duration);
-          }
-          return { ...current, endedAt };
-        });
+        if (detail.phase === "rejected") {
+          setActiveCall((current) => {
+            if (!current || current.source !== "inbound") return current;
+            return { ...current, endedAt: Date.now() };
+          });
+        }
         inboundSessionLogIdRef.current = null;
       }
     };
@@ -1041,25 +1089,29 @@ export default function CallCenterEgyPage() {
       }
 
       if (state === "idle") {
+        setActiveCall((current) => {
+          if (!current) {
+            setAgentStatus("Available");
+            return null;
+          }
+
+          const endedAt = current.endedAt ?? Date.now();
+          const duration = Math.floor((endedAt - current.startedAt) / 1000);
+          if (duration >= MIN_CONNECTED_SECONDS) {
+            markCurrentCallConnected();
+          }
+          if (current.manualLogId && duration >= 0) {
+            void persistCallDuration(current.manualLogId, duration);
+          }
+
+          const nextCall = current.endedAt ? current : { ...current, endedAt };
+          activeCallRef.current = nextCall;
+          lastActiveCallForWhatsAppRef.current = nextCall;
+          return nextCall;
+        });
         triggerAutoWhatsAppRef.current();
         setSipPhase("idle");
         setAgentStatus("Wrap-up");
-        setActiveCall((current) => {
-          if (current) {
-            const duration = Math.floor(
-              ((current.endedAt ?? Date.now()) - current.startedAt) / 1000,
-            );
-            if (duration >= MIN_CONNECTED_SECONDS) {
-              markCurrentCallConnected();
-            }
-            if (current.manualLogId && duration >= 0) {
-              void persistCallDuration(current.manualLogId, duration);
-            }
-            return current.endedAt ? current : { ...current, endedAt: Date.now() };
-          }
-          setAgentStatus("Available");
-          return null;
-        });
       }
     };
 
@@ -1070,7 +1122,19 @@ export default function CallCenterEgyPage() {
         setSipPhase("active");
         markCurrentCallConnected();
       }
-      if (state === "Ended" || state === "Failed") setSipPhase("idle");
+      if (state === "Ended") {
+        setSipPhase("idle");
+        markCurrentCallConnected();
+        const current = activeCallRef.current;
+        if (current && !current.endedAt) {
+          const nextCall = { ...current, endedAt: Date.now() };
+          activeCallRef.current = nextCall;
+          lastActiveCallForWhatsAppRef.current = nextCall;
+          setActiveCall(nextCall);
+        }
+        triggerAutoWhatsAppRef.current();
+      }
+      if (state === "Failed") setSipPhase("idle");
     };
 
     window.addEventListener("ops:sip-call-state", handleSipCallState);

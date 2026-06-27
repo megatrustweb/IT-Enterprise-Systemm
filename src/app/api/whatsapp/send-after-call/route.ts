@@ -1,34 +1,11 @@
 import { NextResponse } from "next/server";
+import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function normalizePhone(input: string) {
-  let digits = String(input || "").replace(/\D/g, "");
-
-  if (!digits) return "";
-
-  // PBX outbound prefix 8 + Egypt mobile: 8011xxxxxxxx -> 011xxxxxxxx -> 2011xxxxxxxx
-  if (digits.startsWith("8011") && digits.length === 12) {
-    digits = digits.slice(1);
-  }
-
-  // Egypt local with leading 0 stripped by PBX: 011xxxxxxxx -> 2011xxxxxxxx
-  if (digits.startsWith("011") && digits.length === 11) {
-    return `20${digits.slice(1)}`;
-  }
-
-  // Egypt local: 01xxxxxxxxx -> 201xxxxxxxxx
-  if (digits.startsWith("01") && digits.length === 11) {
-    return `2${digits}`;
-  }
-
-  // Saudi local: 05xxxxxxxx -> 9665xxxxxxxx
-  if (digits.startsWith("05") && digits.length === 10) {
-    return `966${digits.slice(1)}`;
-  }
-
-  return digits;
+  return normalizeWhatsAppPhone(input);
 }
 
 export async function POST(req: Request) {
