@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { insertWhatsAppMessage } from "@/lib/whatsapp-messages-db";
 import {
   extractWebhookInboundPayload,
   isAuthorizedWebhook,
 } from "@/lib/whatsapp-gateway-inbound";
+import { saveWhatsAppInboundEvent } from "@/lib/whatsapp-inbound-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     endpoint: "whatsapp-inbound-webhook",
-    hint: "POST inbound WhatsApp payloads here with Authorization: Bearer WHATSAPP_GATEWAY_TOKEN",
+    hint: "Gateway must POST customer replies here when messages arrive.",
   });
 }
 
@@ -30,27 +30,38 @@ export async function POST(req: Request) {
     const messages = extractWebhookInboundPayload(body);
     if (!messages.length) {
       return NextResponse.json(
-        { ok: false, error: "No inbound message fields found in payload" },
+        {
+          ok: false,
+          error: "No inbound message fields found in payload",
+          acceptedFields: ["from", "customer_phone", "body", "message", "text", "wa_message_id"],
+        },
         { status: 400 },
       );
     }
 
     const savedIds: string[] = [];
+    const errors: string[] = [];
 
     for (const message of messages) {
-      const { data, error } = await insertWhatsAppMessage(message);
-      if (error) {
-        console.warn("[WhatsApp webhook] insert failed:", error.message);
+      const saved = await saveWhatsAppInboundEvent(message);
+      const messageId = saved.message && "id" in saved.message ? String(saved.message.id) : null;
+
+      if (messageId) {
+        savedIds.push(messageId);
         continue;
       }
-      if (data?.id) {
-        savedIds.push(data.id);
-      }
+
+      const errorMessage =
+        saved.messageError?.message ||
+        saved.conversationError?.message ||
+        "Failed to save inbound WhatsApp message";
+      errors.push(errorMessage);
+      console.warn("[WhatsApp webhook] save failed:", errorMessage);
     }
 
     if (!savedIds.length) {
       return NextResponse.json(
-        { ok: false, error: "Failed to save inbound WhatsApp message" },
+        { ok: false, error: errors[0] || "Failed to save inbound WhatsApp message", errors },
         { status: 500 },
       );
     }
@@ -59,6 +70,7 @@ export async function POST(req: Request) {
       ok: true,
       saved: savedIds.length,
       ids: savedIds,
+      errors: errors.length ? errors : undefined,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Webhook handler failed";

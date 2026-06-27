@@ -1,8 +1,6 @@
-import {
-  insertWhatsAppMessage,
-  normalizeInboundDirection,
-} from "@/lib/whatsapp-messages-db";
+import type { WhatsAppMessageInsert } from "@/lib/whatsapp-messages-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { getWhatsAppGatewayBaseUrl, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 
 type GatewayInboundPayload = {
   id?: string;
@@ -20,143 +18,133 @@ type GatewayInboundPayload = {
   direction?: string;
   created_at?: string;
   timestamp?: string | number;
+  data?: {
+    key?: { remoteJid?: string; id?: string };
+    message?: {
+      conversation?: string;
+      extendedTextMessage?: { text?: string };
+    };
+    messageTimestamp?: number | string;
+  };
+  key?: { remoteJid?: string; id?: string };
+  remoteJid?: string;
 };
 
-function getGatewayAuth() {
-  const gatewayBaseUrl = process.env.WHATSAPP_GATEWAY_URL?.replace(/\/+$/, "");
-  const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
-  return { gatewayBaseUrl, gatewayToken };
+function extractPhoneFromJid(jid: string | undefined) {
+  if (!jid) return "";
+  return jid.replace(/@.+$/, "").replace(/\D/g, "");
 }
 
-function parseGatewayInboundRows(payload: unknown): GatewayInboundPayload[] {
-  if (!payload || typeof payload !== "object") return [];
+function extractBodyFromPayload(payload: GatewayInboundPayload) {
+  const direct = payload.body || payload.message || payload.text;
+  if (direct) return String(direct).trim();
 
-  const root = payload as Record<string, unknown>;
-  const candidates = [root.messages, root.data, root.items, root.results];
+  const nested =
+    payload.data?.message?.conversation ||
+    payload.data?.message?.extendedTextMessage?.text;
 
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) {
-      return candidate as GatewayInboundPayload[];
-    }
-  }
-
-  if (Array.isArray(payload)) {
-    return payload as GatewayInboundPayload[];
-  }
-
-  if (root.message || root.body || root.text) {
-    return [root as GatewayInboundPayload];
-  }
-
-  return [];
+  return nested ? String(nested).trim() : "";
 }
 
-export function mapGatewayInboundPayload(payload: GatewayInboundPayload) {
-  const rawPhone =
+function extractPhoneFromPayload(payload: GatewayInboundPayload) {
+  const raw =
     payload.customer_phone ||
     payload.customerPhone ||
     payload.from ||
     payload.phone ||
+    extractPhoneFromJid(payload.data?.key?.remoteJid) ||
+    extractPhoneFromJid(payload.key?.remoteJid) ||
+    extractPhoneFromJid(payload.remoteJid) ||
     "";
 
-  const body = String(payload.body || payload.message || payload.text || "").trim();
-  const waMessageId =
-    payload.wa_message_id || payload.messageId || payload.idMessage || payload.id || null;
+  return normalizeWhatsAppPhone(raw) || String(raw || "").trim();
+}
 
-  let createdAt: string | undefined;
-  if (payload.created_at) {
-    createdAt = payload.created_at;
-  } else if (payload.timestamp) {
-    const numeric = Number(payload.timestamp);
-    createdAt = Number.isFinite(numeric)
-      ? new Date(numeric > 1_000_000_000_000 ? numeric : numeric * 1000).toISOString()
-      : undefined;
-  }
+function extractWaMessageId(payload: GatewayInboundPayload) {
+  return (
+    payload.wa_message_id ||
+    payload.messageId ||
+    payload.idMessage ||
+    payload.id ||
+    payload.data?.key?.id ||
+    payload.key?.id ||
+    null
+  );
+}
 
-  const normalizedPhone = normalizeWhatsAppPhone(rawPhone) || String(rawPhone || "").trim();
-  if (!normalizedPhone && !waMessageId) {
-    return null;
-  }
+function extractCreatedAt(payload: GatewayInboundPayload) {
+  if (payload.created_at) return payload.created_at;
+
+  const timestamp = payload.timestamp ?? payload.data?.messageTimestamp;
+  if (timestamp === undefined || timestamp === null) return undefined;
+
+  const numeric = Number(timestamp);
+  if (!Number.isFinite(numeric)) return undefined;
+
+  return new Date(numeric > 1_000_000_000_000 ? numeric : numeric * 1000).toISOString();
+}
+
+export function normalizeInboundDirection(value: string | null | undefined) {
+  const direction = String(value || "").trim().toLowerCase();
+  return (
+    !direction ||
+    direction === "inbound" ||
+    direction === "incoming" ||
+    direction === "in" ||
+    direction === "received"
+  );
+}
+
+export function mapGatewayInboundPayload(
+  payload: GatewayInboundPayload,
+): WhatsAppMessageInsert | null {
+  const customerPhone = extractPhoneFromPayload(payload);
+  const body = extractBodyFromPayload(payload);
+  const waMessageId = extractWaMessageId(payload);
+  const createdAt = extractCreatedAt(payload);
+
+  if (!customerPhone && !waMessageId) return null;
+  if (!body && !waMessageId) return null;
 
   return {
-    customer_phone: normalizedPhone || String(rawPhone || waMessageId || "").trim(),
+    customer_phone: customerPhone || String(waMessageId || "").trim(),
     body: body || "(no text)",
-    direction: "inbound" as const,
+    direction: "inbound",
     status: "received",
     wa_message_id: waMessageId,
     created_at: createdAt,
   };
 }
 
-export async function syncInboundFromGateway(since?: string) {
-  const { gatewayBaseUrl, gatewayToken } = getGatewayAuth();
-  if (!gatewayBaseUrl || !gatewayToken) {
-    return { synced: 0, skipped: "gateway_not_configured" as const };
-  }
+function collectPayloadObjects(body: Record<string, unknown>): GatewayInboundPayload[] {
+  const rows: GatewayInboundPayload[] = [];
 
-  const query = since ? `?since=${encodeURIComponent(since)}` : "";
-  const paths = [
-    `/inbound-messages${query}`,
-    `/whatsapp/inbound/latest${query}`,
-    `/whatsapp/inbound${query}`,
-    `/messages/inbound${query}`,
-  ];
-
-  let rows: GatewayInboundPayload[] = [];
-
-  for (const path of paths) {
-    try {
-      const response = await fetch(`${gatewayBaseUrl}${path}`, {
-        headers: {
-          Authorization: `Bearer ${gatewayToken}`,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-      });
-
-      if (!response.ok) continue;
-
-      const payload = await response.json().catch(() => null);
-      const parsed = parseGatewayInboundRows(payload);
-      if (parsed.length) {
-        rows = parsed;
-        break;
-      }
-    } catch {
-      // try next endpoint
+  const arrays = [body.messages, body.items, body.results, body.data];
+  for (const candidate of arrays) {
+    if (Array.isArray(candidate)) {
+      rows.push(...(candidate as GatewayInboundPayload[]));
     }
   }
 
-  if (!rows.length) {
-    return { synced: 0, skipped: "no_gateway_rows" as const };
+  if (Array.isArray(body)) {
+    rows.push(...(body as GatewayInboundPayload[]));
   }
 
-  let synced = 0;
-
-  for (const row of rows) {
-    if (row.direction && !normalizeInboundDirection(row.direction)) {
-      continue;
-    }
-
-    const mapped = mapGatewayInboundPayload(row);
-    if (!mapped) continue;
-
-    const { error } = await insertWhatsAppMessage(mapped);
-    if (!error) {
-      synced += 1;
-    }
+  if (!rows.length && (body.message || body.body || body.text || body.from || body.customer_phone)) {
+    rows.push(body as GatewayInboundPayload);
   }
 
-  return { synced, skipped: null };
+  if (!rows.length && body.data && typeof body.data === "object") {
+    rows.push({ data: body.data as GatewayInboundPayload["data"] });
+  }
+
+  return rows;
 }
 
 export function extractWebhookInboundPayload(body: Record<string, unknown>) {
-  if (Array.isArray(body.messages)) {
-    return (body.messages as GatewayInboundPayload[]).map(mapGatewayInboundPayload).filter(Boolean);
-  }
-
-  const mapped = mapGatewayInboundPayload(body as GatewayInboundPayload);
-  return mapped ? [mapped] : [];
+  return collectPayloadObjects(body)
+    .map((row) => mapGatewayInboundPayload(row))
+    .filter((row): row is WhatsAppMessageInsert => Boolean(row));
 }
 
 export function isAuthorizedWebhook(req: Request) {
@@ -168,5 +156,58 @@ export function isAuthorizedWebhook(req: Request) {
 
   if (webhookSecret && headerSecret === webhookSecret) return true;
   if (gatewayToken && bearer === gatewayToken) return true;
+
+  // Allow unsigned webhook only when explicitly enabled for local debugging.
+  if (process.env.WHATSAPP_ALLOW_UNSIGNED_WEBHOOK === "true") return true;
+
   return false;
+}
+
+export async function registerGatewayInboundWebhook() {
+  const gatewayBaseUrl = getWhatsAppGatewayBaseUrl();
+  const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+  const webhookUrl = getWhatsAppInboundWebhookUrl();
+
+  if (!gatewayBaseUrl || !gatewayToken || !webhookUrl) {
+    return { ok: false, reason: "missing_config" as const };
+  }
+
+  const payload = {
+    url: webhookUrl,
+    webhookUrl,
+    inboundWebhookUrl: webhookUrl,
+    callbackUrl: webhookUrl,
+  };
+
+  const paths = ["/set-webhook", "/webhook", "/api/webhook", "/config/webhook"];
+
+  for (const path of paths) {
+    try {
+      const response = await fetch(`${gatewayBaseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${gatewayToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+
+      if (response.ok) {
+        const result = await response.json().catch(() => null);
+        return { ok: true, path, result };
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+
+  return { ok: false, reason: "gateway_has_no_webhook_api" as const, webhookUrl };
+}
+
+export async function syncInboundFromGateway(_since?: string) {
+  // voip.appsanad.com has no public inbound pull API — inbound must arrive via webhook
+  // or direct Supabase writes from the gateway service.
+  return { synced: 0, skipped: "webhook_only" as const };
 }

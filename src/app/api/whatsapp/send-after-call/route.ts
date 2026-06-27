@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
+import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
+import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
-import { insertWhatsAppMessage } from "@/lib/whatsapp-messages-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,14 +60,22 @@ export async function POST(req: Request) {
       ? `أستاذ/ة ${customerName}، شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`
       : `شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`;
 
+    const sentMessage = message || defaultMessage;
+    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl();
+
     const payload = {
       to: normalizedPhone,
-      message: message || defaultMessage,
+      message: sentMessage,
       callId: callId || `manual-${Date.now()}`,
       leadId: leadId || null,
       agentId: agentId || null,
       agentName: agentName || null,
+      webhookUrl: inboundWebhookUrl,
+      inboundWebhookUrl,
+      callbackUrl: inboundWebhookUrl,
     };
+
+    void registerGatewayInboundWebhook();
 
     const gatewayEndpoint = `${gatewayBaseUrl}/send-whatsapp`;
 
@@ -110,29 +120,31 @@ export async function POST(req: Request) {
       );
     }
 
-    const sentMessage = message || defaultMessage;
     const waMessageId =
       (typeof gatewayResult?.wa_message_id === "string" && gatewayResult.wa_message_id) ||
       (typeof gatewayResult?.messageId === "string" && gatewayResult.messageId) ||
       (typeof gatewayResult?.id === "string" && gatewayResult.id) ||
       null;
 
-    const { error: saveError } = await insertWhatsAppMessage({
+    const saved = await saveWhatsAppOutboundEvent({
       customer_phone: normalizedPhone,
       body: sentMessage,
-      direction: "outbound",
       status: "sent",
       wa_message_id: waMessageId,
       conversation_id: callId || null,
     });
 
-    if (saveError) {
-      console.warn("[WhatsApp] outbound save after call failed:", saveError.message);
+    if (saved.messageError || saved.conversationError) {
+      console.warn("[WhatsApp] outbound save after call failed:", {
+        messageError: saved.messageError?.message,
+        conversationError: saved.conversationError?.message,
+      });
     }
 
     return NextResponse.json({
       ...gatewayResult,
-      savedToSupabase: !saveError,
+      savedToSupabase: Boolean(saved.message || saved.conversation),
+      inboundWebhookUrl,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to send WhatsApp message";
