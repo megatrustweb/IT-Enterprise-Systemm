@@ -4,9 +4,19 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function normalizePhone(input: string) {
-  const digits = String(input || "").replace(/\D/g, "");
+  let digits = String(input || "").replace(/\D/g, "");
 
   if (!digits) return "";
+
+  // PBX outbound prefix 8 + Egypt mobile: 8011xxxxxxxx -> 011xxxxxxxx -> 2011xxxxxxxx
+  if (digits.startsWith("8011") && digits.length === 12) {
+    digits = digits.slice(1);
+  }
+
+  // Egypt local with leading 0 stripped by PBX: 011xxxxxxxx -> 2011xxxxxxxx
+  if (digits.startsWith("011") && digits.length === 11) {
+    return `20${digits.slice(1)}`;
+  }
 
   // Egypt local: 01xxxxxxxxx -> 201xxxxxxxxx
   if (digits.startsWith("01") && digits.length === 11) {
@@ -42,12 +52,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
+    const gatewayBaseUrl = process.env.WHATSAPP_GATEWAY_URL?.replace(/\/+$/, "");
     const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
 
-    if (!gatewayUrl || !gatewayToken) {
+    if (!gatewayBaseUrl || !gatewayToken) {
       return NextResponse.json(
-        { ok: false, error: "WhatsApp gateway environment variables are missing" },
+        {
+          ok: false,
+          error: "WhatsApp gateway environment variables are missing",
+          hasGatewayUrl: Boolean(gatewayBaseUrl),
+          hasGatewayToken: Boolean(gatewayToken),
+        },
         { status: 500 },
       );
     }
@@ -65,25 +80,59 @@ export async function POST(req: Request) {
       ? `أستاذ/ة ${customerName}، شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`
       : `شكراً لتواصلك معنا. تم إنهاء المكالمة، ولو عندك أي استفسار ابعتلنا هنا.`;
 
-    const response = await fetch(`${gatewayUrl}/send-whatsapp`, {
+    const payload = {
+      to: normalizedPhone,
+      message: message || defaultMessage,
+      callId: callId || `manual-${Date.now()}`,
+      leadId: leadId || null,
+      agentId: agentId || null,
+      agentName: agentName || null,
+    };
+
+    const gatewayEndpoint = `${gatewayBaseUrl}/send-whatsapp`;
+
+    const gatewayResponse = await fetch(gatewayEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Accept: "application/json",
         Authorization: `Bearer ${gatewayToken}`,
       },
-      body: JSON.stringify({
-        to: normalizedPhone,
-        message: message || defaultMessage,
-        callId: callId || `manual-${Date.now()}`,
-        leadId: leadId || null,
-        agentId: agentId || null,
-        agentName: agentName || null,
-      }),
+      body: JSON.stringify(payload),
     });
 
-    const result = await response.json();
+    const gatewayText = await gatewayResponse.text();
 
-    return NextResponse.json(result, { status: response.status });
+    let gatewayResult: { ok?: boolean; error?: string; [key: string]: unknown } | null = null;
+
+    try {
+      gatewayResult = gatewayText ? JSON.parse(gatewayText) : null;
+    } catch {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "WhatsApp gateway returned non-JSON response",
+          gatewayStatus: gatewayResponse.status,
+          gatewayUrl: gatewayEndpoint,
+          gatewayBodyPreview: gatewayText.slice(0, 500),
+        },
+        { status: 502 },
+      );
+    }
+
+    if (!gatewayResponse.ok || !gatewayResult?.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: gatewayResult?.error || "WhatsApp gateway send failed",
+          gatewayStatus: gatewayResponse.status,
+          gatewayResult,
+        },
+        { status: gatewayResponse.status || 502 },
+      );
+    }
+
+    return NextResponse.json(gatewayResult);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to send WhatsApp message";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

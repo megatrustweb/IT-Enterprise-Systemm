@@ -1,28 +1,50 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
-  Activity,
-  BadgeCheck,
+  BellRing,
+  CalendarDays,
   CircleDot,
   Clock3,
   Headphones,
   Loader2,
-  MapPin,
   MessageSquareText,
+  MessageCircle,
   PhoneCall,
-  Radar,
-  Send,
+  PhoneForwarded,
+  PhoneOff,
+  Search,
+  ShieldAlert,
   Signal,
-  Sparkles,
   TimerReset,
-  UserRound,
+  Video,
+  X,
 } from "lucide-react";
-import { motion } from "framer-motion";
 import {
   resolveCallCenterAgentProfile,
   type CallCenterAgentProfile,
 } from "@/lib/call-center-agents";
+import { useLanguage } from "@/context/LanguageContext";
+import { supabase } from "@/lib/supabase";
+import {
+  BIRDIE_CALLS_TABLE,
+  BIRDIE_CALL_ME_BACK_KEY,
+  BIRDIE_INBOUND_ROUTE_PREFIX,
+  BIRDIE_SESSION_STATS_KEY,
+  buildBirdieOutboundRoute,
+  isSaudiMobileNumber,
+  type BirdieManualCallLog,
+} from "@/lib/birdie-call-center";
+import {
+  resolveWhatsAppCustomerName,
+  sendWhatsAppAfterCall,
+} from "@/lib/whatsappClient";
+import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
+import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
+
+type SipPhase = "idle" | "ringing" | "active";
 
 type AgentStatus = "Available" | "Busy" | "Wrap-up";
 type Priority = "High" | "Medium";
@@ -41,34 +63,445 @@ type Lead = {
 type ActiveCall = {
   lead: Lead;
   startedAt: number;
+  endedAt?: number;
+  source: "manual" | "inbound";
+  manualLogId?: string;
 };
 
-type ChatMessage = {
+type ManualCallLog = BirdieManualCallLog;
+
+type DuplicateManualCall = {
+  phoneNumber: string;
+  lastCall: ManualCallLog;
+};
+
+type CallMeBackReminder = {
   id: string;
-  leadId: string;
-  author: "agent" | "system";
-  text: string;
-  timestamp: number;
+  phoneNumber: string;
+  manualLogId: string | null;
+  remindAt: number;
+  snoozeMinutes: number;
+  agentUsername: string;
+  notes: string | null;
 };
 
-type SipSession = {
-  on: (event: string, callback: (...args: any[]) => void) => void;
-  terminate: () => void;
-  connection?: RTCPeerConnection;
-};
-
-type SipUa = {
-  start: () => void;
-  stop: () => void;
-  on: (event: string, callback: (...args: any[]) => void) => void;
-  call: (target: string, options: Record<string, unknown>) => SipSession;
-  isConnected: () => boolean;
-  sessions?: Record<string, SipSession>;
-};
-
-const dispositions = ["Interested", "No Answer", "Busy", "Call Back Later"];
+const dispositions = [
+  { key: "Interested", ar: "مهتم", en: "Interested" },
+  { key: "No Answer", ar: "لا رد", en: "No Answer" },
+  { key: "Busy", ar: "مشغول", en: "Busy" },
+  { key: "Call Back Later", ar: "معاودة لاحقاً", en: "Call Back Later" },
+];
 const successfulDispositions = new Set(["Interested", "Handled"]);
 const defaultAgentProfile = resolveCallCenterAgentProfile({ username: "m_5000" });
+const WRAP_UP_MS = 15_000;
+const MIN_CONNECTED_SECONDS = 3;
+const SESSION_STATS_KEY = BIRDIE_SESSION_STATS_KEY;
+const CALL_ME_BACK_STORAGE_KEY = BIRDIE_CALL_ME_BACK_KEY;
+const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
+const INITIAL_CALL_ME_BACK_MINUTES = 10;
+const INBOUND_ROUTE_PREFIX = BIRDIE_INBOUND_ROUTE_PREFIX;
+const CALLS_TABLE = BIRDIE_CALLS_TABLE;
+type CallLogDirectionFilter = "all" | "inbound" | "outbound" | "whatsapp";
+
+type SessionCallStats = {
+  date: string;
+  callsMadeToday: number;
+  connectedCalls: number;
+};
+
+function getSessionStatsKey(username: string) {
+  return `${SESSION_STATS_KEY}:${username}:${getDateInputValue()}`;
+}
+
+function loadSessionCallStats(username: string): SessionCallStats {
+  const empty = { date: getDateInputValue(), callsMadeToday: 0, connectedCalls: 0 };
+  if (!username || typeof window === "undefined") return empty;
+
+  try {
+    const raw = window.sessionStorage.getItem(getSessionStatsKey(username));
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as SessionCallStats;
+    if (parsed.date !== getDateInputValue()) return empty;
+    return {
+      date: parsed.date,
+      callsMadeToday: Number(parsed.callsMadeToday) || 0,
+      connectedCalls: Number(parsed.connectedCalls) || 0,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function saveSessionCallStats(username: string, stats: Omit<SessionCallStats, "date">) {
+  if (!username || typeof window === "undefined") return;
+
+  const payload: SessionCallStats = {
+    date: getDateInputValue(),
+    callsMadeToday: stats.callsMadeToday,
+    connectedCalls: stats.connectedCalls,
+  };
+  window.sessionStorage.setItem(getSessionStatsKey(username), JSON.stringify(payload));
+}
+
+function getCallMeBackStorageKey(username: string) {
+  return `${CALL_ME_BACK_STORAGE_KEY}:${username}`;
+}
+
+function loadCallMeBackReminders(username: string): CallMeBackReminder[] {
+  if (!username || typeof window === "undefined") return [];
+
+  try {
+    const raw = window.localStorage.getItem(getCallMeBackStorageKey(username));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CallMeBackReminder[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCallMeBackReminders(username: string, reminders: CallMeBackReminder[]) {
+  if (!username || typeof window === "undefined") return;
+  window.localStorage.setItem(getCallMeBackStorageKey(username), JSON.stringify(reminders));
+}
+
+function upsertCallMeBackReminder(username: string, reminder: CallMeBackReminder) {
+  const next = loadCallMeBackReminders(username).filter(
+    (item) => item.phoneNumber !== reminder.phoneNumber,
+  );
+  next.push(reminder);
+  saveCallMeBackReminders(username, next);
+}
+
+function removeCallMeBackReminder(username: string, reminderId: string) {
+  const next = loadCallMeBackReminders(username).filter((item) => item.id !== reminderId);
+  saveCallMeBackReminders(username, next);
+}
+
+function updateCallMeBackReminder(username: string, reminder: CallMeBackReminder) {
+  const next = loadCallMeBackReminders(username).map((item) =>
+    item.id === reminder.id ? reminder : item,
+  );
+  saveCallMeBackReminders(username, next);
+}
+
+function getDueCallMeBackReminder(username: string): CallMeBackReminder | null {
+  const due = loadCallMeBackReminders(username)
+    .filter((item) => item.remindAt <= Date.now())
+    .sort((a, b) => a.remindAt - b.remindAt);
+  return due[0] ?? null;
+}
+
+function createCallMeBackReminder(input: {
+  phoneNumber: string;
+  manualLogId: string | null;
+  agentUsername: string;
+  notes: string | null;
+}): CallMeBackReminder {
+  return {
+    id:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `cmb-${Date.now()}`,
+    phoneNumber: input.phoneNumber,
+    manualLogId: input.manualLogId,
+    remindAt: Date.now() + INITIAL_CALL_ME_BACK_MINUTES * 60_000,
+    snoozeMinutes: INITIAL_CALL_ME_BACK_MINUTES,
+    agentUsername: input.agentUsername,
+    notes: input.notes,
+  };
+}
+
+const BIRDIE_LOGO_SRC = "/birdie-dash-cam-logo.svg";
+
+function BirdieLogo({
+  className = "",
+  size = 56,
+  priority = false,
+}: {
+  className?: string;
+  size?: number;
+  priority?: boolean;
+}) {
+  return (
+    <Image
+      src={BIRDIE_LOGO_SRC}
+      alt="Birdie Dash Cam"
+      width={size}
+      height={size}
+      priority={priority}
+      className={`object-contain ${className}`}
+    />
+  );
+}
+
+const pageCopy = {
+  ar: {
+    callEndedChooseDisposition: "انتهت المكالمة. اختر نتيجة المكالمة لحفظ السجل.",
+    saveCallFailed: "تعذّر حفظ المكالمة. تأكد من جدول call_center_birdie_ksa_calls في Supabase.",
+    redialSuccess: (n: string, r: string) => `إعادة اتصال بالرقم ${n} عبر ${r}`,
+    dialSuccess: (r: string) => `تم حفظ المكالمة والاتصال بالرقم ${r}`,
+    duplicateCheckFailed: "تعذّر التحقق من السجل السابق. جرّب مرة أخرى.",
+    tableNotReady: "جدول سجل المكالمات غير جاهز. شغّل سكربت Supabase أولاً.",
+    saveDispositionFailed: "تعذّر حفظ نتيجة المكالمة",
+    savedCall: (d: string) => `تم حفظ المكالمة: ${d}`,
+    resetPanel: "تم إعادة ضبط لوحة المكالمة.",
+    redialName: "إعادة اتصال",
+    manualCallName: "مكالمة جوال",
+    duplicateTitle: "رقم مسجّل مسبقاً",
+    duplicateHeading: "هذا الرقم اتسجّل قبل كده",
+    duplicateBody: "موجود في سجل المكالمات. تقدر تشوف التفاصيل أو تعيد الاتصال.",
+    duplicateNumber: "الرقم",
+    closeLabel: "إغلاق",
+    logoAlt: "بيردي — داش كام برو",
+    phonePlaceholder: "05xxxxxxxx",
+    leadCity: "السعودية",
+    leadInterest: "استفسار داش كام برو بيردي",
+    callTag: (n: string) => `مكالمة ${n}`,
+    statusUnknown: "غير محدد",
+    statusDialed: "تم الاتصال",
+    statusRedial: "إعادة اتصال",
+    statusCompleted: "مكتمل",
+    redialFromHistory: (d: string) => `معاودة من السجل — ${d}`,
+    redialDuplicate: (d: string, r: string) => `إعادة اتصال — آخر تسجيل: ${d} (${r})`,
+    lastCallDate: "تاريخ آخر مكالمة",
+    lastResult: "آخر نتيجة",
+    callAgain: "اتصال مرة أخرى",
+    closeViewHistory: "إغلاق وعرض السجل",
+    orgBadge: "بيردي — داش كام برو | السعودية",
+    pageTitle: "مركز اتصال بيردي",
+    pageDesc:
+      "بيع ومتابعة داش كام برو بيردي — تسجيل المكالمات الواردة والصادرة، واتساب، وسجل يومي محفوظ.",
+    agentStatus: "حالة الوكيل",
+    available: "متاح",
+    busy: "في مكالمة",
+    wrapUp: "تسجيل المتابعة",
+    directDial: "اتصال مباشر",
+    saving: "جاري الحفظ",
+    dial: "اتصال",
+    prefixHint: "يتم تحويل الرقم السعودي تلقائياً إلى 9665… قبل الاتصال.",
+    callsToday: "مكالمات اليوم",
+    callsTodayHint: "عدد المكالمات التي بدأتها في هذه الجلسة اليوم",
+    registeredToday: "مسجّل اليوم",
+    registeredTodayHint: "إجمالي الأرقام المحفوظة في قاعدة البيانات اليوم",
+    connectRatio: "نسبة الاتصال",
+    connectRatioHint: "نسبة المكالمات التي تم الرد عليها من محاولات الاتصال في هذه الجلسة",
+    live: "مباشر",
+    callLog: "سجل المكالمات",
+    savedCalls: "المكالمات المحفوظة",
+    searchAllHistory: "بحث في كل السجل بالرقم",
+    logForDay: (d: string) => `سجل يوم ${d}`,
+    historyDate: "تاريخ السجل",
+    searchNumber: "بحث بالرقم",
+    searchPlaceholder: "ابحث في كل السجل",
+    clearSearch: "مسح البحث",
+    noMatch: "لا توجد مكالمات مطابقة لهذا الرقم.",
+    noCallsToday: "لا توجد مكالمات محفوظة في هذا اليوم. استخدم لوحة الوكيل للاتصال.",
+    viaExt: (routed: string, ext: string) => `عبر ${routed} — داخلي ${ext}`,
+    duration: "المدة",
+    redial: "معاودة الاتصال",
+    redialing: "جاري الاتصال...",
+    callControl: "التحكم في المكالمة",
+    agentPanel: "لوحة الوكيل",
+    currentCall: "المكالمة الحالية",
+    noActiveCall: "لا توجد مكالمة نشطة",
+    extLabel: (ext: string) => `الداخلي ${ext}`,
+    callNotes: "ملاحظات المكالمة",
+    notesPlaceholder: "اكتب ملاحظات قصيرة عن المكالمة...",
+    endReset: "إنهاء / إعادة ضبط",
+    savingDisposition: "جاري الحفظ",
+    hangUp: "إنهاء المكالمة",
+    calling: "جاري الاتصال...",
+    connected: "المكالمة متصلة",
+    wrapUpRemaining: (s: number) => `متبقي ${s} ثانية لتسجيل النتيجة`,
+    useCockpitDial: "استخدم لوحة الوكيل للاتصال.",
+    callMeBackTitle: "تذكير معاودة الاتصال",
+    callMeBackHeading: "حان وقت معاودة الاتصال",
+    callMeBackBody: "الرقم التالي مسجّل للمعاودة:",
+    callMeBackCallNow: "اتصال الآن",
+    callMeBackCancel: "إلغاء التذكير",
+    callMeBackSnooze: (minutes: number) => `تأجيل ${minutes} دقيقة`,
+    callMeBackScheduled: (minutes: number) => `سيظهر التذكير بعد ${minutes} دقيقة`,
+    callMeBackRedialNote: "معاودة اتصال — تذكير المعاودة",
+    inboundBadge: "واردة",
+    outboundBadge: "صادرة",
+    filterAllCalls: "كل المكالمات",
+    filterInboundCalls: "المكالمات الواردة",
+    filterOutboundCalls: "المكالمات الصادرة",
+    inboundCallName: "مكالمة واردة",
+    inboundMotivation: "عين من السماء — فرصة بيع داش كام برو بيردي في كل مكالمة",
+    inboundDonorCaller: "عميل جديد",
+    inboundDonorLogTitle: "عميل بيردي — مكالمة واردة",
+    callerLabel: "المتصل",
+    whatsAppAutoStatus:
+      "سيتم إرسال متابعة الواتساب تلقائياً بعد المكالمات التي تم الرد عليها.",
+    filterWhatsApp: "واتساب",
+    whatsAppHistoryTitle: "محادثات الواتساب",
+    whatsAppHistorySubtitle: "اضغط على الرقم لعرض كل الرسائل المرسلة والمستلمة",
+    whatsAppSearchHistory: "بحث في محادثات الواتساب بالرقم",
+    whatsAppLogForDay: (d: string) => `محادثات واتساب يوم ${d}`,
+    whatsAppNoConversations: "لا توجد محادثات واتساب في هذا اليوم.",
+    whatsAppNoMessages: "لا توجد رسائل في هذه المحادثة.",
+    whatsAppLoadFailed: "تعذر تحميل سجل الواتساب.",
+    whatsAppInbound: "واردة",
+    whatsAppOutbound: "صادرة",
+    whatsAppMessagesCount: (n: number) => `${n} رسالة`,
+    whatsAppLastActivity: "آخر نشاط",
+    whatsAppConversationTitle: "سجل المحادثة",
+    whatsAppIdLabel: "WhatsApp ID",
+    whatsAppClose: "إغلاق",
+  },
+  en: {
+    callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
+    saveCallFailed: "Could not save the call. Check call_center_birdie_ksa_calls in Supabase.",
+    redialSuccess: (n: string, r: string) => `Redialing ${n} via ${r}`,
+    dialSuccess: (r: string) => `Call saved and dialing ${r}`,
+    duplicateCheckFailed: "Could not verify previous records. Try again.",
+    tableNotReady: "Call log table is not ready. Run the Supabase SQL script first.",
+    saveDispositionFailed: "Could not save disposition",
+    savedCall: (d: string) => `Call saved: ${d}`,
+    resetPanel: "Call panel reset.",
+    redialName: "Redial",
+    manualCallName: "Mobile Call",
+    duplicateTitle: "Previously Registered",
+    duplicateHeading: "This number was saved before",
+    duplicateBody: "It exists in call history. You can review details or call again.",
+    duplicateNumber: "Number",
+    closeLabel: "Close",
+    logoAlt: "Birdie Dash Cam Pro",
+    phonePlaceholder: "05xxxxxxxx",
+    leadCity: "KSA",
+    leadInterest: "Birdie Dash Cam Pro inquiry",
+    callTag: (n: string) => `Call ${n}`,
+    statusUnknown: "Unknown",
+    statusDialed: "Dialed",
+    statusRedial: "Redial",
+    statusCompleted: "Completed",
+    redialFromHistory: (d: string) => `Redial from history — ${d}`,
+    redialDuplicate: (d: string, r: string) => `Redial — last record: ${d} (${r})`,
+    lastCallDate: "Last call date",
+    lastResult: "Last result",
+    callAgain: "Call Again",
+    closeViewHistory: "Close & View History",
+    orgBadge: "Birdie — Dash Cam Pro | KSA",
+    pageTitle: "Birdie Call Center",
+    pageDesc:
+      "Sell and follow up on Birdie Dash Cam Pro — inbound/outbound logging, WhatsApp, and saved daily history.",
+    agentStatus: "Agent Status",
+    available: "Available",
+    busy: "On Call",
+    wrapUp: "Wrap-up",
+    directDial: "Direct Dial",
+    saving: "Saving",
+    dial: "Call",
+    prefixHint: "Saudi numbers are normalized to 9665… before dialing.",
+    callsToday: "Calls Today",
+    callsTodayHint: "Calls started in this browser session today",
+    registeredToday: "Registered Today",
+    registeredTodayHint: "Numbers saved in the database today",
+    connectRatio: "Connected Ratio",
+    connectRatioHint: "Answered calls out of session dials today",
+    live: "Live",
+    callLog: "Call Log",
+    savedCalls: "Saved Calls",
+    searchAllHistory: "Searching all history by number",
+    logForDay: (d: string) => `History for ${d}`,
+    historyDate: "History Date",
+    searchNumber: "Search Number",
+    searchPlaceholder: "Search all history",
+    clearSearch: "Clear search",
+    noMatch: "No calls match this number.",
+    noCallsToday: "No calls saved for this date. Use the Agent Cockpit to dial.",
+    viaExt: (routed: string, ext: string) => `via ${routed} — ext ${ext}`,
+    duration: "Duration",
+    redial: "Redial",
+    redialing: "Dialing...",
+    callControl: "Call Control",
+    agentPanel: "Agent Cockpit",
+    currentCall: "Current Call",
+    noActiveCall: "No active call",
+    extLabel: (ext: string) => `Extension ${ext}`,
+    callNotes: "Call Notes",
+    notesPlaceholder: "Write short notes about the call...",
+    endReset: "End / Reset",
+    savingDisposition: "Saving",
+    hangUp: "Hang Up",
+    calling: "Calling...",
+    connected: "Call connected",
+    wrapUpRemaining: (s: number) => `${s}s left to save result`,
+    useCockpitDial: "Use the Agent Cockpit to dial.",
+    callMeBackTitle: "Call Me Back Reminder",
+    callMeBackHeading: "Time to call back",
+    callMeBackBody: "This number is scheduled for a callback:",
+    callMeBackCallNow: "Call Now",
+    callMeBackCancel: "Cancel Reminder",
+    callMeBackSnooze: (minutes: number) => `Snooze ${minutes} min`,
+    callMeBackScheduled: (minutes: number) => `Reminder scheduled in ${minutes} minutes`,
+    callMeBackRedialNote: "Callback — Call Me Back reminder",
+    inboundBadge: "Inbound",
+    outboundBadge: "Outbound",
+    filterAllCalls: "All Calls",
+    filterInboundCalls: "Inbound Calls",
+    filterOutboundCalls: "Outbound Calls",
+    inboundCallName: "Inbound Call",
+    inboundMotivation: "An eye from sky — every call is a Birdie Dash Cam Pro opportunity",
+    inboundDonorCaller: "New Customer",
+    inboundDonorLogTitle: "Birdie — Inbound Call",
+    callerLabel: "Caller",
+    whatsAppAutoStatus:
+      "WhatsApp follow-up will be sent automatically after answered calls.",
+    filterWhatsApp: "WhatsApp",
+    whatsAppHistoryTitle: "WhatsApp Conversations",
+    whatsAppHistorySubtitle: "Click a number to view all sent and received messages",
+    whatsAppSearchHistory: "Searching WhatsApp history by number",
+    whatsAppLogForDay: (d: string) => `WhatsApp conversations for ${d}`,
+    whatsAppNoConversations: "No WhatsApp conversations for this date.",
+    whatsAppNoMessages: "No messages in this conversation.",
+    whatsAppLoadFailed: "Could not load WhatsApp history.",
+    whatsAppInbound: "Inbound",
+    whatsAppOutbound: "Outbound",
+    whatsAppMessagesCount: (n: number) => `${n} msg${n === 1 ? "" : "s"}`,
+    whatsAppLastActivity: "Last activity",
+    whatsAppConversationTitle: "Conversation History",
+    whatsAppIdLabel: "WhatsApp ID",
+    whatsAppClose: "Close",
+  },
+} as const;
+
+const dispositionDbLabels: Record<string, { ar: string; en: string }> = {
+  Interested: { ar: "مهتم", en: "Interested" },
+  "No Answer": { ar: "لا رد", en: "No Answer" },
+  Busy: { ar: "مشغول", en: "Busy" },
+  "Call Back Later": { ar: "معاودة لاحقاً", en: "Call Back Later" },
+  Handled: { ar: "تمت المعالجة", en: "Handled" },
+  Dialed: { ar: "تم الاتصال", en: "Dialed" },
+  Redial: { ar: "إعادة اتصال", en: "Redial" },
+  Inbound: { ar: "مكالمة واردة", en: "Inbound" },
+  Completed: { ar: "مكتمل", en: "Completed" },
+};
+
+function formatDispositionLabel(value: string | null, isAr: boolean) {
+  if (!value) return isAr ? pageCopy.ar.statusUnknown : pageCopy.en.statusUnknown;
+  const label = dispositionDbLabels[value];
+  return label ? (isAr ? label.ar : label.en) : value;
+}
+
+function getLogDurationSeconds(log: ManualCallLog) {
+  if (log.duration_seconds !== null && log.duration_seconds >= 0) {
+    return log.duration_seconds;
+  }
+  if (log.ended_at) {
+    const start = new Date(log.started_at).getTime();
+    const end = new Date(log.ended_at).getTime();
+    if (end > start) return Math.floor((end - start) / 1000);
+  }
+  return null;
+}
+
+function getSessionValue(key: string, fallback = "") {
+  if (typeof window === "undefined") return fallback;
+  return window.localStorage.getItem(key) || fallback;
+}
 
 function formatDuration(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -76,141 +509,501 @@ function formatDuration(totalSeconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-function normalizeDialNumber(input: string): string {
-  const digits = String(input || "").replace(/\D/g, "");
-
-  if (!digits) return "";
-
-  if (digits.startsWith("2")) {
-    return digits;
-  }
-
-  if (digits.startsWith("0")) {
-    return `2${digits.slice(1)}`;
-  }
-
-  return digits;
+function getDateInputValue(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-function mapCrmLead(record: any, index: number): Lead {
-  const cityPool = ["Riyadh", "Jeddah", "Dammam"];
-  const phone = record.phoneMobile || record.phoneWork || record.mobile || "";
-  const description = record.description || record.notes || record.raw?.description || "";
-  const status = record.status || "New";
+function getDateRange(dateValue: string) {
+  const start = new Date(`${dateValue}T00:00:00`);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 1);
 
   return {
-    id: String(record.id || `suitecrm-${index}`),
-    name: record.name || `${record.firstName ?? ""} ${record.lastName ?? ""}`.trim() || `Lead ${index + 1}`,
-    city: record.city || cityPool[index % cityPool.length],
-    priority: ["New", "Hot Lead", "Assigned"].includes(status) ? "High" : "Medium",
-    phone,
-    interest: description || record.accountName || status || "SuiteCRM customer record",
-    status,
-    description,
+    start: start.toISOString(),
+    end: end.toISOString(),
   };
 }
 
-export default function AgentCallCenterPage() {
-  const uaRef = useRef<SipUa | null>(null);
-  const currentSessionRef = useRef<SipSession | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const [agentProfile, setAgentProfile] = useState<CallCenterAgentProfile>(defaultAgentProfile);
+function isValidWhatsAppPhone(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10;
+}
+
+function isInboundCallLog(log: ManualCallLog) {
+  return log.routed_number.startsWith(INBOUND_ROUTE_PREFIX);
+}
+
+function isOutboundCallLog(log: ManualCallLog) {
+  return !isInboundCallLog(log);
+}
+
+function getInboundCallerExt(log: ManualCallLog) {
+  if (log.routed_number.startsWith(INBOUND_ROUTE_PREFIX)) {
+    return log.routed_number.slice(INBOUND_ROUTE_PREFIX.length);
+  }
+  return log.phone_number;
+}
+
+function isEgyptianMobileNumber(value: string) {
+  return isSaudiMobileNumber(value);
+}
+
+export default function BirdieCallCenterPage() {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const t = pageCopy[language];
+  const locale = isAr ? "ar-EG" : "en-GB";
+
+  const [agentProfile, setAgentProfile] =
+    useState<CallCenterAgentProfile>(defaultAgentProfile);
   const [agentExtension, setAgentExtension] = useState(defaultAgentProfile.extension);
+  const [manualDialNumber, setManualDialNumber] = useState("");
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("Available");
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [isLoadingLeads, setIsLoadingLeads] = useState(true);
-  const [dialingLeadId, setDialingLeadId] = useState<string | null>(null);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
-  const [lastContactedLead, setLastContactedLead] = useState<Lead | null>(null);
-  const [whatsappMessage, setWhatsappMessage] = useState("");
-  const [manualCallNumber, setManualCallNumber] = useState("");
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callNotes, setCallNotes] = useState("");
-  const [lastMessage, setLastMessage] = useState<string | null>(null);
-  const [sipStatus, setSipStatus] = useState("Connecting");
-  const [isSipRegistered, setIsSipRegistered] = useState(false);
-  const [callStatus, setCallStatus] = useState("Idle");
   const [callsMadeToday, setCallsMadeToday] = useState(0);
   const [connectedCalls, setConnectedCalls] = useState(0);
   const [isSavingDisposition, setIsSavingDisposition] = useState<string | null>(null);
+  const [manualCallLogs, setManualCallLogs] = useState<ManualCallLog[]>([]);
+  const [isLoadingManualLogs, setIsLoadingManualLogs] = useState(false);
+  const [isSavingManualCall, setIsSavingManualCall] = useState(false);
+  const [manualLogDate, setManualLogDate] = useState(() => getDateInputValue());
+  const [manualLogSearch, setManualLogSearch] = useState("");
+  const [logDirectionFilter, setLogDirectionFilter] = useState<CallLogDirectionFilter>("all");
+  const [whatsAppConversationCount, setWhatsAppConversationCount] = useState(0);
+  const [duplicateManualCall, setDuplicateManualCall] = useState<DuplicateManualCall | null>(null);
+  const [dailyRegisteredCalls, setDailyRegisteredCalls] = useState(0);
+  const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
+  const [sipPhase, setSipPhase] = useState<SipPhase>("idle");
+  const [wrapUpSecondsLeft, setWrapUpSecondsLeft] = useState(0);
+  const [activeCallMeBackReminder, setActiveCallMeBackReminder] =
+    useState<CallMeBackReminder | null>(null);
+  const [isCallMeBackDialing, setIsCallMeBackDialing] = useState(false);
+  const currentCallConnectedRef = useRef(false);
+  const inboundSessionLogIdRef = useRef<string | null>(null);
+  const whatsappSentForCallRef = useRef<Record<string, boolean>>({});
+  const lastActiveCallForWhatsAppRef = useRef<ActiveCall | null>(null);
+
+  const markCurrentCallConnected = () => {
+    if (currentCallConnectedRef.current) return;
+    currentCallConnectedRef.current = true;
+    setConnectedCalls((current) => current + 1);
+  };
+
+  const resetCurrentCallConnectionFlag = () => {
+    currentCallConnectedRef.current = false;
+  };
+
+  const recordSessionDial = () => {
+    setCallsMadeToday((current) => current + 1);
+  };
+
+  const canSaveToActiveCall = useMemo(() => {
+    if (!activeCall) return false;
+    if (!activeCall.endedAt) return true;
+    return Date.now() - activeCall.endedAt < WRAP_UP_MS;
+  }, [activeCall, wrapUpSecondsLeft]);
+
+  const canHangUp = Boolean(
+    activeCall && (sipPhase === "ringing" || sipPhase === "active" || !activeCall.endedAt),
+  );
+  const isLiveCallBlocking = Boolean(activeCall && !activeCall.endedAt);
 
   const connectedRatio = useMemo(() => {
     if (!callsMadeToday) return 0;
-    return Math.round((connectedCalls / callsMadeToday) * 100);
+    return Math.min(100, Math.round((connectedCalls / callsMadeToday) * 100));
   }, [callsMadeToday, connectedCalls]);
 
-  const focusedChatLead = activeCall?.lead ?? lastContactedLead;
-  const focusedChatMessages = useMemo(() => {
-    if (!focusedChatLead) return [];
-    return chatMessages.filter((message) => message.leadId === focusedChatLead.id);
-  }, [chatMessages, focusedChatLead]);
+  const visibleManualCallLogs = useMemo(() => {
+    return manualCallLogs.filter((log) => {
+      if (logDirectionFilter === "inbound") return isInboundCallLog(log);
+      if (logDirectionFilter === "outbound") return isOutboundCallLog(log);
+      return true;
+    });
+  }, [manualCallLogs, logDirectionFilter]);
 
-  const agentHeaders = useMemo(
-    () => ({
-      "x-ops-username": agentProfile.username,
-      "x-suitecrm-user-id": agentProfile.suiteCrmUserId || "",
-      "x-agent-extension": agentExtension,
-    }),
-    [agentExtension, agentProfile.suiteCrmUserId, agentProfile.username],
+  const genericWhatsAppNames = useMemo(
+    () => [t.inboundDonorLogTitle, t.inboundCallName, t.manualCallName, t.redialName],
+    [t.inboundDonorLogTitle, t.inboundCallName, t.manualCallName, t.redialName],
+  );
+
+  const manualWhatsAppDefaultPhone = useMemo(() => {
+    const activeDigits = activeCall?.lead.phone?.replace(/\D/g, "") || "";
+    if (activeDigits.length >= 10) return activeCall!.lead.phone;
+
+    const dialDigits = manualDialNumber.replace(/\D/g, "");
+    if (dialDigits.length >= 10) return manualDialNumber;
+
+    return "";
+  }, [activeCall, manualDialNumber]);
+
+  const manualWhatsAppCustomerName = useMemo(
+    () => resolveWhatsAppCustomerName(activeCall?.lead.name, genericWhatsAppNames),
+    [activeCall?.lead.name, genericWhatsAppNames],
   );
 
   useEffect(() => {
+    if (activeCall) {
+      lastActiveCallForWhatsAppRef.current = activeCall;
+    }
+  }, [activeCall]);
+
+  async function sendWhatsAppOnCallEnd(params: {
+    callWasAnswered: boolean;
+    customerPhone?: string;
+    callId: string;
+    leadId?: string;
+    agentId?: string;
+    agentName?: string;
+    customerName?: string;
+  }) {
+    const {
+      callWasAnswered,
+      customerPhone,
+      callId,
+      leadId,
+      agentId,
+      agentName,
+      customerName,
+    } = params;
+
+    if (!callWasAnswered) return;
+    if (!customerPhone || !isValidWhatsAppPhone(customerPhone)) return;
+    if (!callId) return;
+    if (whatsappSentForCallRef.current[callId]) return;
+
+    whatsappSentForCallRef.current[callId] = true;
+
+    try {
+      await sendWhatsAppAfterCall({
+        phone: customerPhone,
+        callId,
+        leadId,
+        agentId,
+        agentName,
+        customerName,
+      });
+
+      console.log("[Birdie KSA] WhatsApp auto-message sent after call:", callId);
+    } catch (error) {
+      whatsappSentForCallRef.current[callId] = false;
+      console.error("[Birdie KSA] Failed to send WhatsApp after call:", error);
+    }
+  }
+
+  const triggerAutoWhatsAppAfterCall = () => {
+    const call = lastActiveCallForWhatsAppRef.current;
+    if (!call) return;
+
+    void sendWhatsAppOnCallEnd({
+      callWasAnswered: currentCallConnectedRef.current,
+      customerPhone: call.lead.phone,
+      callId: call.manualLogId || call.lead.id,
+      leadId: call.lead.id,
+      agentId: agentProfile.username,
+      agentName: agentProfile.displayName,
+      customerName: resolveWhatsAppCustomerName(call.lead.name, genericWhatsAppNames),
+    });
+  };
+
+  const triggerAutoWhatsAppRef = useRef(triggerAutoWhatsAppAfterCall);
+  triggerAutoWhatsAppRef.current = triggerAutoWhatsAppAfterCall;
+
+  useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+    const saved = loadSessionCallStats(agentProfile.username);
+    setCallsMadeToday(saved.callsMadeToday);
+    setConnectedCalls(saved.connectedCalls);
+  }, [agentProfile.username]);
+
+  useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+    saveSessionCallStats(agentProfile.username, { callsMadeToday, connectedCalls });
+  }, [agentProfile.username, callsMadeToday, connectedCalls]);
+
+  useEffect(() => {
+    if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+
+    const checkDueCallMeBack = () => {
+      if (activeCallMeBackReminder) return;
+      const due = getDueCallMeBackReminder(agentProfile.username);
+      if (due) setActiveCallMeBackReminder(due);
+    };
+
+    checkDueCallMeBack();
+    const interval = window.setInterval(checkDueCallMeBack, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") checkDueCallMeBack();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [agentProfile.username, activeCallMeBackReminder]);
+
+  useEffect(() => {
+    const handleInboundSipCall = async (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          phase: "ringing" | "active" | "ended" | "rejected";
+          callerName: string;
+          callerExt: string;
+        }>
+      ).detail;
+
+      if (!detail || !agentProfile.username || agentProfile.username === "unknown-agent") return;
+
+      if (detail.phase === "ringing") {
+        if (inboundSessionLogIdRef.current) return;
+
+        const callerExt = detail.callerExt.trim();
+        const callerDigits = callerExt.replace(/\D/g, "");
+        const phoneNumber = callerDigits || callerExt;
+        const startedAt = new Date().toISOString();
+
+        const { data, error } = await supabase
+          .from(CALLS_TABLE)
+          .insert({
+            agent_username: agentProfile.username,
+            agent_display_name: agentProfile.displayName,
+            agent_extension: agentExtension || null,
+            phone_number: phoneNumber,
+            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
+            status: "Dialed",
+            notes:
+              detail.callerName && detail.callerName !== callerExt
+                ? `${t.callerLabel}: ${detail.callerName}`
+                : null,
+            started_at: startedAt,
+          })
+          .select("*")
+          .single();
+
+        const bootstrapInboundSession = (
+          manualLogId: string,
+          notes: string | null,
+          customerPhone: string,
+        ) => {
+          inboundSessionLogIdRef.current = manualLogId;
+          setActiveCall({
+            lead: {
+              id: `inbound-${manualLogId}`,
+              name: t.inboundDonorLogTitle,
+              city: t.leadCity,
+              priority: "High",
+              phone: customerPhone,
+              interest: t.inboundCallName,
+              status: "Inbound",
+            },
+            startedAt: Date.now(),
+            source: "inbound",
+            manualLogId,
+          });
+          setAgentStatus("Busy");
+          setSipPhase("ringing");
+          setCallNotes(notes || "");
+        };
+
+        if (error) {
+          console.warn("[Birdie KSA] Unable to save inbound call log.", error);
+          bootstrapInboundSession(`pending-inbound-${Date.now()}`, null, phoneNumber);
+          return;
+        }
+
+        const savedLog = data as ManualCallLog;
+
+        const shouldShowInCurrentHistory =
+          manualLogSearch.replace(/\D/g, "")
+            ? savedLog.phone_number.includes(manualLogSearch.replace(/\D/g, ""))
+            : getDateInputValue(new Date(savedLog.started_at)) === manualLogDate;
+
+        if (shouldShowInCurrentHistory) {
+          setManualCallLogs((current) => [savedLog, ...current].slice(0, 100));
+        }
+        if (getDateInputValue(new Date(savedLog.started_at)) === getDateInputValue()) {
+          setDailyRegisteredCalls((current) => current + 1);
+        }
+
+        bootstrapInboundSession(savedLog.id, savedLog.notes, savedLog.phone_number);
+        return;
+      }
+
+      if (detail.phase === "active") {
+        setSipPhase("active");
+        setAgentStatus("Busy");
+        markCurrentCallConnected();
+        return;
+      }
+
+      if (detail.phase === "ended" || detail.phase === "rejected") {
+        if (detail.phase === "ended") {
+          triggerAutoWhatsAppRef.current();
+        }
+        setSipPhase("idle");
+        setAgentStatus("Wrap-up");
+        setActiveCall((current) => {
+          if (!current || current.source !== "inbound") return current;
+          const endedAt = Date.now();
+          const duration = Math.floor((endedAt - current.startedAt) / 1000);
+          if (current.manualLogId && duration >= 0) {
+            void persistCallDuration(current.manualLogId, duration);
+          }
+          return { ...current, endedAt };
+        });
+        inboundSessionLogIdRef.current = null;
+      }
+    };
+
+    window.addEventListener("ops:sip-inbound-call", handleInboundSipCall);
+    return () => window.removeEventListener("ops:sip-inbound-call", handleInboundSipCall);
+  }, [
+    agentExtension,
+    agentProfile.displayName,
+    agentProfile.username,
+    manualLogDate,
+    manualLogSearch,
+    t.callerLabel,
+    t.inboundDonorLogTitle,
+    t.leadCity,
+  ]);
+
+  useEffect(() => {
     const nextProfile = resolveCallCenterAgentProfile({
-      username: window.localStorage.getItem("ops_matrix_username"),
-      displayName: window.localStorage.getItem("ops_matrix_display_name"),
-      suiteCrmUserId: window.localStorage.getItem("ops_matrix_suitecrm_user_id"),
+      username: getSessionValue("ops_matrix_username", "m_5000"),
+      displayName: getSessionValue("ops_matrix_display_name"),
+      suiteCrmUserId: getSessionValue("ops_matrix_suitecrm_user_id"),
       extension:
-        window.localStorage.getItem("ops_matrix_cloud_extension") ||
-        window.localStorage.getItem("ops_matrix_sip_extension"),
+        getSessionValue("ops_matrix_cloud_extension") ||
+        getSessionValue("ops_matrix_sip_extension"),
     });
 
     setAgentProfile(nextProfile);
     setAgentExtension(nextProfile.extension);
 
-    return () => {
-      currentSessionRef.current?.terminate?.();
-      uaRef.current?.stop?.();
-      currentSessionRef.current = null;
-      uaRef.current = null;
-    };
+    if (nextProfile.suiteCrmUserId) {
+      window.localStorage.setItem("ops_matrix_suitecrm_user_id", nextProfile.suiteCrmUserId);
+    }
+    if (nextProfile.extension) {
+      window.localStorage.setItem("ops_matrix_cloud_extension", nextProfile.extension);
+      window.localStorage.setItem("ops_matrix_sip_extension", nextProfile.extension);
+      window.localStorage.setItem("it_webrtc_inbound_extension", nextProfile.extension);
+      window.dispatchEvent(
+        new CustomEvent("ops:sip-reregister", {
+          detail: { extension: nextProfile.extension },
+        }),
+      );
+    }
   }, []);
 
   useEffect(() => {
     let isMounted = true;
 
-    const loadLeads = async () => {
-      setIsLoadingLeads(true);
-      try {
-        const response = await fetch("/api/crm/leads?limit=500", {
-          cache: "no-store",
-          headers: agentHeaders,
-        });
-        if (!response.ok) throw new Error(`CRM request failed with ${response.status}`);
+    const loadManualCallLogs = async () => {
+      if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
 
-        const payload = await response.json();
-        const nextLeads = Array.isArray(payload.leads)
-          ? payload.leads.map(mapCrmLead).filter((lead: Lead) => lead.phone)
-          : [];
+      const searchDigits = manualLogSearch.replace(/\D/g, "");
+      const selectedRange = getDateRange(manualLogDate);
+      let query = supabase
+        .from(CALLS_TABLE)
+        .select("*")
+        .eq("agent_username", agentProfile.username)
+        .order("started_at", { ascending: false });
 
-        if (isMounted) setLeads(nextLeads);
-      } catch (error) {
-        console.warn("[Agent Cockpit] Unable to load SuiteCRM leads.", error);
-        if (isMounted) setLeads([]);
-      } finally {
-        if (isMounted) setIsLoadingLeads(false);
+      if (searchDigits) {
+        query = query.ilike("phone_number", `%${searchDigits}%`).limit(100);
+      } else {
+        query = query.gte("started_at", selectedRange.start).lt("started_at", selectedRange.end).limit(100);
       }
+
+      setIsLoadingManualLogs(true);
+      const { data, error } = await query;
+
+      if (!isMounted) return;
+
+      if (error) {
+        console.warn("[Birdie KSA] Unable to load manual call logs.", error);
+        setManualCallLogs([]);
+      } else {
+        setManualCallLogs((data ?? []) as ManualCallLog[]);
+      }
+
+      setIsLoadingManualLogs(false);
     };
 
-    void loadLeads();
+    void loadManualCallLogs();
     return () => {
       isMounted = false;
     };
-  }, [agentHeaders]);
+  }, [agentProfile.username, manualLogDate, manualLogSearch]);
+
+  const persistCallDuration = async (manualLogId: string, durationSeconds: number) => {
+    if (manualLogId.startsWith("pending-")) return;
+
+    const endedAt = new Date().toISOString();
+    const { data, error } = await supabase
+      .from(CALLS_TABLE)
+      .update({
+        duration_seconds: durationSeconds,
+        ended_at: endedAt,
+      })
+      .eq("id", manualLogId)
+      .select("*")
+      .single();
+
+    if (error) {
+      console.warn("[Birdie KSA] Unable to persist call duration.", error);
+      return;
+    }
+
+    setManualCallLogs((current) =>
+      current.map((log) => (log.id === manualLogId ? (data as ManualCallLog) : log)),
+    );
+  };
 
   useEffect(() => {
-    if (!activeCall || callStatus !== "Connected") {
+    let isMounted = true;
+
+    const loadTodayRegisteredCalls = async () => {
+      if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
+
+      const todayRange = getDateRange(getDateInputValue());
+      const { count, error } = await supabase
+        .from(CALLS_TABLE)
+        .select("id", { count: "exact", head: true })
+        .eq("agent_username", agentProfile.username)
+        .gte("started_at", todayRange.start)
+        .lt("started_at", todayRange.end);
+
+      if (!isMounted) return;
+
+      if (error) {
+        console.warn("[Birdie KSA] Unable to count today's manual calls.", error);
+        setDailyRegisteredCalls(0);
+      } else {
+        setDailyRegisteredCalls(count ?? 0);
+      }
+    };
+
+    void loadTodayRegisteredCalls();
+    return () => {
+      isMounted = false;
+    };
+  }, [agentProfile.username, manualCallLogs]);
+
+  useEffect(() => {
+    if (!activeCall) {
       setElapsedSeconds(0);
+      return;
+    }
+
+    if (activeCall.endedAt) {
+      setElapsedSeconds(Math.floor((activeCall.endedAt - activeCall.startedAt) / 1000));
       return;
     }
 
@@ -219,617 +1012,945 @@ export default function AgentCallCenterPage() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [activeCall, callStatus]);
+  }, [activeCall]);
 
   useEffect(() => {
-    const handleRegistrationStatus = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        status?: string;
-        extension?: string;
-        registered?: boolean;
-      }>).detail;
+    if (!activeCall?.endedAt) {
+      setWrapUpSecondsLeft(0);
+      return;
+    }
 
-      setSipStatus(detail?.status || "Disconnected");
-      setIsSipRegistered(Boolean(detail?.registered));
-      if (detail?.extension) setAgentExtension(detail.extension);
+    const deadline = activeCall.endedAt + WRAP_UP_MS;
+    const tick = () => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        setWrapUpSecondsLeft(0);
+        setActiveCall(null);
+        setAgentStatus("Available");
+        setSipPhase("idle");
+        return false;
+      }
+      setWrapUpSecondsLeft(Math.ceil(remaining / 1000));
+      return true;
     };
 
-    const handleOutboundCallState = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        state?: "Calling" | "Ringing" | "Connected" | "Ended" | "Failed";
-        name?: string;
-        ext?: string;
-        message?: string;
-      }>).detail;
+    if (!tick()) return;
 
-      if (!detail?.state) return;
+    const timer = window.setInterval(() => {
+      if (!tick()) window.clearInterval(timer);
+    }, 500);
 
-      setCallStatus(detail.state);
-      setLastMessage(detail.message || detail.state);
+    return () => window.clearInterval(timer);
+  }, [activeCall?.endedAt, activeCall?.manualLogId]);
 
-      if (detail.state === "Calling" || detail.state === "Ringing") {
+  useEffect(() => {
+    const handleSipCallState = (event: Event) => {
+      const state = (event as CustomEvent<{ state?: string }>).detail?.state;
+
+      if (state === "ringing") {
+        setSipPhase("ringing");
         setAgentStatus("Busy");
-        setActiveCall({
-          lead: {
-            id: `sip-${detail.ext || Date.now()}`,
-            name: detail.name || `Manual ${detail.ext || "Call"}`,
-            city: "KSA",
-            priority: "Medium",
-            phone: detail.ext || "",
-            interest: "Browser SIP outbound call",
-            status: detail.state,
-          },
-          startedAt: Date.now(),
+        return;
+      }
+
+      if (state === "active") {
+        setSipPhase("active");
+        setAgentStatus("Busy");
+        markCurrentCallConnected();
+        return;
+      }
+
+      if (state === "idle") {
+        triggerAutoWhatsAppRef.current();
+        setSipPhase("idle");
+        setAgentStatus("Wrap-up");
+        setActiveCall((current) => {
+          if (current) {
+            const duration = Math.floor(
+              ((current.endedAt ?? Date.now()) - current.startedAt) / 1000,
+            );
+            if (duration >= MIN_CONNECTED_SECONDS) {
+              markCurrentCallConnected();
+            }
+            if (current.manualLogId && duration >= 0) {
+              void persistCallDuration(current.manualLogId, duration);
+            }
+            return current.endedAt ? current : { ...current, endedAt: Date.now() };
+          }
+          setAgentStatus("Available");
+          return null;
         });
       }
-
-      if (detail.state === "Ringing") {
-        setCallsMadeToday((current) => current + 1);
-      }
-
-      if (detail.state === "Connected") {
-        setAgentStatus("Busy");
-        setActiveCall((current) => ({
-          lead:
-            current?.lead || {
-              id: `sip-${detail.ext || Date.now()}`,
-              name: detail.name || `Manual ${detail.ext || "Call"}`,
-              city: "KSA",
-              priority: "Medium",
-              phone: detail.ext || "",
-              interest: "Browser SIP outbound call",
-              status: detail.state,
-            },
-          startedAt: Date.now(),
-        }));
-      }
-
-      if (detail.state === "Ended" || detail.state === "Failed") {
-        setAgentStatus("Available");
-        setDialingLeadId(null);
-        setActiveCall(null);
-      }
     };
 
-    window.addEventListener("ops:sip-registration-status", handleRegistrationStatus);
-    window.addEventListener("ops:sip-outbound-call-state", handleOutboundCallState);
+    const handleOutboundState = (event: Event) => {
+      const state = (event as CustomEvent<{ state?: string }>).detail?.state;
+      if (state === "Calling" || state === "Ringing") setSipPhase("ringing");
+      if (state === "Connected") {
+        setSipPhase("active");
+        markCurrentCallConnected();
+      }
+      if (state === "Ended" || state === "Failed") setSipPhase("idle");
+    };
+
+    window.addEventListener("ops:sip-call-state", handleSipCallState);
+    window.addEventListener("ops:sip-outbound-call-state", handleOutboundState);
     return () => {
-      window.removeEventListener("ops:sip-registration-status", handleRegistrationStatus);
-      window.removeEventListener("ops:sip-outbound-call-state", handleOutboundCallState);
+      window.removeEventListener("ops:sip-call-state", handleSipCallState);
+      window.removeEventListener("ops:sip-outbound-call-state", handleOutboundState);
     };
-  }, []);
+  }, [t.callEndedChooseDisposition]);
 
-  const attachRemoteAudio = (session: SipSession) => {
-    const tracks =
-      session.connection
-        ?.getReceivers()
-        .map((receiver) => receiver.track)
-        .filter(Boolean) ?? [];
-
-    if (!tracks.length || !remoteAudioRef.current) return;
-
-    remoteAudioRef.current.srcObject = new MediaStream(tracks as MediaStreamTrack[]);
-    void remoteAudioRef.current.play().catch(() => undefined);
-  };
-
-  const requestBrowserSipCall = (inputNumber: string, displayName: string) => {
-    if (!isSipRegistered) {
-      setLastMessage("SIP is not registered. Please wait before calling.");
-      return false;
-    }
-
-    const normalizedDialNumber = normalizeDialNumber(inputNumber);
-    if (!normalizedDialNumber) {
-      setLastMessage("Customer phone number is not available.");
-      return false;
-    }
-    if (normalizedDialNumber.length < 8) {
-      setLastMessage("Normalized dial number is invalid or too short.");
-      return false;
-    }
+  const dispatchSipCall = (target: string, name: string) => {
+    const cleanedTarget = target.replace(/[^\d*#]/g, "");
+    if (!cleanedTarget) return;
 
     window.dispatchEvent(
       new CustomEvent("ops:sip-outbound-call", {
         detail: {
-          ext: normalizedDialNumber,
-          name: displayName,
+          ext: cleanedTarget,
+          name,
         },
       }),
     );
+  };
 
+  const prepareForOutboundCall = async () => {
+    window.dispatchEvent(new Event("ops:sip-hangup"));
+    setSipPhase("idle");
+    setWrapUpSecondsLeft(0);
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+  };
+
+  const beginActiveCallSession = (
+    cleanedNumber: string,
+    routedNumber: string,
+    manualLogId: string,
+    options?: { status?: string; redialName?: boolean },
+  ) => {
+    dispatchSipCall(routedNumber, t.callTag(cleanedNumber));
+    resetCurrentCallConnectionFlag();
+    recordSessionDial();
+    setActiveCall({
+      lead: {
+        id: `manual-${manualLogId}`,
+        name: options?.redialName ? t.redialName : t.manualCallName,
+        city: t.leadCity,
+        priority: "Medium",
+        phone: cleanedNumber,
+        interest: t.leadInterest,
+        status: options?.status || "Manual",
+      },
+      startedAt: Date.now(),
+      source: "manual",
+      manualLogId,
+    });
+    setAgentStatus("Busy");
+    setSipPhase("ringing");
+    setCallNotes("");
+    setManualDialNumber("");
+  };
+
+  const startManualCall = async (
+    cleanedNumber: string,
+    options?: {
+      status?: string;
+      redialNote?: string;
+      existingLogId?: string;
+      allowDialOnSaveError?: boolean;
+    },
+  ) => {
+    await prepareForOutboundCall();
+
+    const routedNumber = buildBirdieOutboundRoute(cleanedNumber);
+    const startedAt = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from(CALLS_TABLE)
+      .insert({
+        agent_username: agentProfile.username,
+        agent_display_name: agentProfile.displayName,
+        agent_extension: agentExtension || null,
+        phone_number: cleanedNumber,
+        routed_number: routedNumber,
+        status: options?.status || "Dialed",
+        notes: options?.redialNote || null,
+        started_at: startedAt,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      console.warn("[Birdie KSA] Unable to save manual call log.", error);
+
+      if (options?.allowDialOnSaveError && options.existingLogId) {
+        beginActiveCallSession(cleanedNumber, routedNumber, options.existingLogId, {
+          status: options.status,
+          redialName: options.status === "Redial",
+        });
+        return true;
+      }
+
+      if (options?.allowDialOnSaveError) {
+        beginActiveCallSession(cleanedNumber, routedNumber, `pending-${Date.now()}`, {
+          status: options.status,
+          redialName: options.status === "Redial",
+        });
+        return true;
+      }
+
+      return false;
+    }
+
+    const savedLog = data as ManualCallLog;
+    const shouldShowInCurrentHistory =
+      manualLogSearch.replace(/\D/g, "")
+        ? savedLog.phone_number.includes(manualLogSearch.replace(/\D/g, ""))
+        : getDateInputValue(new Date(savedLog.started_at)) === manualLogDate;
+
+    if (shouldShowInCurrentHistory) {
+      setManualCallLogs((current) => [savedLog, ...current].slice(0, 100));
+    }
+    if (getDateInputValue(new Date(savedLog.started_at)) === getDateInputValue()) {
+      setDailyRegisteredCalls((current) => current + 1);
+    }
+
+    beginActiveCallSession(cleanedNumber, routedNumber, savedLog.id, {
+      status: options?.status,
+      redialName: options?.status === "Redial",
+    });
     return true;
   };
 
-  const startCall = async (lead: Lead) => {
-    if (!lead.phone || dialingLeadId) return;
-
-    setDialingLeadId(lead.id);
-    setLastMessage(null);
-
-    try {
-      const normalizedDialNumber = normalizeDialNumber(lead.phone);
-      if (process.env.NODE_ENV !== "production") {
-        console.info("[Agent Cockpit] Lead outbound call", {
-          originalNumber: lead.phone,
-          normalizedDialNumber,
-          extension: agentExtension,
-        });
-      }
-
-      const sent = requestBrowserSipCall(lead.phone, lead.name);
-      if (!sent) return;
-
-      setLastContactedLead(lead);
-      setWhatsappMessage((current) => current || `Hello ${lead.name}, this is MegaTrust support regarding ${lead.interest}.`);
-      setChatMessages((current) => [
-        ...current,
-        {
-          id: `${lead.id}-${Date.now()}`,
-          leadId: lead.id,
-          author: "system",
-          text: `Browser SIP call requested for ${lead.name}`,
-          timestamp: Date.now(),
-        },
-      ]);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to bind CRM call event";
-      setLastMessage(message);
-    } finally {
-      setDialingLeadId(null);
-    }
+  const handleHangupCall = () => {
+    window.dispatchEvent(new Event("ops:sip-hangup"));
+    setSipPhase("idle");
   };
 
-  const startManualCall = () => {
-    const normalizedDialNumber = normalizeDialNumber(manualCallNumber);
-    if (!manualCallNumber.trim()) {
-      setLastMessage("Please enter a Saudi mobile number before calling.");
-      return;
+  const resetCockpit = async () => {
+    handleHangupCall();
+    if (activeCall?.manualLogId && !activeCall.manualLogId.startsWith("pending-")) {
+      const duration = Math.floor(
+        ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
+      );
+      if (duration >= 0) {
+        await persistCallDuration(activeCall.manualLogId, duration);
+      }
+      await persistNotes();
     }
-    if (!normalizedDialNumber || normalizedDialNumber.length < 8) {
-      setLastMessage("Normalized dial number is invalid or too short.");
+    setActiveCall(null);
+    setAgentStatus("Available");
+    setSipPhase("idle");
+    setWrapUpSecondsLeft(0);
+    setCallNotes("");
+  };
+
+  const persistNotes = async () => {
+    if (!activeCall?.manualLogId || !canSaveToActiveCall || activeCall.manualLogId.startsWith("pending-")) return;
+
+    const trimmed = callNotes.trim();
+    const { data, error } = await supabase
+      .from(CALLS_TABLE)
+      .update({ notes: trimmed || null })
+      .eq("id", activeCall.manualLogId)
+      .select("*")
+      .single();
+
+    if (error) {
+      console.warn("[Birdie KSA] Unable to persist notes.", error);
       return;
     }
 
-    const sent = requestBrowserSipCall(manualCallNumber, `Manual ${normalizedDialNumber}`);
-    if (sent) {
-      setLastContactedLead({
-        id: `manual-${Date.now()}`,
-        name: `Manual ${normalizedDialNumber}`,
-        city: "KSA",
-        priority: "Medium",
-        phone: normalizedDialNumber,
-        interest: "Manual outbound call",
-        status: "Calling",
-      });
-      setManualCallNumber("");
+    setManualCallLogs((current) =>
+      current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
+    );
+  };
+
+  const handleManualDial = async () => {
+    const cleanedNumber = manualDialNumber.replace(/\D/g, "");
+    if (!cleanedNumber || isSavingManualCall) return;
+
+    setIsSavingManualCall(true);
+
+    const { data: existingLog, error: duplicateCheckError } = await supabase
+      .from(CALLS_TABLE)
+      .select("*")
+      .eq("agent_username", agentProfile.username)
+      .eq("phone_number", cleanedNumber)
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (duplicateCheckError) {
+      setIsSavingManualCall(false);
+      console.warn("[Birdie KSA] Unable to check duplicate manual call.", duplicateCheckError);
+      return;
     }
+
+    if (existingLog) {
+      setIsSavingManualCall(false);
+      setDuplicateManualCall({
+        phoneNumber: cleanedNumber,
+        lastCall: existingLog as ManualCallLog,
+      });
+      return;
+    }
+
+    await startManualCall(cleanedNumber);
+    setIsSavingManualCall(false);
+  };
+
+  const handleRedialDuplicate = async () => {
+    if (!duplicateManualCall || isSavingManualCall) return;
+
+    const { phoneNumber, lastCall } = duplicateManualCall;
+    setDuplicateManualCall(null);
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
+    setIsSavingManualCall(true);
+
+    const lastDate = new Date(lastCall.started_at).toLocaleString(locale, {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    await startManualCall(phoneNumber, {
+      status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: lastCall.id,
+      redialNote: t.redialDuplicate(
+        lastDate,
+        lastCall.disposition || lastCall.status,
+      ),
+    });
+    setIsSavingManualCall(false);
+  };
+
+  const handleRedialFromLog = async (log: ManualCallLog) => {
+    if (isSavingManualCall || redialingLogId) return;
+    if (activeCall && !activeCall.endedAt) return;
+
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
+    setRedialingLogId(log.id);
+    setIsSavingManualCall(true);
+
+    const lastDate = new Date(log.started_at).toLocaleString(locale, {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    if (isInboundCallLog(log)) {
+      const callerExt = getInboundCallerExt(log);
+      if (isEgyptianMobileNumber(log.phone_number)) {
+        await startManualCall(log.phone_number.replace(/\D/g, ""), {
+          status: "Redial",
+          allowDialOnSaveError: true,
+          existingLogId: log.id,
+          redialNote: t.redialFromHistory(lastDate),
+        });
+      } else {
+        window.dispatchEvent(
+          new CustomEvent("ops:sip-outbound-call", {
+            detail: {
+              ext: callerExt.replace(/[^\d*#]/g, ""),
+              name: log.notes || callerExt,
+            },
+          }),
+        );
+      }
+      setIsSavingManualCall(false);
+      setRedialingLogId(null);
+      return;
+    }
+
+    await startManualCall(log.phone_number, {
+      status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: log.id,
+      redialNote: t.redialFromHistory(lastDate),
+    });
+
+    setIsSavingManualCall(false);
+    setRedialingLogId(null);
   };
 
   const saveDisposition = async (disposition: string) => {
-    if (!activeCall) return;
+    if (!activeCall || !canSaveToActiveCall) return;
 
-    const completedLead = activeCall.lead;
     setIsSavingDisposition(disposition);
     try {
-      const response = await fetch(`/api/crm/leads/${encodeURIComponent(completedLead.id)}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...agentHeaders,
-        },
-        body: JSON.stringify({
-          attributes: {
-            status: disposition,
-            description: [
-              callNotes.trim(),
-              `Disposition: ${disposition}`,
-              `Agent extension: ${agentExtension}`,
-              `Duration: ${formatDuration(elapsedSeconds)}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          },
-        }),
-      });
+      if (
+        (activeCall.source === "manual" || activeCall.source === "inbound") &&
+        activeCall.manualLogId &&
+        !activeCall.manualLogId.startsWith("pending-")
+      ) {
+        const endedAt = activeCall.endedAt
+          ? new Date(activeCall.endedAt).toISOString()
+          : new Date().toISOString();
+        const duration = Math.floor(
+          ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
+        );
+        const { data, error } = await supabase
+          .from(CALLS_TABLE)
+          .update({
+            status: "Completed",
+            disposition,
+            notes: callNotes.trim() || null,
+            duration_seconds: duration,
+            ended_at: endedAt,
+          })
+          .eq("id", activeCall.manualLogId)
+          .select("*")
+          .single();
 
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(payload?.message || `Disposition save failed with ${response.status}`);
+        if (error) throw error;
+
+        setManualCallLogs((current) =>
+          current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
+        );
+        if (successfulDispositions.has(disposition)) {
+          markCurrentCallConnected();
+        }
+        if (
+          disposition === CALL_BACK_LATER_DISPOSITION &&
+          activeCall.lead.phone &&
+          agentProfile.username
+        ) {
+          const reminder = createCallMeBackReminder({
+            phoneNumber: activeCall.lead.phone,
+            manualLogId: activeCall.manualLogId ?? null,
+            agentUsername: agentProfile.username,
+            notes: callNotes.trim() || null,
+          });
+          upsertCallMeBackReminder(agentProfile.username, reminder);
+        }
+        setActiveCall(null);
+        setAgentStatus("Available");
+        setSipPhase("idle");
+        setWrapUpSecondsLeft(0);
+        setCallNotes("");
+        return;
       }
-
-      setLastMessage(`Disposition saved: ${disposition}`);
-      if (successfulDispositions.has(disposition)) {
-        setConnectedCalls((current) => current + 1);
-        setLeads((current) => current.filter((lead) => lead.id !== completedLead.id));
-      } else {
-        setLeads((current) => {
-          const existingLead = current.find((lead) => lead.id === completedLead.id) || completedLead;
-          const remainingLeads = current.filter((lead) => lead.id !== completedLead.id);
-
-          return [
-            ...remainingLeads,
-            {
-              ...existingLead,
-              status: disposition,
-              interest: existingLead.description || existingLead.interest,
-            },
-          ];
-        });
-      }
-      setActiveCall(null);
-      setAgentStatus("Wrap-up");
-      setCallNotes("");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to save disposition";
-      setLastMessage(message);
+      console.warn("[Birdie KSA] save disposition failed", error);
     } finally {
       setIsSavingDisposition(null);
     }
   };
 
-  const sendWhatsappMessage = () => {
-    if (!focusedChatLead || !whatsappMessage.trim()) return;
+  const handleCancelCallMeBack = () => {
+    if (!activeCallMeBackReminder || !agentProfile.username) return;
+    removeCallMeBackReminder(agentProfile.username, activeCallMeBackReminder.id);
+    setActiveCallMeBackReminder(null);
+  };
 
-    const whatsappNumber = focusedChatLead.phone.replace(/\D/g, "");
-    if (!whatsappNumber) {
-      setLastMessage("Customer WhatsApp number is not available.");
-      return;
-    }
+  const handleSnoozeCallMeBack = () => {
+    if (!activeCallMeBackReminder || !agentProfile.username) return;
 
-    const text = whatsappMessage.trim();
-    setChatMessages((current) => [
-      ...current,
-      {
-        id: `${focusedChatLead.id}-${Date.now()}`,
-        leadId: focusedChatLead.id,
-        author: "agent",
-        text,
-        timestamp: Date.now(),
-      },
-    ]);
-    setWhatsappMessage("");
+    const nextMinutes = activeCallMeBackReminder.snoozeMinutes * 2;
+    const updated: CallMeBackReminder = {
+      ...activeCallMeBackReminder,
+      snoozeMinutes: nextMinutes,
+      remindAt: Date.now() + nextMinutes * 60_000,
+    };
+    updateCallMeBackReminder(agentProfile.username, updated);
+    setActiveCallMeBackReminder(null);
+  };
 
-    window.open(`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  const handleCallMeBackNow = async () => {
+    if (!activeCallMeBackReminder || !agentProfile.username || isCallMeBackDialing) return;
+    if (activeCall && !activeCall.endedAt) return;
+
+    const { phoneNumber, manualLogId, id } = activeCallMeBackReminder;
+    setIsCallMeBackDialing(true);
+    removeCallMeBackReminder(agentProfile.username, id);
+    setActiveCallMeBackReminder(null);
+
+    setActiveCall(null);
+    setWrapUpSecondsLeft(0);
+    setIsSavingManualCall(true);
+
+    await startManualCall(phoneNumber, {
+      status: "Redial",
+      allowDialOnSaveError: true,
+      existingLogId: manualLogId ?? undefined,
+      redialNote: t.callMeBackRedialNote,
+    });
+
+    setIsSavingManualCall(false);
+    setIsCallMeBackDialing(false);
   };
 
   const statusTone =
     agentStatus === "Available"
-      ? "border-emerald-300/35 bg-emerald-500/10 text-emerald-100"
+      ? "border-teal-200 bg-teal-50 text-teal-800"
       : agentStatus === "Busy"
-        ? "border-rose-300/35 bg-rose-500/10 text-rose-100"
-        : "border-amber-300/35 bg-amber-500/10 text-amber-100";
+        ? "border-rose-200 bg-rose-50 text-rose-800"
+        : "border-amber-200 bg-amber-50 text-amber-800";
+
+  const statusLabel =
+    agentStatus === "Available" ? t.available : agentStatus === "Busy" ? t.busy : t.wrapUp;
+
+  const metrics = [
+    {
+      label: t.callsToday,
+      hint: t.callsTodayHint,
+      value: callsMadeToday,
+      icon: PhoneCall,
+      accent: "from-teal-500 to-cyan-500",
+      glow: "shadow-teal-200/60",
+    },
+    {
+      label: t.registeredToday,
+      hint: t.registeredTodayHint,
+      value: dailyRegisteredCalls,
+      icon: CalendarDays,
+      accent: "from-sky-500 to-indigo-500",
+      glow: "shadow-sky-200/60",
+    },
+    {
+      label: t.connectRatio,
+      hint: callsMadeToday
+        ? isAr
+          ? `${connectedCalls} من ${callsMadeToday} مكالمة تم الرد عليها في هذه الجلسة`
+          : `${connectedCalls} of ${callsMadeToday} session dials were answered`
+        : t.connectRatioHint,
+      value: `${connectedRatio}%`,
+      icon: Signal,
+      accent: "from-orange-400 to-rose-400",
+      glow: "shadow-orange-200/60",
+    },
+  ];
+
+  const logDayLabel = new Date(`${manualLogDate}T00:00:00`).toLocaleDateString(locale, {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+
+  const isWhatsAppLogView = logDirectionFilter === "whatsapp";
+
+  const whatsAppHistoryLabels = useMemo(
+    () => ({
+      noConversations: t.whatsAppNoConversations,
+      noMessages: t.whatsAppNoMessages,
+      loadFailed: t.whatsAppLoadFailed,
+      inbound: t.whatsAppInbound,
+      outbound: t.whatsAppOutbound,
+      messagesCount: t.whatsAppMessagesCount,
+      lastActivity: t.whatsAppLastActivity,
+      openConversation: t.whatsAppConversationTitle,
+      conversationTitle: t.whatsAppConversationTitle,
+      whatsAppId: t.whatsAppIdLabel,
+      close: t.whatsAppClose,
+    }),
+    [t],
+  );
 
   return (
-    <div className="space-y-6 text-slate-100">
-      <section className="relative overflow-hidden rounded-[2rem] border border-cyan-300/15 bg-slate-950/55 p-5 shadow-[0_0_70px_rgba(0,242,254,0.08)] backdrop-blur-2xl">
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(0,242,254,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(16,185,129,0.05)_1px,transparent_1px)] bg-[size:34px_34px] opacity-50" />
-        <div className="pointer-events-none absolute -right-24 top-0 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
-        <div className="pointer-events-none absolute left-10 top-20 h-64 w-64 rounded-full bg-emerald-400/10 blur-3xl" />
+    <div className="relative box-border w-full max-w-full space-y-3 overflow-x-hidden pb-20 text-slate-800 sm:space-y-5 xl:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
+      <div className="flex items-center gap-3 rounded-xl bg-[#1565C0] px-3 py-2.5 shadow-md sm:hidden">
+        <BirdieLogo size={36} className="h-9 w-9 shrink-0 rounded-lg" priority />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-black text-white">{t.pageTitle}</p>
+          <p className="truncate text-[10px] font-semibold text-blue-100">{t.orgBadge}</p>
+        </div>
+      </div>
 
-        <div className="relative flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-          <div>
-            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-3 py-1 font-mono text-xs uppercase tracking-[0.22em] text-cyan-100">
-              <Radar className="h-3.5 w-3.5" />
-              MegaMatrix Agent Console
-            </p>
-            <h1 className="text-3xl font-black tracking-tight text-white sm:text-5xl">
-              KSA Call Center Cockpit
-            </h1>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
-              Active SuiteCRM leads, FreePBX click-to-call, and disposition workflow in one low-fatigue operator surface.
-            </p>
-          </div>
+      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <motion.div
+          className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-[#1565C0]/25 to-blue-200/15 blur-3xl"
+          animate={{ y: [0, -28, 0], rotateZ: [0, 8, 0] }}
+          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.div
+          className="absolute right-0 top-32 h-80 w-80 rounded-full bg-gradient-to-br from-slate-300/25 to-blue-100/15 blur-3xl"
+          animate={{ y: [0, 24, 0], rotateZ: [0, -10, 0] }}
+          transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
+        />
+        <motion.div
+          className="absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-gradient-to-br from-[#FACC15]/12 to-[#1565C0]/10 blur-3xl"
+          animate={{ scale: [1, 1.08, 1], opacity: [0.5, 0.8, 0.5] }}
+          transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+        />
+      </div>
 
-          <div className="grid gap-3 sm:grid-cols-3 xl:min-w-[620px]">
-            <div className="rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-              <p className="text-xs text-slate-400">Logged Agent</p>
-              <div className="mt-2 flex items-center gap-2 text-lg font-bold text-white">
-                <UserRound className="h-5 w-5 text-cyan-300" />
-                {agentProfile.displayName}
+      {duplicateManualCall && (
+        <div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-md">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, rotateX: 8 }}
+            animate={{ opacity: 1, scale: 1, rotateX: 0 }}
+            className="w-full max-w-lg rounded-[2rem] border border-orange-200 bg-white/95 p-6 shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-orange-200 bg-orange-50 text-orange-600">
+                  <ShieldAlert className="h-6 w-6" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-orange-600">{t.duplicateTitle}</p>
+                  <h2 className="mt-1 text-xl font-black text-slate-900">{t.duplicateHeading}</h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicateManualCall(null)}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                aria-label={t.closeLabel}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <p className="text-sm leading-7 text-slate-600">
+                {t.duplicateNumber}{" "}
+                <span className="font-mono font-black text-slate-900" dir="ltr">
+                  {duplicateManualCall.phoneNumber}
+                </span>{" "}
+                {t.duplicateBody}
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-xs text-slate-500">{t.lastCallDate}</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
+                    {new Date(duplicateManualCall.lastCall.started_at).toLocaleString(locale, {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-xs text-slate-500">{t.lastResult}</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900">
+                    {formatDispositionLabel(
+                      duplicateManualCall.lastCall.disposition || duplicateManualCall.lastCall.status,
+                      isAr,
+                    )}
+                  </p>
+                </div>
               </div>
             </div>
-            <label className="rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-              <span className="text-xs text-slate-400">Browser SIP Extension</span>
-              <input
-                value={agentExtension}
-                onChange={(event) => setAgentExtension(event.target.value)}
-                className="mt-2 w-full rounded-xl border border-cyan-300/20 bg-slate-950/80 px-3 py-2 font-mono text-sm text-cyan-100 outline-none transition focus:border-cyan-300/60"
-              />
-            </label>
-            <div className={`rounded-2xl border p-4 ${statusTone}`}>
-              <p className="text-xs opacity-80">Agent Status</p>
-              <select
-                value={agentStatus}
-                onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
-                className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm font-bold outline-none"
+
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => void handleRedialDuplicate()}
+                disabled={isSavingManualCall}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <option>Available</option>
-                <option>Busy</option>
-                <option>Wrap-up</option>
-              </select>
+                {isSavingManualCall ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PhoneForwarded className="h-4 w-4" />
+                )}
+                {t.callAgain}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDuplicateManualCall(null)}
+                className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                {t.closeViewHistory}
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {activeCallMeBackReminder && (
+        <div className="fixed inset-0 z-[2147483100] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-6 backdrop-blur-md sm:pt-8">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, y: -12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="w-full max-w-lg rounded-[2rem] border border-sky-200 bg-white/95 p-6 shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-200 bg-sky-50 text-sky-600">
+                <BellRing className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-sky-600">{t.callMeBackTitle}</p>
+                <h2 className="mt-1 text-xl font-black text-slate-900">{t.callMeBackHeading}</h2>
+              </div>
+            </div>
+
+            <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <p className="text-sm leading-7 text-slate-600">{t.callMeBackBody}</p>
+              <p className="mt-3 font-mono text-2xl font-black text-teal-700" dir="ltr">
+                {activeCallMeBackReminder.phoneNumber}
+              </p>
+              {activeCallMeBackReminder.notes && (
+                <p className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                  {activeCallMeBackReminder.notes}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 grid gap-3">
+              <button
+                type="button"
+                onClick={() => void handleCallMeBackNow()}
+                disabled={isCallMeBackDialing || isLiveCallBlocking}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isCallMeBackDialing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PhoneCall className="h-4 w-4" />
+                )}
+                {t.callMeBackCallNow}
+              </button>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleSnoozeCallMeBack}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800 transition hover:bg-amber-100"
+                >
+                  <Clock3 className="h-4 w-4" />
+                  {t.callMeBackSnooze(activeCallMeBackReminder.snoozeMinutes * 2)}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelCallMeBack}
+                  className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                >
+                  {t.callMeBackCancel}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      <motion.section
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative hidden max-w-full overflow-hidden rounded-[1.25rem] border border-[#1565C0]/20 bg-gradient-to-br from-[#0B1F3A] via-[#132743] to-[#1a3560] p-4 shadow-[0_24px_60px_rgba(21,101,192,0.28)] sm:block sm:rounded-[2rem] sm:p-6"
+      >
+        <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8">
+          <div className="flex items-start gap-3 sm:gap-4">
+            <motion.div
+              className="relative shrink-0 overflow-hidden rounded-xl shadow-lg ring-2 ring-white/15 sm:rounded-2xl"
+              whileHover={{ rotateY: 12, scale: 1.03 }}
+              transition={{ type: "spring", stiffness: 180, damping: 16 }}
+            >
+              <BirdieLogo size={64} className="h-14 w-14 sm:h-16 sm:w-16" priority />
+            </motion.div>
+            <div className="min-w-0">
+              <p className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#1565C0]/40 bg-[#1565C0]/20 px-2.5 py-0.5 text-[10px] font-semibold text-blue-100 sm:mb-2 sm:gap-2 sm:px-3 sm:py-1 sm:text-xs">
+                <Video className="h-3 w-3 text-blue-200 sm:h-3.5 sm:w-3.5" />
+                <span className="truncate">{t.orgBadge}</span>
+              </p>
+              <h1 className="text-xl font-black tracking-tight text-white sm:text-4xl">{t.pageTitle}</h1>
+              <p className="mt-2 hidden max-w-2xl text-sm leading-7 text-blue-100/90 sm:mt-3 sm:block">
+                {t.pageDesc}
+              </p>
             </div>
           </div>
-        </div>
-      </section>
 
-      <section className="grid gap-4 md:grid-cols-3">
-        {[
-          { label: "Calls Made Today", value: callsMadeToday, icon: PhoneCall, tone: "text-emerald-200" },
-          { label: "Remaining Leads", value: leads.length, icon: Sparkles, tone: "text-cyan-200" },
-          { label: "Connected Calls Ratio", value: `${connectedRatio}%`, icon: Signal, tone: "text-violet-200" },
-        ].map((metric) => {
+          <div className={`w-full shrink-0 rounded-xl border p-3 backdrop-blur-sm sm:rounded-2xl sm:p-4 lg:w-52 ${statusTone}`}>
+            <p className="text-xs font-semibold opacity-80">{t.agentStatus}</p>
+            <select
+              value={agentStatus}
+              onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
+              className="mobile-input mobile-touch mt-2 w-full rounded-xl border border-white/60 bg-white/90 px-3 py-2 font-bold text-slate-800 outline-none"
+            >
+              <option value="Available">{t.available}</option>
+              <option value="Busy">{t.busy}</option>
+              <option value="Wrap-up">{t.wrapUp}</option>
+            </select>
+            <p className="mt-1 text-[11px] opacity-70">{statusLabel}</p>
+          </div>
+        </div>
+      </motion.section>
+
+      <section className="hidden max-w-full grid-cols-3 gap-3 sm:grid md:gap-4">
+        {metrics.map((metric, index) => {
           const Icon = metric.icon;
           return (
             <motion.div
               key={metric.label}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-3xl border border-white/10 bg-slate-950/55 p-5 shadow-[0_18px_50px_rgba(2,6,23,0.28)] backdrop-blur-xl"
+              initial={{ opacity: 0, y: 20, rotateX: 10 }}
+              animate={{ opacity: 1, y: 0, rotateX: 0 }}
+              transition={{ delay: index * 0.08, duration: 0.45 }}
+              className={`max-w-full rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-xl sm:rounded-[1.5rem] sm:p-5 ${metric.glow} backdrop-blur-xl`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs uppercase tracking-[0.2em] text-slate-500">{metric.label}</span>
-                <Icon className={`h-5 w-5 ${metric.tone}`} />
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold leading-4 text-slate-800 sm:text-sm">{metric.label}</span>
+                <div className={`rounded-xl bg-gradient-to-br ${metric.accent} p-2 text-white shadow-md sm:rounded-2xl sm:p-2.5`}>
+                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                </div>
               </div>
-              <p className="mt-4 text-4xl font-black tracking-tight text-white">{metric.value}</p>
-              <span className="mt-3 inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-100">
-                <CircleDot className="h-3 w-3 fill-emerald-300" />
-                Live
+              <p className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:mt-4 sm:text-4xl">{metric.value}</p>
+              <p className="mt-1 hidden text-xs leading-5 text-slate-500 sm:mt-2 sm:block">{metric.hint}</p>
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-teal-100 bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 sm:mt-3 sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
+                <CircleDot className="h-2.5 w-2.5 fill-teal-500 sm:h-3 sm:w-3" />
+                {t.live}
               </span>
             </motion.div>
           );
         })}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[1fr_360px]">
-        <div className="rounded-[2rem] border border-cyan-300/15 bg-slate-950/45 p-5 backdrop-blur-2xl">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <section className="grid w-full max-w-full grid-cols-1 gap-3 overflow-x-hidden sm:gap-4 xl:grid-cols-[1fr_380px] xl:gap-5">
+        <motion.aside
+          initial={{ opacity: 0, x: isAr ? -20 : 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="order-1 max-w-full overflow-hidden rounded-xl border border-white/80 bg-white/88 p-3 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-4 xl:order-none xl:col-start-2 xl:row-start-1 xl:p-5"
+        >
+          <div className={`mb-3 rounded-xl border p-2.5 sm:hidden ${statusTone}`}>
+            <p className="text-[10px] font-semibold opacity-80">{t.agentStatus}</p>
+            <select
+              value={agentStatus}
+              onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
+              className="mobile-input mobile-touch mt-1 w-full rounded-lg border border-white/60 bg-white/80 px-2 py-1.5 text-sm font-bold text-slate-800 outline-none"
+            >
+              <option value="Available">{t.available}</option>
+              <option value="Busy">{t.busy}</option>
+              <option value="Wrap-up">{t.wrapUp}</option>
+            </select>
+          </div>
+
+          <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.24em] text-cyan-300/80">Active KSA Leads</p>
-              <h2 className="mt-1 text-2xl font-black text-white">SuiteCRM Dialing Grid</h2>
+              <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
+              <h2 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">{t.agentPanel}</h2>
             </div>
-            {isLoadingLeads && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-cyan-300/20 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-100">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Syncing CRM
-              </span>
-            )}
+            <div className="rounded-2xl bg-gradient-to-br from-orange-400 to-rose-400 p-2.5 text-white shadow-lg sm:p-3">
+              <Headphones className="h-5 w-5 sm:h-6 sm:w-6" />
+            </div>
           </div>
 
-          <div className="custom-scrollbar grid max-h-[640px] gap-3 overflow-y-auto pr-2">
-            {!isLoadingLeads && leads.length === 0 && (
-              <div className="rounded-3xl border border-dashed border-cyan-300/20 bg-slate-950/35 p-8 text-center text-sm text-slate-400">
-                No SuiteCRM leads assigned to Noura are available right now.
-              </div>
-            )}
-            {leads.map((lead, index) => {
-              const isDialing = dialingLeadId === lead.id;
-              const isHigh = lead.priority === "High";
-
-              return (
-                <motion.div
-                  key={lead.id}
-                  layout
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.04 }}
-                  className="grid gap-4 rounded-3xl border border-white/10 bg-slate-900/35 p-4 transition hover:border-cyan-300/35 hover:bg-slate-900/55 lg:grid-cols-[1.3fr_1fr_auto]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-lg font-black text-white">{lead.name}</h3>
-                      <span
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                          isHigh
-                            ? "border-amber-300/35 bg-amber-500/10 text-amber-100"
-                            : "border-cyan-300/35 bg-cyan-500/10 text-cyan-100"
-                        }`}
-                      >
-                        {lead.priority}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-sm text-slate-400">{lead.interest}</p>
-                    <p className="mt-2 font-mono text-xs text-cyan-200">Customer number secured in backend</p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-sm text-slate-300">
-                    <span className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-950/60 px-3 py-2">
-                      <MapPin className="h-4 w-4 text-emerald-300" />
-                      {lead.city}
-                    </span>
-                    <span className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-950/60 px-3 py-2">
-                      <BadgeCheck className="h-4 w-4 text-cyan-300" />
-                      {lead.status ?? "Active"}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void startCall(lead)}
-                    disabled={!isSipRegistered || Boolean(dialingLeadId)}
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-300/40 bg-emerald-500/15 px-5 py-3 text-sm font-black text-emerald-50 shadow-[0_0_28px_rgba(16,185,129,0.22)] transition hover:-translate-y-0.5 hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isDialing ? <Loader2 className="h-4 w-4 animate-spin" /> : <PhoneCall className="h-4 w-4" />}
-                    {isDialing ? "Dialing..." : "Call"}
-                  </button>
-                </motion.div>
-              );
-            })}
-          </div>
-
-          <div className="mt-5 overflow-hidden rounded-[1.75rem] border border-cyan-300/15 bg-slate-950/45 shadow-[0_0_55px_rgba(34,211,238,0.08)] backdrop-blur-xl">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-5 py-4">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.24em] text-cyan-300/80">
-                  WhatsApp Client Chat
-                </p>
-                <h3 className="mt-1 text-xl font-black text-white">
-                  {focusedChatLead ? focusedChatLead.name : "No customer selected yet"}
-                </h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  {focusedChatLead
-                    ? `Linked automatically to the last dialed customer - ${focusedChatLead.city}`
-                    : "Press Call on any lead to activate the chat bridge."}
-                </p>
-              </div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/25 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-100">
-                <MessageSquareText className="h-3.5 w-3.5" />
-                Numbers hidden
-              </span>
-            </div>
-
-            <div className="min-h-36 space-y-3 px-5 py-4">
-              {focusedChatMessages.length ? (
-                focusedChatMessages.slice(-5).map((message) => (
-                  <div
-                    key={message.id}
-                    className={`max-w-[84%] rounded-2xl border px-4 py-3 text-sm leading-6 ${
-                      message.author === "agent"
-                        ? "ms-auto border-emerald-300/25 bg-emerald-500/10 text-emerald-50"
-                        : "border-cyan-300/20 bg-cyan-500/10 text-cyan-50"
-                    }`}
-                  >
-                    <p>{message.text}</p>
-                    <p className="mt-1 font-mono text-[10px] text-slate-400">
-                      {new Date(message.timestamp).toLocaleTimeString("en-GB", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </p>
-                  </div>
-                ))
-              ) : (
-                <div className="flex min-h-32 items-center justify-center rounded-2xl border border-dashed border-white/10 bg-slate-950/30 text-center text-sm text-slate-400">
-                  {focusedChatLead
-                    ? "The chat is ready. Type a WhatsApp message below."
-                    : "Call a customer first to bind this chat box to their WhatsApp number."}
-                </div>
-              )}
-            </div>
-
-            <div className="grid gap-3 border-t border-white/10 bg-slate-950/30 p-4 md:grid-cols-[1fr_auto]">
-              <textarea
-                value={whatsappMessage}
-                onChange={(event) => setWhatsappMessage(event.target.value)}
-                disabled={!focusedChatLead}
-                placeholder={
-                  focusedChatLead
-                    ? `Write WhatsApp message to ${focusedChatLead.name}...`
-                    : "Select a lead by pressing Call first..."
-                }
-                className="min-h-20 resize-none rounded-2xl border border-white/10 bg-slate-950/70 p-4 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-300/45 disabled:cursor-not-allowed disabled:opacity-50"
+          <label className="mb-3 block rounded-xl border border-teal-100 bg-teal-50/60 p-3 sm:mb-4 sm:rounded-2xl sm:p-4">
+            <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={manualDialNumber}
+                onChange={(event) => setManualDialNumber(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void handleManualDial();
+                  }
+                }}
+                placeholder={t.phonePlaceholder}
+                inputMode="tel"
+                disabled={isLiveCallBlocking}
+                className="mobile-input mobile-touch min-w-0 flex-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-mono text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:opacity-50"
               />
               <button
                 type="button"
-                onClick={sendWhatsappMessage}
-                disabled={!focusedChatLead || !whatsappMessage.trim()}
-                className="inline-flex min-w-36 items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-5 py-3 text-sm font-black text-emerald-50 shadow-[0_0_26px_rgba(16,185,129,0.18)] transition hover:-translate-y-0.5 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={() => void handleManualDial()}
+                disabled={
+                  !manualDialNumber.replace(/\D/g, "") || isSavingManualCall || isLiveCallBlocking
+                }
+                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Send className="h-4 w-4" />
-                Send WhatsApp
+                {isSavingManualCall ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PhoneCall className="h-4 w-4" />
+                )}
+                <span className="hidden sm:inline">{isSavingManualCall ? t.saving : t.dial}</span>
               </button>
             </div>
-          </div>
-        </div>
+          </label>
 
-        <aside className="rounded-[2rem] border border-emerald-300/15 bg-slate-950/55 p-5 shadow-[0_0_70px_rgba(16,185,129,0.08)] backdrop-blur-2xl">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.22em] text-emerald-300/80">Call Control</p>
-              <h2 className="mt-1 text-xl font-black text-white">Agent Cockpit</h2>
-            </div>
-            <Headphones className="h-6 w-6 text-emerald-300" />
-          </div>
-
-          <div className="rounded-3xl border border-white/10 bg-slate-900/45 p-4">
-            <p className="text-xs text-slate-400">Current Call</p>
-            <h3 className="mt-2 text-lg font-black text-white">
-              {activeCall ? activeCall.lead.name : "No active call"}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:rounded-2xl sm:p-4">
+            <p className="text-xs text-slate-500">{t.currentCall}</p>
+            <h3 className="mt-2 text-base font-black text-slate-900 sm:text-lg">
+              {activeCall ? activeCall.lead.name : t.noActiveCall}
             </h3>
-            <p className="mt-2 font-mono text-xs text-emerald-200">
-              Call State: {callStatus}
-            </p>
-            <p className="mt-1 font-mono text-xs text-cyan-200">
-              Browser SIP Status: {isSipRegistered ? "Registered" : sipStatus}
-            </p>
-            <div className="mt-4 flex items-center justify-between rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-4 py-3">
-              <span className="inline-flex items-center gap-2 text-sm text-cyan-100">
-                <Clock3 className="h-4 w-4" />
-                Duration
-              </span>
-              <span className="font-mono text-2xl font-black text-white">{formatDuration(elapsedSeconds)}</span>
-            </div>
-          </div>
-
-          <div className="mt-4 rounded-3xl border border-cyan-300/15 bg-slate-900/45 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-300/80">
-                  Manual Call
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Browser SIP dials via extension {agentExtension || "1010"}.
-                </p>
-              </div>
-              <PhoneCall className="h-5 w-5 text-emerald-300" />
-            </div>
-            <input
-              value={manualCallNumber}
-              onChange={(event) => setManualCallNumber(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  startManualCall();
-                }
-              }}
-              placeholder="Enter Saudi number e.g. 0506648093"
-              inputMode="tel"
-              className="mt-4 w-full rounded-2xl border border-cyan-300/20 bg-slate-950/70 px-4 py-3 font-mono text-sm text-cyan-50 outline-none transition placeholder:text-slate-600 focus:border-cyan-300/55"
-            />
-            <button
-              type="button"
-              onClick={startManualCall}
-              disabled={!isSipRegistered || !manualCallNumber.trim()}
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-4 py-3 text-sm font-black text-emerald-50 shadow-[0_0_24px_rgba(16,185,129,0.16)] transition hover:-translate-y-0.5 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <PhoneCall className="h-4 w-4" />
-              Call Manual Number
-            </button>
-            {!isSipRegistered && (
-              <p className="mt-2 text-xs text-amber-200">
-                SIP is not registered. Please wait before calling.
+            {activeCall?.source === "inbound" && (
+              <p className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold leading-6 text-violet-900">
+                {t.inboundMotivation}
               </p>
+            )}
+            {activeCall?.lead.phone && activeCall.source !== "inbound" && (
+              <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
+                {activeCall.lead.phone}
+              </p>
+            )}
+
+            {sipPhase === "ringing" && (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                {t.calling}
+              </p>
+            )}
+            {sipPhase === "active" && (
+              <p className="mt-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
+                {t.connected}
+              </p>
+            )}
+            {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
+              <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">
+                {t.wrapUpRemaining(wrapUpSecondsLeft)}
+              </p>
+            )}
+
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-inner">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <Clock3 className="h-4 w-4 text-teal-600" />
+                {t.duration}
+              </span>
+              <span className="font-mono text-xl font-black text-slate-900 sm:text-2xl" dir="ltr">
+                {formatDuration(elapsedSeconds)}
+              </span>
+            </div>
+
+            {canHangUp && (
+              <button
+                type="button"
+                onClick={handleHangupCall}
+                className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm font-black text-rose-700 transition active:scale-[0.98] hover:bg-rose-100"
+              >
+                <PhoneOff className="h-4 w-4" />
+                {t.hangUp}
+              </button>
             )}
           </div>
 
           <label className="mt-4 block">
-            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <MessageSquareText className="h-4 w-4 text-cyan-300" />
-              Call Notes
+            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <MessageSquareText className="h-4 w-4 text-sky-600" />
+              {t.callNotes}
             </span>
             <textarea
               value={callNotes}
               onChange={(event) => setCallNotes(event.target.value)}
-              placeholder="Write short call notes for SuiteCRM history..."
-              className="min-h-32 w-full resize-none rounded-2xl border border-white/10 bg-slate-950/70 p-4 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-300/45"
+              onBlur={() => void persistNotes()}
+              disabled={!canSaveToActiveCall}
+              placeholder={t.notesPlaceholder}
+              className="mobile-input min-h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28 sm:p-4"
             />
           </label>
 
           <div className="mt-4 grid grid-cols-2 gap-2">
             {dispositions.map((disposition) => (
               <button
-                key={disposition}
+                key={disposition.key}
                 type="button"
-                onClick={() => void saveDisposition(disposition)}
-                disabled={!activeCall || Boolean(isSavingDisposition)}
-                className="rounded-2xl border border-white/10 bg-slate-900/60 px-3 py-3 text-xs font-bold text-slate-200 transition hover:border-cyan-300/35 hover:bg-cyan-500/10 hover:text-cyan-100 disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={() => void saveDisposition(disposition.key)}
+                disabled={!canSaveToActiveCall || Boolean(isSavingDisposition)}
+                className="mobile-touch rounded-xl border border-slate-200 bg-white px-2 py-3.5 text-xs font-bold leading-5 text-slate-700 transition active:scale-[0.98] hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
               >
-                {isSavingDisposition === disposition ? (
+                {isSavingDisposition === disposition.key ? (
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Saving
+                    {t.savingDisposition}
                   </span>
                 ) : (
-                  disposition
+                  isAr ? disposition.ar : disposition.en
                 )}
               </button>
             ))}
@@ -837,29 +1958,300 @@ export default function AgentCallCenterPage() {
 
           <button
             type="button"
-            onClick={() => {
-              currentSessionRef.current?.terminate?.();
-              currentSessionRef.current = null;
-              setActiveCall(null);
-              setAgentStatus("Available");
-              setCallStatus("Idle");
-            }}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-100 transition hover:bg-amber-500/20"
+            onClick={() => void resetCockpit()}
+            className="mobile-touch mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3.5 text-sm font-bold text-orange-800 transition active:scale-[0.98] hover:bg-orange-100"
           >
             <TimerReset className="h-4 w-4" />
-            End / Reset Call
+            {t.endReset}
           </button>
+        </motion.aside>
 
-          {lastMessage && (
-            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-cyan-500/10 px-4 py-3 text-xs leading-6 text-cyan-100">
-              <Activity className="mr-2 inline h-4 w-4" />
-              {lastMessage}
+        <motion.div
+          initial={{ opacity: 0, x: isAr ? 20 : -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="order-2 max-w-full overflow-hidden rounded-xl border border-white/80 bg-white/82 p-3 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-4 xl:order-none xl:col-start-1 xl:row-start-1 xl:p-5"
+        >
+          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 sm:rounded-[1.35rem] sm:p-4">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-teal-700">
+                  {isWhatsAppLogView ? t.whatsAppHistoryTitle : t.callLog}
+                </p>
+                <h3 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
+                  {isWhatsAppLogView ? t.filterWhatsApp : t.savedCalls}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {isWhatsAppLogView
+                    ? manualLogSearch.replace(/\D/g, "")
+                      ? t.whatsAppSearchHistory
+                      : t.whatsAppLogForDay(logDayLabel)
+                    : manualLogSearch.replace(/\D/g, "")
+                      ? t.searchAllHistory
+                      : t.logForDay(logDayLabel)}
+                </p>
+                {isWhatsAppLogView && (
+                  <p className="mt-1 text-xs font-medium text-emerald-700">
+                    {t.whatsAppHistorySubtitle}
+                  </p>
+                )}
+              </div>
+              {!isWhatsAppLogView && isLoadingManualLogs ? (
+                <Loader2 className="h-5 w-5 shrink-0 animate-spin text-teal-600" />
+              ) : (
+                <span
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${
+                    isWhatsAppLogView
+                      ? "border-emerald-100 bg-emerald-50 text-emerald-700"
+                      : "border-teal-100 bg-teal-50 text-teal-700"
+                  }`}
+                >
+                  {isWhatsAppLogView ? whatsAppConversationCount : visibleManualCallLogs.length}
+                </span>
+              )}
             </div>
-          )}
-        </aside>
+
+            <div className="scrollbar-thin-x mb-3 flex gap-2 overflow-x-auto pb-1 sm:mb-4">
+              {(
+                [
+                  ["all", t.filterAllCalls],
+                  ["inbound", t.filterInboundCalls],
+                  ["outbound", t.filterOutboundCalls],
+                  ["whatsapp", t.filterWhatsApp],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setLogDirectionFilter(value)}
+                  className={`mobile-touch shrink-0 snap-start rounded-xl border px-3 text-xs font-bold transition active:scale-[0.98] sm:px-4 sm:text-sm ${
+                    logDirectionFilter === value
+                      ? value === "inbound"
+                        ? "border-violet-300 bg-violet-100 text-violet-900"
+                        : value === "outbound"
+                          ? "border-teal-300 bg-teal-100 text-teal-900"
+                          : value === "whatsapp"
+                            ? "border-emerald-300 bg-emerald-100 text-emerald-900"
+                            : "border-slate-300 bg-slate-100 text-slate-900"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mb-4 grid gap-3 xl:grid-cols-[1fr_1.2fr]">
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <CalendarDays className="h-3.5 w-3.5 text-teal-600" />
+                  {t.historyDate}
+                </span>
+                <input
+                  type="date"
+                  value={manualLogDate}
+                  onChange={(event) => setManualLogDate(event.target.value || getDateInputValue())}
+                  className="mobile-input mobile-touch h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold text-slate-800 outline-none transition focus:border-teal-400"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <Search className="h-3.5 w-3.5 text-sky-600" />
+                  {t.searchNumber}
+                </span>
+                <div className="flex gap-2">
+                  <input
+                    value={manualLogSearch}
+                    onChange={(event) => setManualLogSearch(event.target.value)}
+                    placeholder={t.searchPlaceholder}
+                    inputMode="tel"
+                    className="mobile-input mobile-touch h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400"
+                  />
+                  {manualLogSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setManualLogSearch("")}
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-sky-200 hover:text-sky-700"
+                      aria-label={t.clearSearch}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </label>
+            </div>
+
+            <div className="max-h-[28vh] space-y-2 overflow-y-auto sm:max-h-[360px] sm:space-y-3 xl:max-h-[520px]">
+              {isWhatsAppLogView ? (
+                <WhatsAppHistoryPanel
+                  date={manualLogDate}
+                  search={manualLogSearch}
+                  locale={locale}
+                  labels={whatsAppHistoryLabels}
+                  onCountChange={setWhatsAppConversationCount}
+                />
+              ) : (
+                <>
+                  {!isLoadingManualLogs && visibleManualCallLogs.length === 0 && (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-7 text-center text-sm text-slate-500">
+                      {manualLogSearch.replace(/\D/g, "") ? t.noMatch : t.noCallsToday}
+                    </div>
+                  )}
+
+                  {visibleManualCallLogs.map((log) => {
+                const logDuration = getLogDurationSeconds(log);
+                const isRedialingThis = redialingLogId === log.id;
+                const inboundLog = isInboundCallLog(log);
+
+                return (
+                  <motion.div
+                    key={log.id}
+                    className={`max-w-full rounded-xl border p-3 shadow-sm sm:rounded-2xl sm:p-4 ${
+                      inboundLog
+                        ? "border-violet-200 bg-violet-50/70 hover:border-violet-300 hover:shadow-md"
+                        : "border-slate-200 bg-white hover:border-teal-200 hover:shadow-md"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${
+                              inboundLog
+                                ? "border-violet-200 bg-violet-100 text-violet-800"
+                                : "border-teal-200 bg-teal-50 text-teal-800"
+                            }`}
+                          >
+                            {inboundLog ? t.inboundBadge : t.outboundBadge}
+                          </span>
+                        </div>
+                        <p
+                          className={`truncate text-lg font-black text-slate-900 ${inboundLog ? "" : "font-mono"}`}
+                          dir={inboundLog ? "rtl" : "ltr"}
+                        >
+                          {inboundLog ? t.inboundDonorLogTitle : log.phone_number}
+                        </p>
+                        {!inboundLog && (
+                          <p className="mt-1 text-xs text-slate-500" dir="ltr">
+                            {t.viaExt(log.routed_number, log.agent_extension || "-")}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                          inboundLog
+                            ? "border-violet-200 bg-violet-100 text-violet-800"
+                            : "border-sky-100 bg-sky-50 text-sky-700"
+                        }`}
+                      >
+                        {formatDispositionLabel(log.disposition || log.status, isAr)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 text-xs text-slate-600">
+                      <span
+                        className={`rounded-xl border px-3 py-2 ${
+                          inboundLog
+                            ? "border-violet-100 bg-white/80"
+                            : "border-slate-100 bg-slate-50"
+                        }`}
+                      >
+                        {new Date(log.started_at).toLocaleString(locale, {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      <span
+                        className={`inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-mono text-sm font-bold ${
+                          inboundLog
+                            ? "border-violet-200 bg-violet-100 text-violet-800"
+                            : "border-teal-100 bg-teal-50 text-teal-800"
+                        }`}
+                        dir="ltr"
+                        title={t.duration}
+                      >
+                        <Clock3 className="h-3.5 w-3.5 shrink-0" />
+                        {logDuration === null ? "--:--" : formatDuration(logDuration)}
+                      </span>
+                    </div>
+
+                    {!inboundLog && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRedialFromLog(log)}
+                        disabled={isLiveCallBlocking || isSavingManualCall}
+                        className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-3 text-xs font-black text-white shadow-md shadow-teal-200 transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {isRedialingThis ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <PhoneForwarded className="h-4 w-4" />
+                        )}
+                        {isRedialingThis ? t.redialing : t.redial}
+                      </button>
+                    )}
+
+                    {log.notes && (
+                      <p className="mt-3 line-clamp-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                        {log.notes}
+                      </p>
+                    )}
+                  </motion.div>
+                );
+              })}
+                </>
+              )}
+            </div>
+          </div>
+
+          <ManualWhatsAppBox
+            defaultPhone={manualWhatsAppDefaultPhone}
+            leadId={activeCall?.lead.id}
+            agentId={agentProfile.username}
+            agentName={agentProfile.displayName}
+            customerName={manualWhatsAppCustomerName}
+          />
+
+          <div className="mt-3 hidden items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 sm:mt-4 sm:flex sm:rounded-[1.35rem] sm:px-4 sm:py-3">
+            <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2 text-white shadow-sm">
+              <MessageCircle className="h-4 w-4" />
+            </div>
+            <p className="text-xs font-semibold leading-6 text-emerald-900">{t.whatsAppAutoStatus}</p>
+          </div>
+        </motion.div>
       </section>
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
+      {(canHangUp || (activeCall?.endedAt && wrapUpSecondsLeft > 0)) && (
+        <div className="fixed inset-x-0 bottom-0 z-[99990] border-t border-teal-200 bg-white/95 px-4 py-3 shadow-[0_-10px_40px_rgba(15,23,42,0.12)] backdrop-blur-md pb-safe xl:hidden">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-slate-500">
+                {activeCall?.lead.name || t.currentCall}
+              </p>
+              <p className="font-mono text-2xl font-black text-slate-900" dir="ltr">
+                {formatDuration(elapsedSeconds)}
+              </p>
+            </div>
+            {canHangUp && (
+              <button
+                type="button"
+                onClick={handleHangupCall}
+                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-3.5 text-sm font-black text-rose-700 transition active:scale-[0.98]"
+              >
+                <PhoneOff className="h-4 w-4" />
+                {t.hangUp}
+              </button>
+            )}
+          </div>
+          {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
+            <p className="mt-2 text-center text-xs font-bold text-sky-800">
+              {t.wrapUpRemaining(wrapUpSecondsLeft)}
+            </p>
+          )}
+        </div>
+      )}
+
     </div>
   );
 }
-
