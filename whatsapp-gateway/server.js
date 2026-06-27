@@ -13,7 +13,7 @@
 require("dotenv").config();
 
 const express = require("express");
-const { Client, LocalAuth } = require("whatsapp-web.js");
+const { Client, LocalAuth, MessageMedia } = require("whatsapp-web.js");
 const { createClient } = require("@supabase/supabase-js");
 
 const PORT = Number(process.env.PORT || 3020);
@@ -282,21 +282,42 @@ app.post("/send-whatsapp", authMiddleware, async (req, res) => {
       agentId,
       agentName,
       conversationId,
+      mediaBase64,
+      mimeType,
+      filename,
     } = req.body || {};
 
-    if (!to || !message) {
-      return res.status(400).json({ ok: false, error: "to and message are required" });
+    const hasMedia = Boolean(mediaBase64 && mimeType);
+
+    if (!to || (!message && !hasMedia)) {
+      return res.status(400).json({ ok: false, error: "to and message or media are required" });
     }
 
     const normalizedPhone = normalizePhone(to);
     const chatId = String(to).includes("@") ? String(to) : toChatId(normalizedPhone);
 
-    const sent = await client.sendMessage(chatId, String(message));
+    let sent;
+    let bodyForDb = String(message || "").trim();
+
+    if (hasMedia) {
+      const media = new MessageMedia(String(mimeType), String(mediaBase64), filename || undefined);
+      const caption = bodyForDb || undefined;
+      sent = await client.sendMessage(chatId, media, caption ? { caption } : undefined);
+      if (!bodyForDb) {
+        bodyForDb = mimeType.startsWith("image/")
+          ? `[صورة: ${filename || "attachment"}]`
+          : `[ملف: ${filename || "attachment"}]`;
+      }
+    } else {
+      sent = await client.sendMessage(chatId, String(message));
+      bodyForDb = String(message);
+    }
+
     const waMessageId = sent?.id?._serialized || null;
 
     const convId = await saveOutboundMessage({
       customerPhone: normalizedPhone,
-      body: String(message),
+      body: bodyForDb,
       waMessageId,
       conversationId: conversationId || callId || null,
       callId: callId || null,

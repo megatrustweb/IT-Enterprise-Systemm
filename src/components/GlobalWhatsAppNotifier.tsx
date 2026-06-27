@@ -5,6 +5,11 @@ import { Loader2, MessageCircle, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
 import {
+  isSameWhatsAppThread,
+  notifyWhatsAppThreadInbound,
+  registerActiveWhatsAppThread,
+} from "@/lib/whatsapp-active-thread";
+import {
   formatWhatsAppPhoneLabel,
   isWhatsAppLidPhone,
   normalizeWhatsAppPhone,
@@ -149,6 +154,7 @@ export function GlobalWhatsAppNotifier() {
   const shownMessageIdsRef = useRef<Record<string, boolean>>({});
   const lastSeenAtRef = useRef<string>(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
   const chatHistoryEndRef = useRef<HTMLDivElement | null>(null);
+  const activeMessageRef = useRef<InboundMessage | null>(null);
 
   useEffect(() => {
     shownMessageIdsRef.current = loadShownIds();
@@ -159,6 +165,20 @@ export function GlobalWhatsAppNotifier() {
       setNotificationPermission("unsupported");
     }
   }, []);
+
+  useEffect(() => {
+    activeMessageRef.current = activeMessage;
+  }, [activeMessage]);
+
+  useEffect(() => {
+    if (activeMessage?.customer_phone) {
+      registerActiveWhatsAppThread("popup", activeMessage.customer_phone);
+      return () => registerActiveWhatsAppThread("popup", null);
+    }
+
+    registerActiveWhatsAppThread("popup", null);
+    return undefined;
+  }, [activeMessage?.customer_phone]);
 
   const unreadCount = messages.length;
 
@@ -206,6 +226,47 @@ export function GlobalWhatsAppNotifier() {
     [playNotificationSound, showBrowserNotification],
   );
 
+  const loadChatHistory = useCallback(
+    async (phone: string, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setIsLoadingHistory(true);
+        setHistoryError(null);
+        setChatHistory([]);
+      }
+
+      try {
+        const response = await fetch(
+          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
+          { cache: "no-store" },
+        );
+        const result = await response.json();
+
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || t.historyFailed);
+        }
+
+        const incoming = Array.isArray(result.messages) ? result.messages : [];
+        setChatHistory((prev) => {
+          if (!options?.silent) return incoming;
+          if (incoming.length === 0) return prev;
+          return incoming;
+        });
+      } catch (error: unknown) {
+        if (!options?.silent) {
+          setHistoryError(error instanceof Error ? error.message : t.historyFailed);
+        }
+      } finally {
+        if (!options?.silent) {
+          setIsLoadingHistory(false);
+        }
+      }
+    },
+    [t.historyFailed],
+  );
+
+  const loadChatHistoryRef = useRef(loadChatHistory);
+  loadChatHistoryRef.current = loadChatHistory;
+
   useEffect(() => {
     let stopped = false;
 
@@ -243,14 +304,27 @@ export function GlobalWhatsAppNotifier() {
 
           if (!customerPhone) continue;
 
-          shownMessageIdsRef.current[msg.id] = true;
-          saveShownIds(shownMessageIdsRef.current);
-
           const msgTime = new Date(msg.created_at).getTime();
           const lastSeenTime = new Date(lastSeenAtRef.current).getTime();
           if (msgTime > lastSeenTime) {
             lastSeenAtRef.current = msg.created_at;
           }
+
+          if (isSameWhatsAppThread(customerPhone)) {
+            shownMessageIdsRef.current[msg.id] = true;
+            saveShownIds(shownMessageIdsRef.current);
+            notifyWhatsAppThreadInbound(customerPhone);
+
+            const openPopup = activeMessageRef.current;
+            if (openPopup && isSameWhatsAppThread(openPopup.customer_phone)) {
+              void loadChatHistoryRef.current(openPopup.customer_phone, { silent: true });
+              void markConversationRead(msg.conversation_id);
+            }
+            continue;
+          }
+
+          shownMessageIdsRef.current[msg.id] = true;
+          saveShownIds(shownMessageIdsRef.current);
 
           addInboundMessage({
             ...msg,
@@ -277,37 +351,12 @@ export function GlobalWhatsAppNotifier() {
     };
   }, [addInboundMessage]);
 
-  const loadChatHistory = useCallback(
-    async (phone: string) => {
-      setIsLoadingHistory(true);
-      setHistoryError(null);
-      setChatHistory([]);
-
-      try {
-        const response = await fetch(
-          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
-          { cache: "no-store" },
-        );
-        const result = await response.json();
-
-        if (!response.ok || !result.ok) {
-          throw new Error(result.error || t.historyFailed);
-        }
-
-        setChatHistory(Array.isArray(result.messages) ? result.messages : []);
-      } catch (error: unknown) {
-        setHistoryError(error instanceof Error ? error.message : t.historyFailed);
-      } finally {
-        setIsLoadingHistory(false);
-      }
-    },
-    [t.historyFailed],
-  );
-
   useEffect(() => {
     if (!activeMessage?.customer_phone) {
-      setChatHistory([]);
-      setHistoryError(null);
+      if (!activeMessage) {
+        setChatHistory([]);
+        setHistoryError(null);
+      }
       return;
     }
 

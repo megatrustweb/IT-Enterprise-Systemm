@@ -355,6 +355,11 @@ const pageCopy = {
     whatsAppSendReply: "إرسال",
     whatsAppSending: "جاري الإرسال...",
     whatsAppReplyFailed: "فشل إرسال الرسالة",
+    whatsAppAttachFile: "إرفاق ملف",
+    whatsAppRemoveAttachment: "إزالة المرفق",
+    whatsAppMediaUnsupported:
+      "نوع الملف غير مدعوم. يُسمح بالصور (JPG, PNG, WebP, GIF) وPDF وWord وExcel وTXT.",
+    whatsAppMediaTooLarge: "حجم الملف أكبر من 16MB — الحد الأقصى المسموح به في واتساب.",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -475,6 +480,11 @@ const pageCopy = {
     whatsAppSendReply: "Send",
     whatsAppSending: "Sending...",
     whatsAppReplyFailed: "Failed to send message",
+    whatsAppAttachFile: "Attach file",
+    whatsAppRemoveAttachment: "Remove attachment",
+    whatsAppMediaUnsupported:
+      "Unsupported file type. Allowed: images (JPG, PNG, WebP, GIF), PDF, Word, Excel, TXT.",
+    whatsAppMediaTooLarge: "File exceeds 16MB — WhatsApp maximum allowed size.",
   },
 } as const;
 
@@ -1564,6 +1574,10 @@ export default function BirdieCallCenterPage() {
       sendReply: t.whatsAppSendReply,
       sending: t.whatsAppSending,
       replyFailed: t.whatsAppReplyFailed,
+      attachFile: t.whatsAppAttachFile,
+      removeAttachment: t.whatsAppRemoveAttachment,
+      mediaUnsupported: t.whatsAppMediaUnsupported,
+      mediaTooLarge: t.whatsAppMediaTooLarge,
     }),
     [t],
   );
