@@ -350,6 +350,11 @@ const pageCopy = {
     whatsAppConversationTitle: "سجل المحادثة",
     whatsAppIdLabel: "WhatsApp ID",
     whatsAppClose: "إغلاق",
+    whatsAppReplyPlaceholder: "اكتب رسالتك هنا...",
+    whatsAppReplyLabel: "رسالتك",
+    whatsAppSendReply: "إرسال",
+    whatsAppSending: "جاري الإرسال...",
+    whatsAppReplyFailed: "فشل إرسال الرسالة",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -465,6 +470,11 @@ const pageCopy = {
     whatsAppConversationTitle: "Conversation History",
     whatsAppIdLabel: "WhatsApp ID",
     whatsAppClose: "Close",
+    whatsAppReplyPlaceholder: "Type your message here...",
+    whatsAppReplyLabel: "Your message",
+    whatsAppSendReply: "Send",
+    whatsAppSending: "Sending...",
+    whatsAppReplyFailed: "Failed to send message",
   },
 } as const;
 
@@ -1549,6 +1559,11 @@ export default function BirdieCallCenterPage() {
       conversationTitle: t.whatsAppConversationTitle,
       whatsAppId: t.whatsAppIdLabel,
       close: t.whatsAppClose,
+      replyPlaceholder: t.whatsAppReplyPlaceholder,
+      replyLabel: t.whatsAppReplyLabel,
+      sendReply: t.whatsAppSendReply,
+      sending: t.whatsAppSending,
+      replyFailed: t.whatsAppReplyFailed,
     }),
     [t],
   );

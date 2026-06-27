@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, X } from "lucide-react";
+import { sendManualWhatsApp } from "@/lib/whatsappClient";
 import { isWhatsAppLidPhone } from "@/lib/whatsappPhoneUtils";
 
 type ConversationSummary = {
@@ -38,6 +39,11 @@ type WhatsAppHistoryLabels = {
   conversationTitle: string;
   whatsAppId: string;
   close: string;
+  replyPlaceholder: string;
+  replyLabel: string;
+  sendReply: string;
+  sending: string;
+  replyFailed: string;
 };
 
 type WhatsAppHistoryPanelProps = {
@@ -70,6 +76,11 @@ export function WhatsAppHistoryPanel({
   const [threadMessages, setThreadMessages] = useState<ThreadMessage[]>([]);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const searchDigits = search.replace(/\D/g, "");
 
@@ -111,35 +122,108 @@ export function WhatsAppHistoryPanel({
     onCountChange?.(conversations.length);
   }, [conversations.length, onCountChange]);
 
+  const loadThreadMessages = useCallback(
+    async (phone: string, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setIsLoadingThread(true);
+        setThreadError(null);
+      }
+
+      try {
+        const response = await fetch(
+          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
+          { cache: "no-store" },
+        );
+        const result = await response.json();
+
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || labels.loadFailed);
+        }
+
+        const incoming = Array.isArray(result.messages) ? result.messages : [];
+        setThreadMessages((prev) => {
+          if (!options?.silent) return incoming;
+          if (incoming.length === 0) return prev;
+          return incoming;
+        });
+      } catch (error: unknown) {
+        if (!options?.silent) {
+          setThreadError(error instanceof Error ? error.message : labels.loadFailed);
+        }
+      } finally {
+        if (!options?.silent) {
+          setIsLoadingThread(false);
+        }
+      }
+    },
+    [labels.loadFailed],
+  );
+
+  useEffect(() => {
+    if (!activePhone) return;
+
+    const interval = window.setInterval(() => {
+      void loadThreadMessages(activePhone, { silent: true });
+    }, 3000);
+
+    return () => window.clearInterval(interval);
+  }, [activePhone, loadThreadMessages]);
+
+  useEffect(() => {
+    if (!activePhone || isLoadingThread) return;
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activePhone, threadMessages, isLoadingThread]);
+
   async function openConversation(phone: string) {
     setActivePhone(phone);
     setThreadMessages([]);
     setThreadError(null);
-    setIsLoadingThread(true);
-
-    try {
-      const response = await fetch(
-        `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
-        { cache: "no-store" },
-      );
-      const result = await response.json();
-
-      if (!response.ok || !result.ok) {
-        throw new Error(result.error || labels.loadFailed);
-      }
-
-      setThreadMessages(Array.isArray(result.messages) ? result.messages : []);
-    } catch (error: unknown) {
-      setThreadError(error instanceof Error ? error.message : labels.loadFailed);
-    } finally {
-      setIsLoadingThread(false);
-    }
+    setReplyText("");
+    setSendError(null);
+    await loadThreadMessages(phone);
   }
 
   function closeConversation() {
     setActivePhone(null);
     setThreadMessages([]);
     setThreadError(null);
+    setReplyText("");
+    setSendError(null);
+  }
+
+  async function handleSendReply() {
+    if (!activePhone || !replyText.trim()) return;
+
+    const outgoingBody = replyText.trim();
+
+    try {
+      setIsSending(true);
+      setSendError(null);
+
+      await sendManualWhatsApp({
+        phone: activePhone,
+        message: outgoingBody,
+      });
+
+      setReplyText("");
+      setThreadMessages((prev) => [
+        ...prev,
+        {
+          id: `local-${Date.now()}`,
+          customer_phone: activePhone,
+          body: outgoingBody,
+          created_at: new Date().toISOString(),
+          direction: "outbound",
+          status: "sent",
+        },
+      ]);
+
+      void loadThreadMessages(activePhone, { silent: true });
+    } catch (error: unknown) {
+      setSendError(error instanceof Error ? error.message : labels.replyFailed);
+    } finally {
+      setIsSending(false);
+    }
   }
 
   if (isLoading) {
@@ -322,18 +406,59 @@ export function WhatsAppHistoryPanel({
                       </div>
                     );
                   })}
+                  <div ref={chatEndRef} />
                 </div>
               )}
             </div>
 
-            <div className="border-t border-emerald-100 px-5 py-4">
-              <button
-                type="button"
-                onClick={closeConversation}
-                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-              >
-                {labels.close}
-              </button>
+            <div className="space-y-3 border-t border-emerald-100 px-5 py-4">
+              <div>
+                <label
+                  htmlFor="whatsapp-history-reply"
+                  className="mb-1.5 block text-xs font-bold text-slate-600"
+                >
+                  {labels.replyLabel}
+                </label>
+                <textarea
+                  id="whatsapp-history-reply"
+                  value={replyText}
+                  onChange={(event) => setReplyText(event.target.value)}
+                  placeholder={labels.replyPlaceholder}
+                  dir="auto"
+                  rows={3}
+                  className="min-h-[88px] w-full resize-none rounded-xl border border-emerald-200 bg-white px-4 py-3 text-base leading-relaxed text-slate-900 caret-emerald-600 placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+                />
+              </div>
+
+              {sendError && (
+                <div className="text-sm font-medium text-rose-600">{sendError}</div>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={isSending || !replyText.trim()}
+                  onClick={() => void handleSendReply()}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3 text-sm font-bold text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isSending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {labels.sending}
+                    </>
+                  ) : (
+                    labels.sendReply
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={closeConversation}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  {labels.close}
+                </button>
+              </div>
             </div>
           </div>
         </div>
