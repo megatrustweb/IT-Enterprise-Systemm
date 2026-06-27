@@ -17,10 +17,19 @@ export async function sendWhatsAppAfterCall(payload: SendWhatsAppPayload) {
     body: JSON.stringify(payload),
   });
 
-  const result = await response.json();
+  const text = await response.text();
+  let result: { ok?: boolean; error?: string } | null = null;
 
-  if (!response.ok || !result.ok) {
-    throw new Error(result.error || "Failed to send WhatsApp message");
+  try {
+    result = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(
+      `WhatsApp API returned non-JSON response (${response.status}): ${text.slice(0, 200)}`,
+    );
+  }
+
+  if (!response.ok || !result?.ok) {
+    throw new Error(result?.error || "Failed to send WhatsApp message");
   }
 
   return result;

@@ -794,6 +794,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
   const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-egy");
+  const isBirdieAgentPage = pathname.startsWith("/dashboard/agent");
+  const isLightWorkspacePage = isCallCenterEgyPage || isBirdieAgentPage;
+
+  const workspaceMainClass = isCallCenterEgyPage
+    ? "overflow-x-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800"
+    : isBirdieAgentPage
+      ? "overflow-x-hidden bg-[#f5f7fb] text-slate-800"
+      : "bg-transparent text-slate-100";
 
   const markNotificationsAsRead = () => {
     setIsNotificationsOpen((current) => !current);
@@ -833,12 +841,19 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   return (
     <main 
-      className={`relative min-h-screen ${isCallCenterEgyPage ? "overflow-x-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800" : "bg-transparent text-slate-100"}`}
+      className={`relative min-h-screen ${workspaceMainClass}`}
       dir={language === "ar" ? "rtl" : "ltr"}
     >
-      {isCallCenterEgyPage && (
+      {isLightWorkspacePage && (
         <>
-          <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_18%_20%,rgba(45,212,191,0.18),transparent_34%),radial-gradient(circle_at_82%_12%,rgba(251,146,60,0.16),transparent_30%),radial-gradient(circle_at_50%_90%,rgba(56,189,248,0.14),transparent_36%)]" />
+          <div
+            className={`pointer-events-none fixed inset-0 z-0 ${
+              isBirdieAgentPage
+                ? "bg-[radial-gradient(circle_at_15%_18%,rgba(21,101,192,0.12),transparent_32%),radial-gradient(circle_at_85%_10%,rgba(21,101,192,0.08),transparent_28%),radial-gradient(circle_at_50%_92%,rgba(250,204,21,0.07),transparent_34%)]"
+                : "bg-[radial-gradient(circle_at_18%_20%,rgba(45,212,191,0.18),transparent_34%),radial-gradient(circle_at_82%_12%,rgba(251,146,60,0.16),transparent_30%),radial-gradient(circle_at_50%_90%,rgba(56,189,248,0.14),transparent_36%)]"
+            }`}
+          />
+          {isCallCenterEgyPage && (
           <div
             className="pointer-events-none fixed inset-0 z-0 opacity-[0.05]"
             style={{
@@ -848,21 +863,26 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               backgroundSize: "cover",
             }}
           />
+          )}
         </>
       )}
       <div className="relative z-10 mx-auto flex min-h-screen w-full min-w-0 max-w-[1600px] flex-col gap-3 overflow-x-hidden p-2 pb-safe sm:gap-5 sm:p-3 lg:flex-row lg:p-6">
-        <aside className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/85 text-slate-800 shadow-[0_20px_50px_rgba(15,23,42,0.08)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
+        <aside className={`${isLightWorkspacePage ? "border border-slate-200/80 bg-white/85 text-slate-800 shadow-[0_20px_50px_rgba(15,23,42,0.08)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
           <Link
             href="/"
             className={`group mb-8 flex items-center gap-3 rounded-2xl border p-3 transition-all duration-300 ${
-              isCallCenterEgyPage
-                ? "border-slate-200/80 bg-white shadow-sm hover:border-teal-300 hover:bg-teal-50/60"
+              isLightWorkspacePage
+                ? isBirdieAgentPage
+                  ? "border-slate-200/80 bg-white shadow-sm hover:border-blue-300 hover:bg-blue-50/60"
+                  : "border-slate-200/80 bg-white shadow-sm hover:border-teal-300 hover:bg-teal-50/60"
                 : "border-white/10 bg-slate-900/35 hover:border-cyan-300/50 hover:bg-cyan-500/10 hover:shadow-[0_0_24px_rgba(34,211,238,0.18)]"
             }`}
           >
             <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl p-2 transition-transform duration-300 group-hover:scale-105 ${
-              isCallCenterEgyPage
-                ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm"
+              isLightWorkspacePage
+                ? isBirdieAgentPage
+                  ? "border border-blue-200/70 bg-gradient-to-br from-blue-50 to-white shadow-sm"
+                  : "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm"
                 : "border border-cyan-300/30 bg-slate-950/60 shadow-[0_0_22px_rgba(34,211,238,0.16)]"
             }`}>
               <Image
@@ -876,14 +896,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
             </div>
             <div className="min-w-0">
               <p className={`truncate text-xl font-black tracking-tight ${
-                isCallCenterEgyPage
+                isLightWorkspacePage
                   ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent"
                   : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"
               }`}>
                 MegaMatrix
               </p>
               <p className={`mt-0.5 font-mono text-[10px] uppercase tracking-[0.22em] ${
-                isCallCenterEgyPage ? "text-teal-600/90" : "text-cyan-300/80"
+                isLightWorkspacePage ? "text-teal-600/90" : "text-cyan-300/80"
               }`}>
                 Ops Center
               </p>
@@ -893,15 +913,21 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           <div
             dir={language === "ar" ? "rtl" : "ltr"}
             className={`mb-5 inline-flex w-full items-center justify-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${
-            isCallCenterEgyPage
-              ? "border-teal-200 bg-teal-50 text-teal-800"
-              : "border-cyan-300/30 bg-cyan-500/10 text-cyan-200"
+            isBirdieAgentPage
+              ? "border-blue-200 bg-blue-50 text-blue-800"
+              : isLightWorkspacePage
+                ? "border-teal-200 bg-teal-50 text-teal-800"
+                : "border-cyan-300/30 bg-cyan-500/10 text-cyan-200"
           }`}>
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             {isCallCenterEgyPage
               ? language === "ar"
                 ? "منصة مركز اتصال سند"
                 : "Sanad Call Center Platform"
+              : isBirdieAgentPage
+                ? language === "ar"
+                  ? "بيردي — داش كام برو السعودية"
+                  : "Birdie Dash Cam Pro — KSA"
               : t.platformModules}
           </div>
 
@@ -915,25 +941,33 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   href={item.href}
                   className={`group flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm transition-all duration-300 ${
                     isActive
-                      ? isCallCenterEgyPage
-                        ? "border-teal-300 bg-teal-50 text-teal-950 shadow-sm"
-                        : item.activeClass
-                      : isCallCenterEgyPage
-                        ? "border-slate-200 bg-white text-slate-800 hover:border-teal-200 hover:bg-teal-50/70"
-                        : `border-white/10 bg-slate-900/35 text-slate-200 ${item.hoverClass}`
+                      ? isBirdieAgentPage
+                        ? "border-blue-300 bg-blue-50 text-blue-950 shadow-sm"
+                        : isLightWorkspacePage
+                          ? "border-teal-300 bg-teal-50 text-teal-950 shadow-sm"
+                          : item.activeClass
+                      : isBirdieAgentPage
+                        ? "border-slate-200 bg-white text-slate-800 hover:border-blue-200 hover:bg-blue-50/70"
+                        : isLightWorkspacePage
+                          ? "border-slate-200 bg-white text-slate-800 hover:border-teal-200 hover:bg-teal-50/70"
+                          : `border-white/10 bg-slate-900/35 text-slate-200 ${item.hoverClass}`
                   }`}
                 >
                   <Icon
                     className={`h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110 ${
-                      isCallCenterEgyPage
+                      isBirdieAgentPage
                         ? isActive
-                          ? "text-teal-700"
-                          : "text-teal-600"
-                        : item.iconClass
+                          ? "text-blue-700"
+                          : "text-blue-600"
+                        : isLightWorkspacePage
+                          ? isActive
+                            ? "text-teal-700"
+                            : "text-teal-600"
+                          : item.iconClass
                     }`}
                   />
                   <span className="min-w-0">
-                    <span className={`block leading-tight ${isCallCenterEgyPage ? "text-sm font-bold" : "font-medium"}`}>
+                    <span className={`block leading-tight ${isLightWorkspacePage ? "text-sm font-bold" : "font-medium"}`}>
                       {item.href === "/dashboard/subscriptions"
                         ? language === "ar"
                           ? "الاشتراكات والفواتير"
@@ -977,7 +1011,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                           : t[item.labelKey as keyof typeof t]}
                     </span>
                     <span className={`mt-1 block text-xs leading-snug ${
-                      isCallCenterEgyPage ? "font-medium text-slate-600" : "text-[11px] text-slate-400"
+                      isLightWorkspacePage ? "font-medium text-slate-600" : "text-[11px] text-slate-400"
                     }`}>
                       {item.href === "/dashboard/taskedin-migration"
                         ? language === "ar"
@@ -1030,9 +1064,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           transition={{ duration: 0.3 }}
           className="min-w-0 w-full max-w-full flex-1 overflow-x-hidden"
         >
-          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-3 grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2 sm:mb-5 sm:flex sm:flex-wrap sm:gap-3 sm:rounded-2xl sm:px-3 sm:py-3 lg:rounded-3xl lg:px-5`}>
+          <div className={`${isLightWorkspacePage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-3 grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2 sm:mb-5 sm:flex sm:flex-wrap sm:gap-3 sm:rounded-2xl sm:px-3 sm:py-3 lg:rounded-3xl lg:px-5`}>
             <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:gap-3">
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg p-1 sm:h-10 sm:w-10 sm:rounded-xl sm:p-1.5 lg:h-11 lg:w-11 lg:rounded-2xl lg:p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg p-1 sm:h-10 sm:w-10 sm:rounded-xl sm:p-1.5 lg:h-11 lg:w-11 lg:rounded-2xl lg:p-2 ${isBirdieAgentPage ? "border border-blue-200/70 bg-gradient-to-br from-blue-50 to-white shadow-sm" : isLightWorkspacePage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
                 <Image
                   src="/mega-trust-logo.png"
                   alt="MegaTrust Group logo"
@@ -1043,26 +1077,30 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 />
               </div>
               <div className="min-w-0">
-                <p className={`truncate text-sm font-black tracking-tight sm:text-base lg:text-lg ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
-                  {isCallCenterEgyPage ? (language === "ar" ? "سند — مركز الاتصال" : "Sanad Call Center") : "MegaMatrix"}
+                <p className={`truncate text-sm font-black tracking-tight sm:text-base lg:text-lg ${isBirdieAgentPage ? "bg-gradient-to-r from-blue-800 via-blue-700 to-blue-600 bg-clip-text text-transparent" : isLightWorkspacePage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
+                  {isCallCenterEgyPage
+                    ? (language === "ar" ? "سند — مركز الاتصال" : "Sanad Call Center")
+                    : isBirdieAgentPage
+                      ? (language === "ar" ? "بيردي — مركز الاتصال" : "Birdie Call Center")
+                      : "MegaMatrix"}
                 </p>
-                <p className={`truncate text-[10px] font-semibold text-slate-500 sm:hidden ${isCallCenterEgyPage ? "" : "hidden"}`}>
+                <p className={`truncate text-[10px] font-semibold text-slate-500 sm:hidden ${isLightWorkspacePage ? "" : "hidden"}`}>
                   {displayName}
                 </p>
-                <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isCallCenterEgyPage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
-                  Ops Center
+                <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isBirdieAgentPage ? "text-blue-600/80" : isLightWorkspacePage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
+                  {isBirdieAgentPage ? "birdie KSA" : "Ops Center"}
                 </p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1 sm:ms-auto sm:gap-2 lg:gap-3">
-              <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isCallCenterEgyPage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
-                <UserCircle2 className={`h-5 w-5 shrink-0 ${isCallCenterEgyPage ? "text-teal-600" : "text-cyan-300"}`} />
+              <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isLightWorkspacePage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
+                <UserCircle2 className={`h-5 w-5 shrink-0 ${isBirdieAgentPage ? "text-blue-600" : isLightWorkspacePage ? "text-teal-600" : "text-cyan-300"}`} />
                 <div className="min-w-0">
-                  <p className={`max-w-48 truncate text-sm font-bold ${isCallCenterEgyPage ? "text-slate-800" : "text-slate-100"}`}>
+                  <p className={`max-w-48 truncate text-sm font-bold ${isLightWorkspacePage ? "text-slate-800" : "text-slate-100"}`}>
                     {displayName}
                   </p>
-                  <p className={`max-w-48 truncate text-[10px] uppercase tracking-[0.14em] ${isCallCenterEgyPage ? "text-slate-500" : "text-slate-400"}`}>
+                  <p className={`max-w-48 truncate text-[10px] uppercase tracking-[0.14em] ${isLightWorkspacePage ? "text-slate-500" : "text-slate-400"}`}>
                     {displayTitle}
                   </p>
                 </div>
@@ -1073,9 +1111,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 onClick={() => setIsOutboundDirectoryOpen(true)}
                 title={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
                 className={`group inline-flex mobile-touch items-center justify-center gap-2 rounded-xl px-3 transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
-                  isCallCenterEgyPage
-                    ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
-                    : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
+                  isBirdieAgentPage
+                    ? "border border-blue-200/80 bg-blue-50 text-blue-800 shadow-sm hover:border-blue-300 hover:bg-blue-100"
+                    : isLightWorkspacePage
+                      ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
+                      : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
                 }`}
                 aria-label={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
               >
@@ -1091,9 +1131,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   onClick={markNotificationsAsRead}
                   title={language === "en" ? "Notifications" : "الإشعارات"}
                   className={`group relative inline-flex mobile-touch h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
-                    isCallCenterEgyPage
-                      ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
-                      : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-cyan-100"
+                    isBirdieAgentPage
+                      ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                      : isLightWorkspacePage
+                        ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                        : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-cyan-100"
                   }`}
                   aria-label={language === "en" ? "Notifications" : "الإشعارات"}
                 >
@@ -1164,13 +1206,13 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 )}
               </div>
 
-              <LanguageSwitcher variant={isCallCenterEgyPage ? "light" : "dark"} />
+              <LanguageSwitcher variant={isLightWorkspacePage ? "light" : "dark"} />
               <button
                 type="button"
                 onClick={handleLogout}
                 title={language === "en" ? "Logout" : "تسجيل الخروج"}
                 className={`group inline-flex mobile-touch items-center gap-2 rounded-xl px-3 text-sm font-medium transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
-                  isCallCenterEgyPage
+                  isLightWorkspacePage
                     ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-rose-500/30 hover:bg-rose-950/20 hover:text-rose-100"
                 }`}
@@ -1186,13 +1228,13 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           {isOutboundDirectoryOpen && (
             <div
               className={`fixed inset-0 z-[2147483000] flex justify-center overflow-y-auto p-4 backdrop-blur-xl sm:p-6 ${
-                isCallCenterEgyPage ? "items-start bg-slate-900/35 pt-4 sm:pt-5" : "items-center bg-black/80"
+                isLightWorkspacePage ? "items-start bg-slate-900/35 pt-4 sm:pt-5" : "items-center bg-black/80"
               }`}
               onClick={() => setIsOutboundDirectoryOpen(false)}
             >
               <div
                 className={`w-full max-w-5xl overflow-hidden rounded-3xl border ${
-                  isCallCenterEgyPage
+                  isLightWorkspacePage
                     ? "max-h-[min(88vh,calc(100vh-2rem))] border-slate-200/90 bg-white/95 shadow-[0_28px_80px_rgba(15,23,42,0.18)]"
                     : "max-h-[88vh] border-emerald-300/30 bg-slate-950/95 shadow-[0_0_90px_rgba(16,185,129,0.34)]"
                 }`}
@@ -1202,7 +1244,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 {(() => {
                   const directoryCopy = internalDirectoryModalCopy[language];
                   const sourceExtension = getSessionSipExtension(sessionUsername);
-                  const badgeLabel = isCallCenterEgyPage
+                  const badgeLabel = isLightWorkspacePage
                     ? directoryCopy.badgeSanad
                     : directoryCopy.badgeDefault;
 
@@ -1210,7 +1252,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     <>
                 <div
                   className={`flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between ${
-                    isCallCenterEgyPage
+                    isLightWorkspacePage
                       ? "border-slate-200 bg-gradient-to-r from-teal-50 via-white to-orange-50"
                       : "border-white/10 bg-gradient-to-l from-emerald-500/10 via-cyan-500/5 to-transparent"
                   }`}
@@ -1218,7 +1260,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   <div>
                     <p
                       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] ${
-                        isCallCenterEgyPage
+                        isLightWorkspacePage
                           ? "border-teal-200 bg-teal-50 text-teal-800"
                           : "border-emerald-300/30 bg-emerald-500/10 font-mono tracking-[0.24em] text-emerald-200"
                       }`}
@@ -1228,14 +1270,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     </p>
                     <h2
                       className={`mt-3 text-2xl font-black ${
-                        isCallCenterEgyPage ? "text-slate-900" : "text-white"
+                        isLightWorkspacePage ? "text-slate-900" : "text-white"
                       }`}
                     >
                       {directoryCopy.title(sourceExtension)}
                     </h2>
                     <p
                       className={`mt-1 text-sm ${
-                        isCallCenterEgyPage ? "text-slate-600" : "text-slate-400"
+                        isLightWorkspacePage ? "text-slate-600" : "text-slate-400"
                       }`}
                     >
                       {directoryCopy.subtitle}
@@ -1245,7 +1287,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     type="button"
                     onClick={() => setIsOutboundDirectoryOpen(false)}
                     className={`rounded-2xl border px-4 py-2 text-sm font-bold transition ${
-                      isCallCenterEgyPage
+                      isLightWorkspacePage
                         ? "border-slate-200 bg-white text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                         : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-rose-300/40 hover:bg-rose-500/10 hover:text-rose-100"
                     }`}
@@ -1266,7 +1308,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     <section
                       key={group.title}
                       className={`rounded-3xl border p-4 ${
-                        isCallCenterEgyPage
+                        isLightWorkspacePage
                           ? "border-slate-200 bg-slate-50/80"
                           : "border-white/10 bg-white/[0.035]"
                       }`}
@@ -1275,14 +1317,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                         <div>
                           <h3
                             className={`text-base font-black ${
-                              isCallCenterEgyPage ? "text-slate-900" : "text-white"
+                              isLightWorkspacePage ? "text-slate-900" : "text-white"
                             }`}
                           >
                             {groupCopy.title}
                           </h3>
                           <p
                             className={`text-xs ${
-                              isCallCenterEgyPage ? "text-slate-600" : "text-slate-400"
+                              isLightWorkspacePage ? "text-slate-600" : "text-slate-400"
                             }`}
                           >
                             {groupCopy.subtitle}
@@ -1290,7 +1332,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                         </div>
                         <span
                           className={`w-fit rounded-full border px-2.5 py-1 text-[10px] font-bold ${
-                            isCallCenterEgyPage
+                            isLightWorkspacePage
                               ? "border-teal-200 bg-teal-50 text-teal-800"
                               : "border-cyan-300/25 bg-cyan-500/10 text-cyan-100"
                           }`}
@@ -1304,7 +1346,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                           <div
                             key={`${group.title}-${item.ext}`}
                             className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
-                              isCallCenterEgyPage
+                              isLightWorkspacePage
                                 ? "border-slate-200 bg-white hover:border-teal-200 hover:bg-teal-50/60 hover:shadow-sm"
                                 : "border-slate-700/70 bg-slate-950/70 hover:border-emerald-300/40 hover:bg-emerald-500/10"
                             }`}
@@ -1312,14 +1354,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                             <div className="min-w-0">
                               <p
                                 className={`truncate text-sm font-black ${
-                                  isCallCenterEgyPage ? "text-slate-900" : "text-slate-100"
+                                  isLightWorkspacePage ? "text-slate-900" : "text-slate-100"
                                 }`}
                               >
                                 {item.name}
                               </p>
                               <p
                                 className={`mt-1 font-mono text-xs ${
-                                  isCallCenterEgyPage ? "text-teal-700" : "text-emerald-300"
+                                  isLightWorkspacePage ? "text-teal-700" : "text-emerald-300"
                                 }`}
                                 dir="ltr"
                               >
@@ -1330,7 +1372,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                               type="button"
                               onClick={() => startOutboundCall(item)}
                               className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-black transition hover:-translate-y-0.5 ${
-                                isCallCenterEgyPage
+                                isLightWorkspacePage
                                   ? "border-teal-200 bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-sm hover:brightness-105"
                                   : "border-emerald-300/40 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_rgba(16,185,129,0.16)] hover:bg-emerald-500/25"
                               }`}
@@ -1353,9 +1395,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           )}
           <InboundCallReceiver
             showPanel={false}
-            incomingEnabled={!isCallCenterEgyOnlyUser || isCallCenterEgyPage}
-            suppressCallModal={isCallCenterEgyPage}
-            inboundModalVariant={isCallCenterEgyPage ? "light" : "dark"}
+            incomingEnabled={!isCallCenterEgyOnlyUser || isLightWorkspacePage}
+            suppressCallModal={isLightWorkspacePage}
+            inboundModalVariant={isLightWorkspacePage ? "light" : "dark"}
           />
           {children}
         </motion.section>
