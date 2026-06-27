@@ -27,7 +27,13 @@ import {
   type CallCenterAgentProfile,
 } from "@/lib/call-center-agents";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase";
+import {
+  countManualCallsForDay,
+  createManualCallLog,
+  fetchManualCallLogs,
+  findLatestManualCallByPhone,
+  patchManualCallLog,
+} from "@/lib/call-center-manual-calls-client";
 import {
   resolveWhatsAppCustomerName,
   sendWhatsAppAfterCall,
@@ -563,6 +569,7 @@ export default function CallCenterEgyPage() {
   const [activeCallMeBackReminder, setActiveCallMeBackReminder] =
     useState<CallMeBackReminder | null>(null);
   const [isCallMeBackDialing, setIsCallMeBackDialing] = useState(false);
+  const [dbSaveError, setDbSaveError] = useState<string | null>(null);
   const currentCallConnectedRef = useRef(false);
   const inboundSessionLogIdRef = useRef<string | null>(null);
   const whatsappSentForCallRef = useRef<Record<string, boolean>>({});
@@ -786,24 +793,6 @@ export default function CallCenterEgyPage() {
         const phoneNumber = callerDigits || callerExt;
         const startedAt = new Date().toISOString();
 
-        const { data, error } = await supabase
-          .from("call_center_manual_calls")
-          .insert({
-            agent_username: agentProfile.username,
-            agent_display_name: agentProfile.displayName,
-            agent_extension: agentExtension || null,
-            phone_number: phoneNumber,
-            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
-            status: "Dialed",
-            notes:
-              detail.callerName && detail.callerName !== callerExt
-                ? `${t.callerLabel}: ${detail.callerName}`
-                : null,
-            started_at: startedAt,
-          })
-          .select("*")
-          .single();
-
         const bootstrapInboundSession = (
           manualLogId: string,
           notes: string | null,
@@ -829,13 +818,29 @@ export default function CallCenterEgyPage() {
           setCallNotes(notes || "");
         };
 
-        if (error) {
+        let savedLog: ManualCallLog;
+        try {
+          savedLog = (await createManualCallLog({
+            agent_username: agentProfile.username,
+            agent_display_name: agentProfile.displayName,
+            agent_extension: agentExtension || null,
+            phone_number: phoneNumber,
+            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
+            status: "Dialed",
+            notes:
+              detail.callerName && detail.callerName !== callerExt
+                ? `${t.callerLabel}: ${detail.callerName}`
+                : null,
+            started_at: startedAt,
+          })) as ManualCallLog;
+          setDbSaveError(null);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : t.saveCallFailed;
+          setDbSaveError(message);
           console.warn("[Call Center EGY] Unable to save inbound call log.", error);
           bootstrapInboundSession(`pending-inbound-${Date.now()}`, null, phoneNumber);
           return;
         }
-
-        const savedLog = data as ManualCallLog;
 
         const shouldShowInCurrentHistory =
           manualLogSearch.replace(/\D/g, "")
@@ -936,32 +941,27 @@ export default function CallCenterEgyPage() {
       if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
 
       const searchDigits = manualLogSearch.replace(/\D/g, "");
-      const selectedRange = getDateRange(manualLogDate);
-      let query = supabase
-        .from("call_center_manual_calls")
-        .select("*")
-        .eq("agent_username", agentProfile.username)
-        .order("started_at", { ascending: false });
-
-      if (searchDigits) {
-        query = query.ilike("phone_number", `%${searchDigits}%`).limit(100);
-      } else {
-        query = query.gte("started_at", selectedRange.start).lt("started_at", selectedRange.end).limit(100);
-      }
-
       setIsLoadingManualLogs(true);
-      const { data, error } = await query;
 
-      if (!isMounted) return;
+      try {
+        const logs = await fetchManualCallLogs({
+          agentUsername: agentProfile.username,
+          date: searchDigits ? undefined : manualLogDate,
+          search: searchDigits || undefined,
+        });
 
-      if (error) {
+        if (!isMounted) return;
+        setManualCallLogs(logs as ManualCallLog[]);
+        setDbSaveError(null);
+      } catch (error) {
+        if (!isMounted) return;
+        const message = error instanceof Error ? error.message : t.saveCallFailed;
+        setDbSaveError(message);
         console.warn("[Call Center EGY] Unable to load manual call logs.", error);
         setManualCallLogs([]);
-      } else {
-        setManualCallLogs((data ?? []) as ManualCallLog[]);
+      } finally {
+        if (isMounted) setIsLoadingManualLogs(false);
       }
-
-      setIsLoadingManualLogs(false);
     };
 
     void loadManualCallLogs();
@@ -973,25 +973,18 @@ export default function CallCenterEgyPage() {
   const persistCallDuration = async (manualLogId: string, durationSeconds: number) => {
     if (manualLogId.startsWith("pending-")) return;
 
-    const endedAt = new Date().toISOString();
-    const { data, error } = await supabase
-      .from("call_center_manual_calls")
-      .update({
+    try {
+      const data = (await patchManualCallLog(manualLogId, {
         duration_seconds: durationSeconds,
-        ended_at: endedAt,
-      })
-      .eq("id", manualLogId)
-      .select("*")
-      .single();
+        ended_at: new Date().toISOString(),
+      })) as ManualCallLog;
 
-    if (error) {
+      setManualCallLogs((current) =>
+        current.map((log) => (log.id === manualLogId ? data : log)),
+      );
+    } catch (error) {
       console.warn("[Call Center EGY] Unable to persist call duration.", error);
-      return;
     }
-
-    setManualCallLogs((current) =>
-      current.map((log) => (log.id === manualLogId ? (data as ManualCallLog) : log)),
-    );
   };
 
   useEffect(() => {
@@ -1000,21 +993,18 @@ export default function CallCenterEgyPage() {
     const loadTodayRegisteredCalls = async () => {
       if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
 
-      const todayRange = getDateRange(getDateInputValue());
-      const { count, error } = await supabase
-        .from("call_center_manual_calls")
-        .select("id", { count: "exact", head: true })
-        .eq("agent_username", agentProfile.username)
-        .gte("started_at", todayRange.start)
-        .lt("started_at", todayRange.end);
+      try {
+        const count = await countManualCallsForDay(
+          agentProfile.username,
+          getDateInputValue(),
+        );
 
-      if (!isMounted) return;
-
-      if (error) {
+        if (!isMounted) return;
+        setDailyRegisteredCalls(count);
+      } catch (error) {
+        if (!isMounted) return;
         console.warn("[Call Center EGY] Unable to count today's manual calls.", error);
         setDailyRegisteredCalls(0);
-      } else {
-        setDailyRegisteredCalls(count ?? 0);
       }
     };
 
@@ -1209,9 +1199,9 @@ export default function CallCenterEgyPage() {
     const routedNumber = `8${cleanedNumber}`;
     const startedAt = new Date().toISOString();
 
-    const { data, error } = await supabase
-      .from("call_center_manual_calls")
-      .insert({
+    let savedLog: ManualCallLog;
+    try {
+      savedLog = (await createManualCallLog({
         agent_username: agentProfile.username,
         agent_display_name: agentProfile.displayName,
         agent_extension: agentExtension || null,
@@ -1220,11 +1210,11 @@ export default function CallCenterEgyPage() {
         status: options?.status || "Dialed",
         notes: options?.redialNote || null,
         started_at: startedAt,
-      })
-      .select("*")
-      .single();
-
-    if (error) {
+      })) as ManualCallLog;
+      setDbSaveError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : t.saveCallFailed;
+      setDbSaveError(message);
       console.warn("[Call Center EGY] Unable to save manual call log.", error);
 
       if (options?.allowDialOnSaveError && options.existingLogId) {
@@ -1245,8 +1235,6 @@ export default function CallCenterEgyPage() {
 
       return false;
     }
-
-    const savedLog = data as ManualCallLog;
     const shouldShowInCurrentHistory =
       manualLogSearch.replace(/\D/g, "")
         ? savedLog.phone_number.includes(manualLogSearch.replace(/\D/g, ""))
@@ -1293,21 +1281,17 @@ export default function CallCenterEgyPage() {
     if (!activeCall?.manualLogId || !canSaveToActiveCall || activeCall.manualLogId.startsWith("pending-")) return;
 
     const trimmed = callNotes.trim();
-    const { data, error } = await supabase
-      .from("call_center_manual_calls")
-      .update({ notes: trimmed || null })
-      .eq("id", activeCall.manualLogId)
-      .select("*")
-      .single();
+    try {
+      const data = (await patchManualCallLog(activeCall.manualLogId, {
+        notes: trimmed || null,
+      })) as ManualCallLog;
 
-    if (error) {
+      setManualCallLogs((current) =>
+        current.map((log) => (log.id === activeCall.manualLogId ? data : log)),
+      );
+    } catch (error) {
       console.warn("[Call Center EGY] Unable to persist notes.", error);
-      return;
     }
-
-    setManualCallLogs((current) =>
-      current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
-    );
   };
 
   const handleManualDial = async () => {
@@ -1316,27 +1300,23 @@ export default function CallCenterEgyPage() {
 
     setIsSavingManualCall(true);
 
-    const { data: existingLog, error: duplicateCheckError } = await supabase
-      .from("call_center_manual_calls")
-      .select("*")
-      .eq("agent_username", agentProfile.username)
-      .eq("phone_number", cleanedNumber)
-      .order("started_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    try {
+      const existingLog = await findLatestManualCallByPhone(
+        agentProfile.username,
+        cleanedNumber,
+      );
 
-    if (duplicateCheckError) {
+      if (existingLog) {
+        setIsSavingManualCall(false);
+        setDuplicateManualCall({
+          phoneNumber: cleanedNumber,
+          lastCall: existingLog as ManualCallLog,
+        });
+        return;
+      }
+    } catch (duplicateCheckError) {
       setIsSavingManualCall(false);
       console.warn("[Call Center EGY] Unable to check duplicate manual call.", duplicateCheckError);
-      return;
-    }
-
-    if (existingLog) {
-      setIsSavingManualCall(false);
-      setDuplicateManualCall({
-        phoneNumber: cleanedNumber,
-        lastCall: existingLog as ManualCallLog,
-      });
       return;
     }
 
@@ -1440,20 +1420,13 @@ export default function CallCenterEgyPage() {
         const duration = Math.floor(
           ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
         );
-        const { data, error } = await supabase
-          .from("call_center_manual_calls")
-          .update({
-            status: "Completed",
-            disposition,
-            notes: callNotes.trim() || null,
-            duration_seconds: duration,
-            ended_at: endedAt,
-          })
-          .eq("id", activeCall.manualLogId)
-          .select("*")
-          .single();
-
-        if (error) throw error;
+        const data = (await patchManualCallLog(activeCall.manualLogId, {
+          status: "Completed",
+          disposition,
+          notes: callNotes.trim() || null,
+          duration_seconds: duration,
+          ended_at: endedAt,
+        })) as ManualCallLog;
 
         setManualCallLogs((current) =>
           current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
@@ -1482,6 +1455,8 @@ export default function CallCenterEgyPage() {
         return;
       }
     } catch (error) {
+      const message = error instanceof Error ? error.message : t.saveDispositionFailed;
+      setDbSaveError(message);
       console.warn("[Call Center EGY] save disposition failed", error);
     } finally {
       setIsSavingDisposition(null);
@@ -1616,6 +1591,12 @@ export default function CallCenterEgyPage() {
           transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
         />
       </div>
+
+      {dbSaveError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold leading-6 text-rose-900 shadow-sm">
+          {dbSaveError}
+        </div>
+      )}
 
       {duplicateManualCall && (
         <div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-md">
