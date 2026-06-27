@@ -278,3 +278,44 @@ body {
 .data-bus-d {
   animation: packetFlow 3.2s linear infinite reverse;
 }
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+  }
+
+  .px-safe {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+
+  .mobile-touch {
+    min-height: 2.75rem;
+  }
+
+  .mobile-input {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .tap-none {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .scrollbar-thin-x {
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-thin-x::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  .scrollbar-thin-x::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: rgba(148, 163, 184, 0.45);
+  }
+}

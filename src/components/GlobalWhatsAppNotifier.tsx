@@ -307,7 +307,7 @@ export function GlobalWhatsAppNotifier() {
 
   return (
     <>
-      <div className="fixed bottom-6 start-6 z-[99998] flex flex-col items-start gap-2">
+      <div className="fixed bottom-20 end-3 z-[99998] flex flex-col items-end gap-2 pb-safe sm:bottom-6 sm:start-6 sm:items-start">
         {showEnableNotificationsButton && (
           <button
             type="button"
@@ -334,7 +334,7 @@ export function GlobalWhatsAppNotifier() {
       </div>
 
       {isCenterOpen && unreadCount > 0 && (
-        <div className="fixed bottom-24 start-6 z-[99999] w-[360px] max-w-[calc(100vw-24px)] rounded-2xl border border-emerald-200 bg-white shadow-2xl">
+        <div className="fixed bottom-36 end-3 z-[99999] w-[min(360px,calc(100vw-1.5rem))] rounded-2xl border border-emerald-200 bg-white pb-safe shadow-2xl sm:bottom-24 sm:start-6">
           <div className="flex items-center justify-between border-b border-emerald-100 px-4 py-3">
             <div>
               <div className="text-sm font-bold text-emerald-800">{t.centerTitle}</div>

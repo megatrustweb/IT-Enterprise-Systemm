@@ -833,7 +833,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
   return (
     <main 
-      className={`relative min-h-screen ${isCallCenterEgyPage ? "overflow-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800" : "bg-transparent text-slate-100"}`}
+      className={`relative min-h-screen ${isCallCenterEgyPage ? "overflow-x-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800" : "bg-transparent text-slate-100"}`}
       dir={language === "ar" ? "rtl" : "ltr"}
     >
       {isCallCenterEgyPage && (
@@ -850,7 +850,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           />
         </>
       )}
-      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-4 sm:p-6">
+      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-3 pb-safe sm:p-6">
         <aside className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/85 text-slate-800 shadow-[0_20px_50px_rgba(15,23,42,0.08)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
           <Link
             href="/"
@@ -1030,9 +1030,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           transition={{ duration: 0.3 }}
           className="w-full"
         >
-          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-5 flex items-center gap-4 rounded-3xl px-4 py-3 sm:px-5`}>
-            <div className="flex min-w-0 items-center gap-3">
-              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
+          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-4 flex flex-wrap items-center gap-3 rounded-2xl px-3 py-3 sm:mb-5 sm:gap-4 sm:rounded-3xl sm:px-5`}>
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl p-1.5 sm:h-11 sm:w-11 sm:rounded-2xl sm:p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
                 <Image
                   src="/mega-trust-logo.png"
                   alt="MegaTrust Group logo"
@@ -1043,15 +1043,23 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 />
               </div>
               <div className="min-w-0">
-                <p className={`truncate text-lg font-black tracking-tight ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
+                <p className={`truncate text-base font-black tracking-tight sm:text-lg ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
                   MegaMatrix
                 </p>
-                <p className={`font-mono text-[10px] uppercase tracking-[0.2em] ${isCallCenterEgyPage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
+                <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isCallCenterEgyPage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
                   Ops Center
                 </p>
               </div>
             </div>
-            <div className="ms-auto flex items-center gap-3">
+
+            {isCallCenterEgyPage && (
+              <div className="order-3 flex min-w-0 max-w-[42%] items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-2.5 py-1.5 md:hidden">
+                <UserCircle2 className="h-4 w-4 shrink-0 text-teal-600" />
+                <p className="truncate text-xs font-bold text-slate-800">{displayName}</p>
+              </div>
+            )}
+
+            <div className="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">
               <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isCallCenterEgyPage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
                 <UserCircle2 className={`h-5 w-5 shrink-0 ${isCallCenterEgyPage ? "text-teal-600" : "text-cyan-300"}`} />
                 <div className="min-w-0">
@@ -1068,7 +1076,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 type="button"
                 onClick={() => setIsOutboundDirectoryOpen(true)}
                 title={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
-                className={`group inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 transition-all duration-200 hover:-translate-y-0.5 ${
+                className={`group inline-flex mobile-touch items-center justify-center gap-2 rounded-xl px-3 transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
                   isCallCenterEgyPage
                     ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
                     : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
@@ -1086,7 +1094,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   type="button"
                   onClick={markNotificationsAsRead}
                   title={language === "en" ? "Notifications" : "الإشعارات"}
-                  className={`group relative inline-flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 hover:-translate-y-0.5 ${
+                  className={`group relative inline-flex mobile-touch h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
                     isCallCenterEgyPage
                       ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
                       : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-cyan-100"
@@ -1165,7 +1173,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 type="button"
                 onClick={handleLogout}
                 title={language === "en" ? "Logout" : "تسجيل الخروج"}
-                className={`group inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 ${
+                className={`group inline-flex mobile-touch items-center gap-2 rounded-xl px-3 text-sm font-medium transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
                   isCallCenterEgyPage
                     ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-rose-500/30 hover:bg-rose-950/20 hover:text-rose-100"
