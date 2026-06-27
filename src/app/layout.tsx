@@ -1,10 +1,16 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import CyberMatrixCanvas from "../components/cyber-matrix-canvas";
 import { LanguageProvider } from "../components/language-provider";
 
 export const metadata: Metadata = {
   title: "IT Enterprise ERP",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

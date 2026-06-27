@@ -33,6 +33,7 @@ import {
   sendWhatsAppAfterCall,
 } from "@/lib/whatsappClient";
 import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
+import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
 
 type SipPhase = "idle" | "ringing" | "active";
 
@@ -104,7 +105,7 @@ const CALL_ME_BACK_STORAGE_KEY = "call-center-egy-call-me-back";
 const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
 const INITIAL_CALL_ME_BACK_MINUTES = 10;
 const INBOUND_ROUTE_PREFIX = "IN:";
-type CallLogDirectionFilter = "all" | "inbound" | "outbound";
+type CallLogDirectionFilter = "all" | "inbound" | "outbound" | "whatsapp";
 
 type SessionCallStats = {
   date: string;
@@ -314,6 +315,21 @@ const pageCopy = {
     callerLabel: "المتصل",
     whatsAppAutoStatus:
       "سيتم إرسال متابعة الواتساب تلقائياً بعد المكالمات التي تم الرد عليها.",
+    filterWhatsApp: "واتساب",
+    whatsAppHistoryTitle: "محادثات الواتساب",
+    whatsAppHistorySubtitle: "اضغط على الرقم لعرض كل الرسائل المرسلة والمستلمة",
+    whatsAppSearchHistory: "بحث في محادثات الواتساب بالرقم",
+    whatsAppLogForDay: (d: string) => `محادثات واتساب يوم ${d}`,
+    whatsAppNoConversations: "لا توجد محادثات واتساب في هذا اليوم.",
+    whatsAppNoMessages: "لا توجد رسائل في هذه المحادثة.",
+    whatsAppLoadFailed: "تعذر تحميل سجل الواتساب.",
+    whatsAppInbound: "واردة",
+    whatsAppOutbound: "صادرة",
+    whatsAppMessagesCount: (n: number) => `${n} رسالة`,
+    whatsAppLastActivity: "آخر نشاط",
+    whatsAppConversationTitle: "سجل المحادثة",
+    whatsAppIdLabel: "WhatsApp ID",
+    whatsAppClose: "إغلاق",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -413,6 +429,21 @@ const pageCopy = {
     callerLabel: "Caller",
     whatsAppAutoStatus:
       "WhatsApp follow-up will be sent automatically after answered calls.",
+    filterWhatsApp: "WhatsApp",
+    whatsAppHistoryTitle: "WhatsApp Conversations",
+    whatsAppHistorySubtitle: "Click a number to view all sent and received messages",
+    whatsAppSearchHistory: "Searching WhatsApp history by number",
+    whatsAppLogForDay: (d: string) => `WhatsApp conversations for ${d}`,
+    whatsAppNoConversations: "No WhatsApp conversations for this date.",
+    whatsAppNoMessages: "No messages in this conversation.",
+    whatsAppLoadFailed: "Could not load WhatsApp history.",
+    whatsAppInbound: "Inbound",
+    whatsAppOutbound: "Outbound",
+    whatsAppMessagesCount: (n: number) => `${n} msg${n === 1 ? "" : "s"}`,
+    whatsAppLastActivity: "Last activity",
+    whatsAppConversationTitle: "Conversation History",
+    whatsAppIdLabel: "WhatsApp ID",
+    whatsAppClose: "Close",
   },
 } as const;
 
@@ -523,6 +554,7 @@ export default function CallCenterEgyPage() {
   const [manualLogDate, setManualLogDate] = useState(() => getDateInputValue());
   const [manualLogSearch, setManualLogSearch] = useState("");
   const [logDirectionFilter, setLogDirectionFilter] = useState<CallLogDirectionFilter>("all");
+  const [whatsAppConversationCount, setWhatsAppConversationCount] = useState(0);
   const [duplicateManualCall, setDuplicateManualCall] = useState<DuplicateManualCall | null>(null);
   const [dailyRegisteredCalls, setDailyRegisteredCalls] = useState(0);
   const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
@@ -1482,8 +1514,27 @@ export default function CallCenterEgyPage() {
     year: "numeric",
   });
 
+  const isWhatsAppLogView = logDirectionFilter === "whatsapp";
+
+  const whatsAppHistoryLabels = useMemo(
+    () => ({
+      noConversations: t.whatsAppNoConversations,
+      noMessages: t.whatsAppNoMessages,
+      loadFailed: t.whatsAppLoadFailed,
+      inbound: t.whatsAppInbound,
+      outbound: t.whatsAppOutbound,
+      messagesCount: t.whatsAppMessagesCount,
+      lastActivity: t.whatsAppLastActivity,
+      openConversation: t.whatsAppConversationTitle,
+      conversationTitle: t.whatsAppConversationTitle,
+      whatsAppId: t.whatsAppIdLabel,
+      close: t.whatsAppClose,
+    }),
+    [t],
+  );
+
   return (
-    <div className="relative min-h-screen space-y-6 text-slate-800" dir={isAr ? "rtl" : "ltr"}>
+    <div className="relative min-h-screen space-y-4 pb-28 text-slate-800 sm:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <motion.div
           className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-teal-300/40 to-cyan-200/20 blur-3xl"
@@ -1656,36 +1707,38 @@ export default function CallCenterEgyPage() {
       <motion.section
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-[2rem] border border-white/70 bg-white/75 p-6 shadow-[0_24px_60px_rgba(14,116,144,0.12)] backdrop-blur-xl"
+        className="relative overflow-hidden rounded-[1.25rem] border border-white/70 bg-white/75 p-4 shadow-[0_24px_60px_rgba(14,116,144,0.12)] backdrop-blur-xl sm:rounded-[2rem] sm:p-6"
         style={{ transformStyle: "preserve-3d" }}
       >
-        <div className="relative flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex items-start gap-4">
+        <div className="relative flex flex-col gap-4 sm:gap-6 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex items-start gap-3 sm:gap-4">
             <motion.div
-              className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-lg shadow-teal-100/80"
+              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-teal-100 bg-white shadow-lg shadow-teal-100/80 sm:h-20 sm:w-20 sm:rounded-2xl"
               whileHover={{ rotateY: 12, scale: 1.03 }}
               transition={{ type: "spring", stiffness: 180, damping: 16 }}
             >
               <Image src="/Logos/Sanad.jpg" alt={t.logoAlt} fill className="object-cover" priority />
             </motion.div>
-            <div>
-              <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">
-                <Heart className="h-3.5 w-3.5 fill-teal-500 text-teal-500" />
-                {t.orgBadge}
+            <div className="min-w-0">
+              <p className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-teal-100 bg-teal-50 px-2.5 py-0.5 text-[10px] font-semibold text-teal-700 sm:mb-2 sm:gap-2 sm:px-3 sm:py-1 sm:text-xs">
+                <Heart className="h-3 w-3 fill-teal-500 text-teal-500 sm:h-3.5 sm:w-3.5" />
+                <span className="truncate">{t.orgBadge}</span>
               </p>
-              <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">
+              <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-4xl">
                 {t.pageTitle}
               </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-600">{t.pageDesc}</p>
+              <p className="mt-2 hidden max-w-2xl text-sm leading-7 text-slate-600 sm:mt-3 sm:block">
+                {t.pageDesc}
+              </p>
             </div>
           </div>
 
-          <div className={`w-full max-w-xs rounded-2xl border p-4 shadow-sm ${statusTone}`}>
+          <div className={`w-full rounded-2xl border p-3 shadow-sm sm:max-w-xs sm:p-4 ${statusTone}`}>
             <p className="text-xs font-semibold opacity-80">{t.agentStatus}</p>
             <select
               value={agentStatus}
               onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
-              className="mt-2 w-full rounded-xl border border-white/60 bg-white/80 px-3 py-2 text-sm font-bold text-slate-800 outline-none"
+              className="mobile-input mobile-touch mt-2 w-full rounded-xl border border-white/60 bg-white/80 px-3 py-2 font-bold text-slate-800 outline-none"
             >
               <option value="Available">{t.available}</option>
               <option value="Busy">{t.busy}</option>
@@ -1696,7 +1749,7 @@ export default function CallCenterEgyPage() {
         </div>
       </motion.section>
 
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid grid-cols-3 gap-3 md:gap-4">
         {metrics.map((metric, index) => {
           const Icon = metric.icon;
           return (
@@ -1706,19 +1759,19 @@ export default function CallCenterEgyPage() {
               animate={{ opacity: 1, y: 0, rotateX: 0 }}
               transition={{ delay: index * 0.08, duration: 0.45 }}
               whileHover={{ y: -6, rotateX: -4, rotateY: 4 }}
-              className={`rounded-[1.5rem] border border-white/80 bg-white/85 p-5 shadow-xl ${metric.glow} backdrop-blur-xl`}
+              className={`rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-xl sm:rounded-[1.5rem] sm:p-5 ${metric.glow} backdrop-blur-xl`}
               style={{ transformStyle: "preserve-3d" }}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-800">{metric.label}</span>
-                <div className={`rounded-2xl bg-gradient-to-br ${metric.accent} p-2.5 text-white shadow-md`}>
-                  <Icon className="h-5 w-5" />
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold leading-4 text-slate-800 sm:text-sm">{metric.label}</span>
+                <div className={`rounded-xl bg-gradient-to-br ${metric.accent} p-2 text-white shadow-md sm:rounded-2xl sm:p-2.5`}>
+                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
               </div>
-              <p className="mt-4 text-4xl font-black tracking-tight text-slate-900">{metric.value}</p>
-              <p className="mt-2 text-xs leading-5 text-slate-500">{metric.hint}</p>
-              <span className="mt-3 inline-flex items-center gap-2 rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-700">
-                <CircleDot className="h-3 w-3 fill-teal-500" />
+              <p className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:mt-4 sm:text-4xl">{metric.value}</p>
+              <p className="mt-1 hidden text-xs leading-5 text-slate-500 sm:mt-2 sm:block">{metric.hint}</p>
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-teal-100 bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 sm:mt-3 sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
+                <CircleDot className="h-2.5 w-2.5 fill-teal-500 sm:h-3 sm:w-3" />
                 {t.live}
               </span>
             </motion.div>
@@ -1726,49 +1779,224 @@ export default function CallCenterEgyPage() {
         })}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[1fr_380px]">
+      <section className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_380px]">
+        <motion.aside
+          initial={{ opacity: 0, x: isAr ? -20 : 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="order-1 rounded-[1.35rem] border border-white/80 bg-white/88 p-4 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-5 xl:order-none xl:col-start-2 xl:row-start-1"
+          style={{ transformStyle: "preserve-3d" }}
+        >
+          <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5">
+            <div>
+              <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
+              <h2 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">{t.agentPanel}</h2>
+            </div>
+            <div className="rounded-2xl bg-gradient-to-br from-orange-400 to-rose-400 p-2.5 text-white shadow-lg sm:p-3">
+              <Headphones className="h-5 w-5 sm:h-6 sm:w-6" />
+            </div>
+          </div>
+
+          <label className="mb-4 block rounded-2xl border border-teal-100 bg-teal-50/60 p-3 sm:p-4">
+            <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={manualDialNumber}
+                onChange={(event) => setManualDialNumber(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void handleManualDial();
+                  }
+                }}
+                placeholder={t.phonePlaceholder}
+                inputMode="tel"
+                disabled={isLiveCallBlocking}
+                className="mobile-input mobile-touch min-w-0 flex-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-mono text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:opacity-50"
+              />
+              <button
+                type="button"
+                onClick={() => void handleManualDial()}
+                disabled={
+                  !manualDialNumber.replace(/\D/g, "") || isSavingManualCall || isLiveCallBlocking
+                }
+                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {isSavingManualCall ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PhoneCall className="h-4 w-4" />
+                )}
+                <span className="hidden sm:inline">{isSavingManualCall ? t.saving : t.dial}</span>
+              </button>
+            </div>
+          </label>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <p className="text-xs text-slate-500">{t.currentCall}</p>
+            <h3 className="mt-2 text-base font-black text-slate-900 sm:text-lg">
+              {activeCall ? activeCall.lead.name : t.noActiveCall}
+            </h3>
+            {activeCall?.source === "inbound" && (
+              <p className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold leading-6 text-violet-900">
+                {t.inboundMotivation}
+              </p>
+            )}
+            {activeCall?.lead.phone && activeCall.source !== "inbound" && (
+              <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
+                {activeCall.lead.phone}
+              </p>
+            )}
+
+            {sipPhase === "ringing" && (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                {t.calling}
+              </p>
+            )}
+            {sipPhase === "active" && (
+              <p className="mt-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
+                {t.connected}
+              </p>
+            )}
+            {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
+              <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">
+                {t.wrapUpRemaining(wrapUpSecondsLeft)}
+              </p>
+            )}
+
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-inner">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <Clock3 className="h-4 w-4 text-teal-600" />
+                {t.duration}
+              </span>
+              <span className="font-mono text-xl font-black text-slate-900 sm:text-2xl" dir="ltr">
+                {formatDuration(elapsedSeconds)}
+              </span>
+            </div>
+
+            {canHangUp && (
+              <button
+                type="button"
+                onClick={handleHangupCall}
+                className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm font-black text-rose-700 transition active:scale-[0.98] hover:bg-rose-100"
+              >
+                <PhoneOff className="h-4 w-4" />
+                {t.hangUp}
+              </button>
+            )}
+          </div>
+
+          <label className="mt-4 block">
+            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <MessageSquareText className="h-4 w-4 text-sky-600" />
+              {t.callNotes}
+            </span>
+            <textarea
+              value={callNotes}
+              onChange={(event) => setCallNotes(event.target.value)}
+              onBlur={() => void persistNotes()}
+              disabled={!canSaveToActiveCall}
+              placeholder={t.notesPlaceholder}
+              className="mobile-input min-h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28"
+            />
+          </label>
+
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            {dispositions.map((disposition) => (
+              <button
+                key={disposition.key}
+                type="button"
+                onClick={() => void saveDisposition(disposition.key)}
+                disabled={!canSaveToActiveCall || Boolean(isSavingDisposition)}
+                className="mobile-touch rounded-xl border border-slate-200 bg-white px-2 py-3.5 text-xs font-bold leading-5 text-slate-700 transition active:scale-[0.98] hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
+              >
+                {isSavingDisposition === disposition.key ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {t.savingDisposition}
+                  </span>
+                ) : (
+                  isAr ? disposition.ar : disposition.en
+                )}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void resetCockpit()}
+            className="mobile-touch mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3.5 text-sm font-bold text-orange-800 transition active:scale-[0.98] hover:bg-orange-100"
+          >
+            <TimerReset className="h-4 w-4" />
+            {t.endReset}
+          </button>
+        </motion.aside>
+
         <motion.div
           initial={{ opacity: 0, x: isAr ? 20 : -20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="rounded-[1.75rem] border border-white/80 bg-white/82 p-5 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl"
+          className="order-2 rounded-[1.35rem] border border-white/80 bg-white/82 p-4 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-5 xl:order-none xl:col-start-1 xl:row-start-1"
         >
-          <div className="rounded-[1.35rem] border border-slate-100 bg-slate-50/70 p-4">
+          <div className="rounded-[1.35rem] border border-slate-100 bg-slate-50/70 p-3 sm:p-4">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-teal-700">{t.callLog}</p>
-                <h3 className="mt-1 text-xl font-black text-slate-900">{t.savedCalls}</h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  {manualLogSearch.replace(/\D/g, "") ? t.searchAllHistory : t.logForDay(logDayLabel)}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-teal-700">
+                  {isWhatsAppLogView ? t.whatsAppHistoryTitle : t.callLog}
                 </p>
+                <h3 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
+                  {isWhatsAppLogView ? t.filterWhatsApp : t.savedCalls}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {isWhatsAppLogView
+                    ? manualLogSearch.replace(/\D/g, "")
+                      ? t.whatsAppSearchHistory
+                      : t.whatsAppLogForDay(logDayLabel)
+                    : manualLogSearch.replace(/\D/g, "")
+                      ? t.searchAllHistory
+                      : t.logForDay(logDayLabel)}
+                </p>
+                {isWhatsAppLogView && (
+                  <p className="mt-1 text-xs font-medium text-emerald-700">
+                    {t.whatsAppHistorySubtitle}
+                  </p>
+                )}
               </div>
-              {isLoadingManualLogs ? (
-                <Loader2 className="h-5 w-5 animate-spin text-teal-600" />
+              {!isWhatsAppLogView && isLoadingManualLogs ? (
+                <Loader2 className="h-5 w-5 shrink-0 animate-spin text-teal-600" />
               ) : (
-                <span className="rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-bold text-teal-700">
-                  {visibleManualCallLogs.length}
+                <span
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${
+                    isWhatsAppLogView
+                      ? "border-emerald-100 bg-emerald-50 text-emerald-700"
+                      : "border-teal-100 bg-teal-50 text-teal-700"
+                  }`}
+                >
+                  {isWhatsAppLogView ? whatsAppConversationCount : visibleManualCallLogs.length}
                 </span>
               )}
             </div>
 
-            <div className="mb-4 grid grid-cols-3 gap-2">
+            <div className="scrollbar-thin-x -mx-1 mb-4 flex gap-2 overflow-x-auto pb-1">
               {(
                 [
                   ["all", t.filterAllCalls],
                   ["inbound", t.filterInboundCalls],
                   ["outbound", t.filterOutboundCalls],
+                  ["whatsapp", t.filterWhatsApp],
                 ] as const
               ).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => setLogDirectionFilter(value)}
-                  className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                  className={`mobile-touch shrink-0 snap-start rounded-xl border px-3 text-xs font-bold transition active:scale-[0.98] sm:px-4 sm:text-sm ${
                     logDirectionFilter === value
                       ? value === "inbound"
                         ? "border-violet-300 bg-violet-100 text-violet-900"
                         : value === "outbound"
                           ? "border-teal-300 bg-teal-100 text-teal-900"
-                          : "border-slate-300 bg-slate-100 text-slate-900"
+                          : value === "whatsapp"
+                            ? "border-emerald-300 bg-emerald-100 text-emerald-900"
+                            : "border-slate-300 bg-slate-100 text-slate-900"
                       : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                   }`}
                 >
@@ -1787,7 +2015,7 @@ export default function CallCenterEgyPage() {
                   type="date"
                   value={manualLogDate}
                   onChange={(event) => setManualLogDate(event.target.value || getDateInputValue())}
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 outline-none transition focus:border-teal-400"
+                  className="mobile-input mobile-touch h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold text-slate-800 outline-none transition focus:border-teal-400"
                 />
               </label>
               <label className="block">
@@ -1801,7 +2029,7 @@ export default function CallCenterEgyPage() {
                     onChange={(event) => setManualLogSearch(event.target.value)}
                     placeholder={t.searchPlaceholder}
                     inputMode="tel"
-                    className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400"
+                    className="mobile-input mobile-touch h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400"
                   />
                   {manualLogSearch && (
                     <button
@@ -1817,14 +2045,24 @@ export default function CallCenterEgyPage() {
               </label>
             </div>
 
-            <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1">
-              {!isLoadingManualLogs && visibleManualCallLogs.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-7 text-center text-sm text-slate-500">
-                  {manualLogSearch.replace(/\D/g, "") ? t.noMatch : t.noCallsToday}
-                </div>
-              )}
+            <div className="max-h-[38vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[420px] xl:max-h-[520px]">
+              {isWhatsAppLogView ? (
+                <WhatsAppHistoryPanel
+                  date={manualLogDate}
+                  search={manualLogSearch}
+                  locale={locale}
+                  labels={whatsAppHistoryLabels}
+                  onCountChange={setWhatsAppConversationCount}
+                />
+              ) : (
+                <>
+                  {!isLoadingManualLogs && visibleManualCallLogs.length === 0 && (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-7 text-center text-sm text-slate-500">
+                      {manualLogSearch.replace(/\D/g, "") ? t.noMatch : t.noCallsToday}
+                    </div>
+                  )}
 
-              {visibleManualCallLogs.map((log) => {
+                  {visibleManualCallLogs.map((log) => {
                 const logDuration = getLogDurationSeconds(log);
                 const isRedialingThis = redialingLogId === log.id;
                 const inboundLog = isInboundCallLog(log);
@@ -1909,7 +2147,7 @@ export default function CallCenterEgyPage() {
                         type="button"
                         onClick={() => void handleRedialFromLog(log)}
                         disabled={isLiveCallBlocking || isSavingManualCall}
-                        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-2.5 text-xs font-black text-white shadow-md shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-3 text-xs font-black text-white shadow-md shadow-teal-200 transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {isRedialingThis ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1928,6 +2166,8 @@ export default function CallCenterEgyPage() {
                   </motion.div>
                 );
               })}
+                </>
+              )}
             </div>
           </div>
 
@@ -1946,158 +2186,37 @@ export default function CallCenterEgyPage() {
             <p className="text-xs font-semibold leading-6 text-emerald-900">{t.whatsAppAutoStatus}</p>
           </div>
         </motion.div>
+      </section>
 
-        <motion.aside
-          initial={{ opacity: 0, x: isAr ? -20 : 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="rounded-[1.75rem] border border-white/80 bg-white/88 p-5 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl"
-          style={{ transformStyle: "preserve-3d" }}
-        >
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
-              <h2 className="mt-1 text-xl font-black text-slate-900">{t.agentPanel}</h2>
-            </div>
-            <div className="rounded-2xl bg-gradient-to-br from-orange-400 to-rose-400 p-3 text-white shadow-lg">
-              <Headphones className="h-6 w-6" />
-            </div>
-          </div>
-
-          <label className="mb-4 block rounded-2xl border border-teal-100 bg-teal-50/60 p-4">
-            <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
-            <div className="mt-2 flex gap-2">
-              <input
-                value={manualDialNumber}
-                onChange={(event) => setManualDialNumber(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void handleManualDial();
-                  }
-                }}
-                placeholder={t.phonePlaceholder}
-                inputMode="tel"
-                disabled={isLiveCallBlocking}
-                className="min-w-0 flex-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:opacity-50"
-              />
-              <button
-                type="button"
-                onClick={() => void handleManualDial()}
-                disabled={
-                  !manualDialNumber.replace(/\D/g, "") || isSavingManualCall || isLiveCallBlocking
-                }
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-sm font-black text-white shadow-md transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {isSavingManualCall ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <PhoneCall className="h-4 w-4" />
-                )}
-                {isSavingManualCall ? t.saving : t.dial}
-              </button>
-            </div>
-          </label>
-
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-xs text-slate-500">{t.currentCall}</p>
-            <h3 className="mt-2 text-lg font-black text-slate-900">
-              {activeCall ? activeCall.lead.name : t.noActiveCall}
-            </h3>
-            {activeCall?.source === "inbound" && (
-              <p className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold leading-6 text-violet-900">
-                {t.inboundMotivation}
+      {(canHangUp || (activeCall?.endedAt && wrapUpSecondsLeft > 0)) && (
+        <div className="fixed inset-x-0 bottom-0 z-[99990] border-t border-teal-200 bg-white/95 px-4 py-3 shadow-[0_-10px_40px_rgba(15,23,42,0.12)] backdrop-blur-md pb-safe xl:hidden">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-slate-500">
+                {activeCall?.lead.name || t.currentCall}
               </p>
-            )}
-            {activeCall?.lead.phone && activeCall.source !== "inbound" && (
-              <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
-                {activeCall.lead.phone}
-              </p>
-            )}
-
-            {sipPhase === "ringing" && (
-              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
-                {t.calling}
-              </p>
-            )}
-            {sipPhase === "active" && (
-              <p className="mt-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
-                {t.connected}
-              </p>
-            )}
-            {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
-              <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">
-                {t.wrapUpRemaining(wrapUpSecondsLeft)}
-              </p>
-            )}
-
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-inner">
-              <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-                <Clock3 className="h-4 w-4 text-teal-600" />
-                {t.duration}
-              </span>
-              <span className="font-mono text-2xl font-black text-slate-900" dir="ltr">
+              <p className="font-mono text-2xl font-black text-slate-900" dir="ltr">
                 {formatDuration(elapsedSeconds)}
-              </span>
+              </p>
             </div>
-
             {canHangUp && (
               <button
                 type="button"
                 onClick={handleHangupCall}
-                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-black text-rose-700 transition hover:bg-rose-100"
+                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-3.5 text-sm font-black text-rose-700 transition active:scale-[0.98]"
               >
                 <PhoneOff className="h-4 w-4" />
                 {t.hangUp}
               </button>
             )}
           </div>
-
-          <label className="mt-4 block">
-            <span className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <MessageSquareText className="h-4 w-4 text-sky-600" />
-              {t.callNotes}
-            </span>
-            <textarea
-              value={callNotes}
-              onChange={(event) => setCallNotes(event.target.value)}
-              onBlur={() => void persistNotes()}
-              disabled={!canSaveToActiveCall}
-              placeholder={t.notesPlaceholder}
-              className="min-h-28 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45"
-            />
-          </label>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            {dispositions.map((disposition) => (
-              <button
-                key={disposition.key}
-                type="button"
-                onClick={() => void saveDisposition(disposition.key)}
-                disabled={!canSaveToActiveCall || Boolean(isSavingDisposition)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {isSavingDisposition === disposition.key ? (
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {t.savingDisposition}
-                  </span>
-                ) : (
-                  isAr ? disposition.ar : disposition.en
-                )}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void resetCockpit()}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-bold text-orange-800 transition hover:bg-orange-100"
-          >
-            <TimerReset className="h-4 w-4" />
-            {t.endReset}
-          </button>
-        </motion.aside>
-      </section>
+          {activeCall?.endedAt && wrapUpSecondsLeft > 0 && (
+            <p className="mt-2 text-center text-xs font-bold text-sky-800">
+              {t.wrapUpRemaining(wrapUpSecondsLeft)}
+            </p>
+          )}
+        </div>
+      )}
 
     </div>
   );

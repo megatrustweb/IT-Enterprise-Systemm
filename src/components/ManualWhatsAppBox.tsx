@@ -127,7 +127,7 @@ export function ManualWhatsAppBox({
             placeholder={t.phonePlaceholder}
             inputMode="tel"
             dir="ltr"
-            className="w-full rounded-xl border border-emerald-100 bg-white px-3 py-3 font-mono text-sm text-slate-900 outline-none transition focus:border-emerald-400"
+            className="mobile-input mobile-touch w-full rounded-xl border border-emerald-100 bg-white px-3 py-3 font-mono text-slate-900 outline-none transition focus:border-emerald-400"
           />
         </div>
 
@@ -137,7 +137,7 @@ export function ManualWhatsAppBox({
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             placeholder={t.messagePlaceholder}
-            className="min-h-[110px] w-full resize-none rounded-xl border border-emerald-100 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition focus:border-emerald-400"
+            className="mobile-input min-h-[100px] w-full resize-none rounded-xl border border-emerald-100 bg-white px-3 py-3 text-slate-800 outline-none transition focus:border-emerald-400 sm:min-h-[110px]"
           />
         </div>
 
@@ -145,7 +145,7 @@ export function ManualWhatsAppBox({
           type="button"
           disabled={isSending || !phone.trim() || !message.trim()}
           onClick={() => void handleSend()}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3 text-sm font-black text-white shadow-md shadow-emerald-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mobile-touch inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3.5 text-sm font-black text-white shadow-md shadow-emerald-200 transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSending ? (
             <>
