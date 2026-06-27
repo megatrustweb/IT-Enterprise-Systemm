@@ -23,8 +23,14 @@ npm install
 WHATSAPP_GATEWAY_TOKEN=...
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=...
-PORT=3001
+PORT=3020
 ```
+
+Production routing (do not change without updating Cloudflare):
+
+- Local gateway: `http://127.0.0.1:3020`
+- Cloudflare origin: `http://127.0.0.1:3020`
+- Public URL: `https://voip.appsanad.com`
 
 Restart:
 

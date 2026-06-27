@@ -7,7 +7,7 @@
  *   WHATSAPP_GATEWAY_TOKEN
  *   SUPABASE_URL
  *   SUPABASE_SERVICE_ROLE_KEY
- *   PORT (default 3001)
+ *   PORT (default 3020)
  */
 
 require("dotenv").config();
@@ -16,7 +16,7 @@ const express = require("express");
 const { Client, LocalAuth } = require("whatsapp-web.js");
 const { createClient } = require("@supabase/supabase-js");
 
-const PORT = Number(process.env.PORT || 3001);
+const PORT = Number(process.env.PORT || 3020);
 const GATEWAY_TOKEN = process.env.WHATSAPP_GATEWAY_TOKEN;
 const supabase = createClient(
   process.env.SUPABASE_URL,
