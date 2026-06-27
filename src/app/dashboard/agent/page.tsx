@@ -27,9 +27,14 @@ import {
   type CallCenterAgentProfile,
 } from "@/lib/call-center-agents";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase";
 import {
-  BIRDIE_CALLS_TABLE,
+  createBirdieCallLog,
+  countBirdieCallsForDay,
+  fetchBirdieCallLogs,
+  findLatestBirdieCallByPhone,
+  patchBirdieCallLog,
+} from "@/lib/birdie-call-center-client";
+import {
   BIRDIE_CALL_ME_BACK_KEY,
   BIRDIE_INBOUND_ROUTE_PREFIX,
   BIRDIE_SESSION_STATS_KEY,
@@ -100,7 +105,6 @@ const CALL_ME_BACK_STORAGE_KEY = BIRDIE_CALL_ME_BACK_KEY;
 const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
 const INITIAL_CALL_ME_BACK_MINUTES = 10;
 const INBOUND_ROUTE_PREFIX = BIRDIE_INBOUND_ROUTE_PREFIX;
-const CALLS_TABLE = BIRDIE_CALLS_TABLE;
 type CallLogDirectionFilter = "all" | "inbound" | "outbound" | "whatsapp";
 
 type SessionCallStats = {
@@ -360,6 +364,9 @@ const pageCopy = {
     whatsAppMediaUnsupported:
       "نوع الملف غير مدعوم. يُسمح بالصور (JPG, PNG, WebP, GIF) وPDF وWord وExcel وTXT.",
     whatsAppMediaTooLarge: "حجم الملف أكبر من 16MB — الحد الأقصى المسموح به في واتساب.",
+    sipNotRegistered: "SIP غير مسجّل — تأكدي من إعدادات الاتصال (1010 / 5.9.246.221).",
+    sipRegistering: "جاري تسجيل SIP على extension 1010...",
+    sipRegistered: "SIP مسجّل — extension 1010",
   },
   en: {
     callEndedChooseDisposition: "Call ended. Choose a disposition to save the record.",
@@ -485,6 +492,9 @@ const pageCopy = {
     whatsAppMediaUnsupported:
       "Unsupported file type. Allowed: images (JPG, PNG, WebP, GIF), PDF, Word, Excel, TXT.",
     whatsAppMediaTooLarge: "File exceeds 16MB — WhatsApp maximum allowed size.",
+    sipNotRegistered: "SIP not registered — check KSA settings (1010 / 5.9.246.221).",
+    sipRegistering: "Registering SIP on extension 1010...",
+    sipRegistered: "SIP registered — extension 1010",
   },
 } as const;
 
@@ -534,17 +544,6 @@ function getDateInputValue(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function getDateRange(dateValue: string) {
-  const start = new Date(`${dateValue}T00:00:00`);
-  const end = new Date(start);
-  end.setDate(start.getDate() + 1);
-
-  return {
-    start: start.toISOString(),
-    end: end.toISOString(),
-  };
 }
 
 function isValidWhatsAppPhone(phone: string) {
@@ -599,6 +598,8 @@ export default function BirdieCallCenterPage() {
   const [dailyRegisteredCalls, setDailyRegisteredCalls] = useState(0);
   const [redialingLogId, setRedialingLogId] = useState<string | null>(null);
   const [sipPhase, setSipPhase] = useState<SipPhase>("idle");
+  const [sipRegistrationStatus, setSipRegistrationStatus] = useState<string | null>(null);
+  const [sipRegistered, setSipRegistered] = useState(false);
   const [wrapUpSecondsLeft, setWrapUpSecondsLeft] = useState(0);
   const [activeCallMeBackReminder, setActiveCallMeBackReminder] =
     useState<CallMeBackReminder | null>(null);
@@ -706,6 +707,7 @@ export default function BirdieCallCenterPage() {
         agentId,
         agentName,
         customerName,
+        brand: "birdie",
       });
 
       console.log("[Birdie KSA] WhatsApp auto-message sent after call:", callId);
@@ -732,6 +734,18 @@ export default function BirdieCallCenterPage() {
 
   const triggerAutoWhatsAppRef = useRef(triggerAutoWhatsAppAfterCall);
   triggerAutoWhatsAppRef.current = triggerAutoWhatsAppAfterCall;
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: string; registered?: boolean }>).detail;
+      if (!detail) return;
+      setSipRegistrationStatus(String(detail.status || ""));
+      setSipRegistered(Boolean(detail.registered));
+    };
+
+    window.addEventListener("ops:sip-registration-status", handler);
+    return () => window.removeEventListener("ops:sip-registration-status", handler);
+  }, []);
 
   useEffect(() => {
     if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
@@ -787,24 +801,6 @@ export default function BirdieCallCenterPage() {
         const phoneNumber = callerDigits || callerExt;
         const startedAt = new Date().toISOString();
 
-        const { data, error } = await supabase
-          .from(CALLS_TABLE)
-          .insert({
-            agent_username: agentProfile.username,
-            agent_display_name: agentProfile.displayName,
-            agent_extension: agentExtension || null,
-            phone_number: phoneNumber,
-            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
-            status: "Dialed",
-            notes:
-              detail.callerName && detail.callerName !== callerExt
-                ? `${t.callerLabel}: ${detail.callerName}`
-                : null,
-            started_at: startedAt,
-          })
-          .select("*")
-          .single();
-
         const bootstrapInboundSession = (
           manualLogId: string,
           notes: string | null,
@@ -830,13 +826,27 @@ export default function BirdieCallCenterPage() {
           setCallNotes(notes || "");
         };
 
-        if (error) {
+        let savedLog: ManualCallLog | null = null;
+
+        try {
+          savedLog = (await createBirdieCallLog({
+            agent_username: agentProfile.username,
+            agent_display_name: agentProfile.displayName,
+            agent_extension: agentExtension || null,
+            phone_number: phoneNumber,
+            routed_number: `${INBOUND_ROUTE_PREFIX}${callerExt}`,
+            status: "Inbound",
+            notes:
+              detail.callerName && detail.callerName !== callerExt
+                ? `${t.callerLabel}: ${detail.callerName}`
+                : null,
+            started_at: startedAt,
+          })) as ManualCallLog;
+        } catch (error) {
           console.warn("[Birdie KSA] Unable to save inbound call log.", error);
           bootstrapInboundSession(`pending-inbound-${Date.now()}`, null, phoneNumber);
           return;
         }
-
-        const savedLog = data as ManualCallLog;
 
         const shouldShowInCurrentHistory =
           manualLogSearch.replace(/\D/g, "")
@@ -844,7 +854,7 @@ export default function BirdieCallCenterPage() {
             : getDateInputValue(new Date(savedLog.started_at)) === manualLogDate;
 
         if (shouldShowInCurrentHistory) {
-          setManualCallLogs((current) => [savedLog, ...current].slice(0, 100));
+          setManualCallLogs((current) => [savedLog!, ...current].slice(0, 100));
         }
         if (getDateInputValue(new Date(savedLog.started_at)) === getDateInputValue()) {
           setDailyRegisteredCalls((current) => current + 1);
@@ -928,32 +938,25 @@ export default function BirdieCallCenterPage() {
       if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
 
       const searchDigits = manualLogSearch.replace(/\D/g, "");
-      const selectedRange = getDateRange(manualLogDate);
-      let query = supabase
-        .from(CALLS_TABLE)
-        .select("*")
-        .eq("agent_username", agentProfile.username)
-        .order("started_at", { ascending: false });
-
-      if (searchDigits) {
-        query = query.ilike("phone_number", `%${searchDigits}%`).limit(100);
-      } else {
-        query = query.gte("started_at", selectedRange.start).lt("started_at", selectedRange.end).limit(100);
-      }
 
       setIsLoadingManualLogs(true);
-      const { data, error } = await query;
 
-      if (!isMounted) return;
+      try {
+        const data = await fetchBirdieCallLogs({
+          agentUsername: agentProfile.username,
+          date: searchDigits ? undefined : manualLogDate,
+          search: searchDigits || undefined,
+        });
 
-      if (error) {
+        if (!isMounted) return;
+        setManualCallLogs(data as ManualCallLog[]);
+      } catch (error) {
+        if (!isMounted) return;
         console.warn("[Birdie KSA] Unable to load manual call logs.", error);
         setManualCallLogs([]);
-      } else {
-        setManualCallLogs((data ?? []) as ManualCallLog[]);
+      } finally {
+        if (isMounted) setIsLoadingManualLogs(false);
       }
-
-      setIsLoadingManualLogs(false);
     };
 
     void loadManualCallLogs();
@@ -965,25 +968,18 @@ export default function BirdieCallCenterPage() {
   const persistCallDuration = async (manualLogId: string, durationSeconds: number) => {
     if (manualLogId.startsWith("pending-")) return;
 
-    const endedAt = new Date().toISOString();
-    const { data, error } = await supabase
-      .from(CALLS_TABLE)
-      .update({
+    try {
+      const data = await patchBirdieCallLog(manualLogId, {
         duration_seconds: durationSeconds,
-        ended_at: endedAt,
-      })
-      .eq("id", manualLogId)
-      .select("*")
-      .single();
+        ended_at: new Date().toISOString(),
+      });
 
-    if (error) {
+      setManualCallLogs((current) =>
+        current.map((log) => (log.id === manualLogId ? (data as ManualCallLog) : log)),
+      );
+    } catch (error) {
       console.warn("[Birdie KSA] Unable to persist call duration.", error);
-      return;
     }
-
-    setManualCallLogs((current) =>
-      current.map((log) => (log.id === manualLogId ? (data as ManualCallLog) : log)),
-    );
   };
 
   useEffect(() => {
@@ -992,21 +988,14 @@ export default function BirdieCallCenterPage() {
     const loadTodayRegisteredCalls = async () => {
       if (!agentProfile.username || agentProfile.username === "unknown-agent") return;
 
-      const todayRange = getDateRange(getDateInputValue());
-      const { count, error } = await supabase
-        .from(CALLS_TABLE)
-        .select("id", { count: "exact", head: true })
-        .eq("agent_username", agentProfile.username)
-        .gte("started_at", todayRange.start)
-        .lt("started_at", todayRange.end);
-
-      if (!isMounted) return;
-
-      if (error) {
+      try {
+        const count = await countBirdieCallsForDay(agentProfile.username, getDateInputValue());
+        if (!isMounted) return;
+        setDailyRegisteredCalls(count);
+      } catch (error) {
+        if (!isMounted) return;
         console.warn("[Birdie KSA] Unable to count today's manual calls.", error);
         setDailyRegisteredCalls(0);
-      } else {
-        setDailyRegisteredCalls(count ?? 0);
       }
     };
 
@@ -1185,9 +1174,10 @@ export default function BirdieCallCenterPage() {
     const routedNumber = buildBirdieOutboundRoute(cleanedNumber);
     const startedAt = new Date().toISOString();
 
-    const { data, error } = await supabase
-      .from(CALLS_TABLE)
-      .insert({
+    let savedLog: ManualCallLog;
+
+    try {
+      savedLog = (await createBirdieCallLog({
         agent_username: agentProfile.username,
         agent_display_name: agentProfile.displayName,
         agent_extension: agentExtension || null,
@@ -1196,11 +1186,8 @@ export default function BirdieCallCenterPage() {
         status: options?.status || "Dialed",
         notes: options?.redialNote || null,
         started_at: startedAt,
-      })
-      .select("*")
-      .single();
-
-    if (error) {
+      })) as ManualCallLog;
+    } catch (error) {
       console.warn("[Birdie KSA] Unable to save manual call log.", error);
 
       if (options?.allowDialOnSaveError && options.existingLogId) {
@@ -1221,8 +1208,6 @@ export default function BirdieCallCenterPage() {
 
       return false;
     }
-
-    const savedLog = data as ManualCallLog;
     const shouldShowInCurrentHistory =
       manualLogSearch.replace(/\D/g, "")
         ? savedLog.phone_number.includes(manualLogSearch.replace(/\D/g, ""))
@@ -1269,21 +1254,18 @@ export default function BirdieCallCenterPage() {
     if (!activeCall?.manualLogId || !canSaveToActiveCall || activeCall.manualLogId.startsWith("pending-")) return;
 
     const trimmed = callNotes.trim();
-    const { data, error } = await supabase
-      .from(CALLS_TABLE)
-      .update({ notes: trimmed || null })
-      .eq("id", activeCall.manualLogId)
-      .select("*")
-      .single();
 
-    if (error) {
+    try {
+      const data = await patchBirdieCallLog(activeCall.manualLogId, {
+        notes: trimmed || null,
+      });
+
+      setManualCallLogs((current) =>
+        current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
+      );
+    } catch (error) {
       console.warn("[Birdie KSA] Unable to persist notes.", error);
-      return;
     }
-
-    setManualCallLogs((current) =>
-      current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
-    );
   };
 
   const handleManualDial = async () => {
@@ -1292,27 +1274,20 @@ export default function BirdieCallCenterPage() {
 
     setIsSavingManualCall(true);
 
-    const { data: existingLog, error: duplicateCheckError } = await supabase
-      .from(CALLS_TABLE)
-      .select("*")
-      .eq("agent_username", agentProfile.username)
-      .eq("phone_number", cleanedNumber)
-      .order("started_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    try {
+      const existingLog = await findLatestBirdieCallByPhone(agentProfile.username, cleanedNumber);
 
-    if (duplicateCheckError) {
+      if (existingLog) {
+        setIsSavingManualCall(false);
+        setDuplicateManualCall({
+          phoneNumber: cleanedNumber,
+          lastCall: existingLog as ManualCallLog,
+        });
+        return;
+      }
+    } catch (duplicateCheckError) {
       setIsSavingManualCall(false);
       console.warn("[Birdie KSA] Unable to check duplicate manual call.", duplicateCheckError);
-      return;
-    }
-
-    if (existingLog) {
-      setIsSavingManualCall(false);
-      setDuplicateManualCall({
-        phoneNumber: cleanedNumber,
-        lastCall: existingLog as ManualCallLog,
-      });
       return;
     }
 
@@ -1416,20 +1391,13 @@ export default function BirdieCallCenterPage() {
         const duration = Math.floor(
           ((activeCall.endedAt ?? Date.now()) - activeCall.startedAt) / 1000,
         );
-        const { data, error } = await supabase
-          .from(CALLS_TABLE)
-          .update({
-            status: "Completed",
-            disposition,
-            notes: callNotes.trim() || null,
-            duration_seconds: duration,
-            ended_at: endedAt,
-          })
-          .eq("id", activeCall.manualLogId)
-          .select("*")
-          .single();
-
-        if (error) throw error;
+        const data = await patchBirdieCallLog(activeCall.manualLogId, {
+          status: "Completed",
+          disposition,
+          notes: callNotes.trim() || null,
+          duration_seconds: duration,
+          ended_at: endedAt,
+        });
 
         setManualCallLogs((current) =>
           current.map((log) => (log.id === activeCall.manualLogId ? (data as ManualCallLog) : log)),
@@ -1802,6 +1770,25 @@ export default function BirdieCallCenterPage() {
           </div>
         </div>
       </motion.section>
+
+      {(sipRegistrationStatus || !sipRegistered) && (
+        <div
+          className={`mb-3 rounded-xl border px-4 py-3 text-sm font-semibold sm:mb-4 ${
+            sipRegistered
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-800"
+          }`}
+        >
+          {sipRegistered
+            ? t.sipRegistered
+            : sipRegistrationStatus && !sipRegistrationStatus.includes("Registered")
+              ? sipRegistrationStatus
+              : t.sipRegistering}
+          {!sipRegistered && (
+            <p className="mt-1 text-xs font-normal opacity-90">{t.sipNotRegistered}</p>
+          )}
+        </div>
+      )}
 
       <section className="hidden max-w-full grid-cols-3 gap-3 sm:grid md:gap-4">
         {metrics.map((metric, index) => {

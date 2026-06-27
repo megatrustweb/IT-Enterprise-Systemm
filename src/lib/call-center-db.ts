@@ -26,8 +26,11 @@ export type InsertCallCenterLogInput = {
   phone_number: string;
   routed_number: string;
   status?: string;
+  disposition?: string | null;
   notes?: string | null;
+  duration_seconds?: number | null;
   started_at?: string;
+  ended_at?: string | null;
 };
 
 export type UpdateCallCenterLogInput = Partial<{
@@ -40,11 +43,21 @@ export type UpdateCallCenterLogInput = Partial<{
 
 const ALLOWED_CALL_STATUSES = new Set(["Dialed", "Redial", "Completed", "Inbound"]);
 
+export function validateCallCenterStatus(status: string | undefined | null) {
+  const value = String(status ?? "Dialed").trim();
+  if (!ALLOWED_CALL_STATUSES.has(value)) {
+    return {
+      valid: false as const,
+      error: "status must be one of: Dialed, Redial, Completed, Inbound",
+    };
+  }
+  return { valid: true as const, value };
+}
+
 /** Maps UI statuses to values allowed by call_center_manual_calls_status_check. */
 export function normalizeCallCenterStatus(status: string | undefined | null) {
-  const value = String(status || "Dialed").trim();
-  if (ALLOWED_CALL_STATUSES.has(value)) return value;
-  return "Dialed";
+  const validated = validateCallCenterStatus(status);
+  return validated.valid ? validated.value : "Dialed";
 }
 
 function getSupabaseAdmin(): SupabaseClient | null {
@@ -88,8 +101,11 @@ export async function insertCallCenterLog(
       phone_number: input.phone_number,
       routed_number: input.routed_number,
       status: normalizeCallCenterStatus(input.status),
+      disposition: input.disposition ?? null,
       notes: input.notes ?? null,
+      duration_seconds: input.duration_seconds ?? null,
       started_at: input.started_at ?? new Date().toISOString(),
+      ended_at: input.ended_at ?? null,
     })
     .select("*")
     .single();

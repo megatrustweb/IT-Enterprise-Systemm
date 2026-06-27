@@ -176,6 +176,8 @@ export async function POST(req: Request) {
       resolvedPhone,
       savedToSupabase: Boolean(saved.message || saved.conversation),
       inboundWebhookUrl,
+      deliveryStatus: saved.message?.status ?? "sent",
+      status: saved.message?.status ?? "sent",
     });
   } catch (error: unknown) {
     console.error("[WhatsApp] manual-send API error:", error);

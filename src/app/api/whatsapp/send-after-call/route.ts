@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getBirdiePostCallWhatsAppMessage } from "@/lib/whatsapp-birdie-after-call-message";
 import { getPostCallWhatsAppMessage } from "@/lib/whatsapp-after-call-message";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
       agentName,
       customerName,
       message,
+      brand,
     } = body || {};
 
     if (!phone) {
@@ -57,7 +59,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const sentMessage = getPostCallWhatsAppMessage(message);
+    const sentMessage =
+      String(brand || "").toLowerCase() === "birdie"
+        ? getBirdiePostCallWhatsAppMessage(message)
+        : getPostCallWhatsAppMessage(message);
     const inboundWebhookUrl = getWhatsAppInboundWebhookUrl();
 
     const payload = {
@@ -145,6 +150,8 @@ export async function POST(req: Request) {
       ...gatewayResult,
       savedToSupabase: Boolean(saved.message || saved.conversation),
       inboundWebhookUrl,
+      deliveryStatus: saved.message?.status ?? "sent",
+      status: saved.message?.status ?? "sent",
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to send WhatsApp message";

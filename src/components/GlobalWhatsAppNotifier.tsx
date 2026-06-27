@@ -11,6 +11,7 @@ import {
 } from "@/lib/whatsapp-active-thread";
 import {
   formatWhatsAppPhoneLabel,
+  formatWhatsAppDeliveryStatus,
   isWhatsAppLidPhone,
   normalizeWhatsAppPhone,
 } from "@/lib/whatsappPhoneUtils";
@@ -608,6 +609,11 @@ export function GlobalWhatsAppNotifier() {
                                 <span className={isInbound ? "text-violet-700" : "text-emerald-700"}>
                                   {isInbound ? t.inbound : t.outbound}
                                 </span>
+                                {formatWhatsAppDeliveryStatus(message.status, language) && (
+                                  <span className="ms-2 font-semibold text-slate-500">
+                                    · {formatWhatsAppDeliveryStatus(message.status, language)}
+                                  </span>
+                                )}
                               </div>
                               <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.body}</p>
                               <p className="mt-1.5 text-[10px] text-slate-400">

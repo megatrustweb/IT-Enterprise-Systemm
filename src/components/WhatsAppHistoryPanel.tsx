@@ -13,7 +13,7 @@ import {
   type WhatsAppMediaAttachment,
   validateWhatsAppMediaFile,
 } from "@/lib/whatsapp-media-utils";
-import { isWhatsAppLidPhone } from "@/lib/whatsappPhoneUtils";
+import { formatWhatsAppDeliveryStatus, isWhatsAppLidPhone } from "@/lib/whatsappPhoneUtils";
 
 type ConversationSummary = {
   phone: string;
@@ -455,8 +455,12 @@ export function WhatsAppHistoryPanel({
 
               {!isLoadingThread && !threadError && threadMessages.length > 0 && (
                 <div className="space-y-3">
-                  {threadMessages.map((message) => {
+                      {threadMessages.map((message) => {
                     const isInbound = message.direction === "inbound";
+                    const deliveryLabel = formatWhatsAppDeliveryStatus(
+                      message.status,
+                      locale.startsWith("ar") ? "ar" : "en",
+                    );
 
                     return (
                       <div
@@ -478,6 +482,11 @@ export function WhatsAppHistoryPanel({
                             >
                               {isInbound ? labels.inbound : labels.outbound}
                             </span>
+                            {deliveryLabel && (
+                              <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                {deliveryLabel}
+                              </span>
+                            )}
                           </div>
                           <p className="whitespace-pre-wrap text-sm leading-relaxed">
                             {message.body}

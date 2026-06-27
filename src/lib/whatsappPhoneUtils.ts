@@ -132,3 +132,22 @@ export function formatWhatsAppPhoneLabel(phone: string) {
 
   return { isLid: false, label: phone };
 }
+
+const WHATSAPP_STATUS_LABELS: Record<string, { ar: string; en: string }> = {
+  sent: { ar: "تم الإرسال", en: "Sent" },
+  failed: { ar: "فشل الإرسال", en: "Failed" },
+  delivered: { ar: "تم التسليم", en: "Delivered" },
+  read: { ar: "مقروء", en: "Read" },
+  received: { ar: "مستلمة", en: "Received" },
+};
+
+export function formatWhatsAppDeliveryStatus(
+  status: string | null | undefined,
+  language: "ar" | "en" = "ar",
+) {
+  const key = String(status || "").trim().toLowerCase();
+  if (!key) return null;
+  const entry = WHATSAPP_STATUS_LABELS[key];
+  if (entry) return language === "ar" ? entry.ar : entry.en;
+  return status;
+}

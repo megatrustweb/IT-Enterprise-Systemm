@@ -6,6 +6,7 @@ export type SendWhatsAppPayload = {
   agentName?: string;
   customerName?: string;
   message?: string;
+  brand?: "birdie" | "sanad";
 };
 
 export async function sendWhatsAppAfterCall(payload: SendWhatsAppPayload) {

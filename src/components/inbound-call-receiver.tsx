@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { normalizeSaudiDialNumber } from "@/lib/birdie-call-center";
 
 type CallerInfo = {
   name: string;
@@ -146,23 +147,19 @@ function getAuthorizationPassword(extension: string) {
   return SIP_SECRET_BY_EXTENSION[extension] || defaultConfig.password;
 }
 
-function normalizeDialNumber(input: string): string {
+function normalizeDialNumberForEgypt(input: string): string {
   const digits = String(input || "").replace(/\D/g, "");
-
   if (!digits) return "";
-
-  if (digits.startsWith("2")) {
-    return digits;
-  }
-
-  if (digits.startsWith("0")) {
-    return `2${digits.slice(1)}`;
-  }
-
+  if (digits.startsWith("2")) return digits;
+  if (digits.startsWith("0")) return `2${digits.slice(1)}`;
   return digits;
 }
 
-function shouldNormalizeGatewayDialing() {
+function normalizeDialNumberForBirdie(input: string): string {
+  return normalizeSaudiDialNumber(input) || String(input || "").replace(/\D/g, "");
+}
+
+function shouldUseBirdieDialNormalization() {
   return getCurrentUsername() === "m_5000";
 }
 
@@ -1165,9 +1162,9 @@ export function InboundCallReceiver({
     const handleOutboundCall = async (event: Event) => {
       const detail = (event as CustomEvent<OutboundCallDetail>).detail;
       const originalTarget = detail?.ext || "";
-      const targetExtension = shouldNormalizeGatewayDialing()
-        ? normalizeDialNumber(originalTarget)
-        : originalTarget.replace(/[^\d]/g, "");
+      const targetExtension = shouldUseBirdieDialNormalization()
+        ? normalizeDialNumberForBirdie(originalTarget)
+        : normalizeDialNumberForEgypt(originalTarget);
       if (!targetExtension) return;
 
       try {
