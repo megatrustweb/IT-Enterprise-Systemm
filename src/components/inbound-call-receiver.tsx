@@ -81,16 +81,15 @@ const sessionMediaOptions = {
 };
 
 const M5000_EXTENSION = "1010";
-const M5000_REQUIRED_WS_URL = "wss://5.9.246.221:8089/ws";
+const M5000_DEFAULT_WS_URL = "wss://pbx-ksa.birdieksa.com/ws";
 const M5000_REQUIRED_DOMAIN = "5.9.246.221";
-const M5000_EXPECTED_SECRET = "REMOVED";
 const M5000_SECRET_ERROR =
-  "SIP secret is missing or incorrect for extension 1010. Please check Vercel environment variables and redeploy.";
+  "SIP secret is missing for extension 1010. Set NEXT_PUBLIC_SIP_SECRET_1010 in Vercel and redeploy.";
 
 const m5000Config = {
   websocketServers: (
     process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
-    M5000_REQUIRED_WS_URL
+    M5000_DEFAULT_WS_URL
   )
     .split(",")
     .map((server) => server.trim())
@@ -193,33 +192,31 @@ function validateM5000SipConfig(extension: string, connectionConfig: typeof m500
     return null;
   }
 
-  const secret = SIP_SECRET_BY_EXTENSION[M5000_EXTENSION] || "";
+  const secret = process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "";
   const websocketUrl = connectionConfig.websocketServers[0] || "";
-  const checks = {
-    extension: extension === M5000_EXTENSION,
-    domain: connectionConfig.domain === M5000_REQUIRED_DOMAIN,
-    websocketUrl: websocketUrl === M5000_REQUIRED_WS_URL,
-    secretExists: secret.length > 0,
-    secretMatches: secret === M5000_EXPECTED_SECRET,
-  };
+  const secretExists = secret.length > 0;
 
-  if (process.env.NODE_ENV !== "production") {
-    console.info("[InboundCallReceiver] m_5000 SIP config validation", {
-      extension,
-      domain: connectionConfig.domain,
-      websocketUrl,
-      secretExists: checks.secretExists,
-      secretLength: secret.length,
-    });
+  console.info("[InboundCallReceiver] m_5000 SIP config", {
+    extension,
+    websocketUrl,
+    sipDomain: connectionConfig.domain,
+    secretExists,
+    secretLength: secret.length,
+  });
+
+  if (extension !== M5000_EXTENSION) {
+    return `SIP extension must be ${M5000_EXTENSION} for m_5000.`;
   }
 
-  if (
-    !checks.extension ||
-    !checks.domain ||
-    !checks.websocketUrl ||
-    !checks.secretExists ||
-    !checks.secretMatches
-  ) {
+  if (connectionConfig.domain !== M5000_REQUIRED_DOMAIN) {
+    return `SIP domain must be ${M5000_REQUIRED_DOMAIN} for m_5000.`;
+  }
+
+  if (!websocketUrl) {
+    return "SIP websocket URL is missing for m_5000.";
+  }
+
+  if (!secretExists) {
     return M5000_SECRET_ERROR;
   }
 
