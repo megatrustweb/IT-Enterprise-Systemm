@@ -850,7 +850,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           />
         </>
       )}
-      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1600px] gap-5 p-3 pb-safe sm:p-6">
+      <div className="relative z-10 mx-auto flex min-h-screen w-full min-w-0 max-w-[1600px] flex-col gap-3 overflow-x-hidden p-2 pb-safe sm:gap-5 sm:p-3 lg:flex-row lg:p-6">
         <aside className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/85 text-slate-800 shadow-[0_20px_50px_rgba(15,23,42,0.08)]" : "glass-panel"} hidden w-80 rounded-3xl p-6 lg:block`}>
           <Link
             href="/"
@@ -1028,11 +1028,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
-          className="w-full"
+          className="min-w-0 w-full max-w-full flex-1 overflow-x-hidden"
         >
-          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-4 flex flex-wrap items-center gap-3 rounded-2xl px-3 py-3 sm:mb-5 sm:gap-4 sm:rounded-3xl sm:px-5`}>
-            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl p-1.5 sm:h-11 sm:w-11 sm:rounded-2xl sm:p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
+          <div className={`${isCallCenterEgyPage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-3 grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2 sm:mb-5 sm:flex sm:flex-wrap sm:gap-3 sm:rounded-2xl sm:px-3 sm:py-3 lg:rounded-3xl lg:px-5`}>
+            <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:gap-3">
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg p-1 sm:h-10 sm:w-10 sm:rounded-xl sm:p-1.5 lg:h-11 lg:w-11 lg:rounded-2xl lg:p-2 ${isCallCenterEgyPage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
                 <Image
                   src="/mega-trust-logo.png"
                   alt="MegaTrust Group logo"
@@ -1043,8 +1043,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 />
               </div>
               <div className="min-w-0">
-                <p className={`truncate text-base font-black tracking-tight sm:text-lg ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
-                  MegaMatrix
+                <p className={`truncate text-sm font-black tracking-tight sm:text-base lg:text-lg ${isCallCenterEgyPage ? "bg-gradient-to-r from-teal-700 via-teal-600 to-orange-500 bg-clip-text text-transparent" : "bg-gradient-to-r from-white via-cyan-100 to-slate-300 bg-clip-text text-transparent"}`}>
+                  {isCallCenterEgyPage ? (language === "ar" ? "سند — مركز الاتصال" : "Sanad Call Center") : "MegaMatrix"}
+                </p>
+                <p className={`truncate text-[10px] font-semibold text-slate-500 sm:hidden ${isCallCenterEgyPage ? "" : "hidden"}`}>
+                  {displayName}
                 </p>
                 <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isCallCenterEgyPage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
                   Ops Center
@@ -1052,14 +1055,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               </div>
             </div>
 
-            {isCallCenterEgyPage && (
-              <div className="order-3 flex min-w-0 max-w-[42%] items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-2.5 py-1.5 md:hidden">
-                <UserCircle2 className="h-4 w-4 shrink-0 text-teal-600" />
-                <p className="truncate text-xs font-bold text-slate-800">{displayName}</p>
-              </div>
-            )}
-
-            <div className="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-1 sm:ms-auto sm:gap-2 lg:gap-3">
               <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isCallCenterEgyPage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
                 <UserCircle2 className={`h-5 w-5 shrink-0 ${isCallCenterEgyPage ? "text-teal-600" : "text-cyan-300"}`} />
                 <div className="min-w-0">

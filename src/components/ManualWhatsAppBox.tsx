@@ -107,14 +107,14 @@ export function ManualWhatsAppBox({
   }
 
   return (
-    <div className="mt-4 rounded-[1.35rem] border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-white p-4 shadow-sm">
-      <div className="mb-4 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 text-white shadow-sm">
-          <MessageCircle className="h-5 w-5" />
+    <div className="mt-3 max-w-full overflow-hidden rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-white p-3 shadow-sm sm:mt-4 sm:rounded-[1.35rem] sm:p-4">
+      <div className="mb-3 flex items-center gap-2 sm:mb-4 sm:gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 text-white shadow-sm sm:h-10 sm:w-10 sm:rounded-2xl">
+          <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
         </div>
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-black text-slate-900">{t.title}</h3>
-          <p className="text-xs text-slate-500">{t.subtitle}</p>
+          <p className="hidden text-xs text-slate-500 sm:block">{t.subtitle}</p>
         </div>
       </div>
 

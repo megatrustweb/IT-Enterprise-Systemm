@@ -1534,7 +1534,7 @@ export default function CallCenterEgyPage() {
   );
 
   return (
-    <div className="relative min-h-screen space-y-4 pb-28 text-slate-800 sm:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
+    <div className="relative box-border w-full max-w-full space-y-3 overflow-x-hidden pb-20 text-slate-800 sm:space-y-5 xl:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <motion.div
           className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-teal-300/40 to-cyan-200/20 blur-3xl"
@@ -1707,8 +1707,7 @@ export default function CallCenterEgyPage() {
       <motion.section
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-[1.25rem] border border-white/70 bg-white/75 p-4 shadow-[0_24px_60px_rgba(14,116,144,0.12)] backdrop-blur-xl sm:rounded-[2rem] sm:p-6"
-        style={{ transformStyle: "preserve-3d" }}
+        className="relative hidden max-w-full overflow-hidden rounded-[1.25rem] border border-white/70 bg-white/75 p-4 shadow-[0_24px_60px_rgba(14,116,144,0.12)] backdrop-blur-xl sm:block sm:rounded-[2rem] sm:p-6"
       >
         <div className="relative flex flex-col gap-4 sm:gap-6 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-3 sm:gap-4">
@@ -1749,7 +1748,7 @@ export default function CallCenterEgyPage() {
         </div>
       </motion.section>
 
-      <section className="grid grid-cols-3 gap-3 md:gap-4">
+      <section className="hidden max-w-full grid-cols-3 gap-3 sm:grid md:gap-4">
         {metrics.map((metric, index) => {
           const Icon = metric.icon;
           return (
@@ -1758,9 +1757,7 @@ export default function CallCenterEgyPage() {
               initial={{ opacity: 0, y: 20, rotateX: 10 }}
               animate={{ opacity: 1, y: 0, rotateX: 0 }}
               transition={{ delay: index * 0.08, duration: 0.45 }}
-              whileHover={{ y: -6, rotateX: -4, rotateY: 4 }}
-              className={`rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-xl sm:rounded-[1.5rem] sm:p-5 ${metric.glow} backdrop-blur-xl`}
-              style={{ transformStyle: "preserve-3d" }}
+              className={`max-w-full rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-xl sm:rounded-[1.5rem] sm:p-5 ${metric.glow} backdrop-blur-xl`}
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[11px] font-bold leading-4 text-slate-800 sm:text-sm">{metric.label}</span>
@@ -1779,14 +1776,26 @@ export default function CallCenterEgyPage() {
         })}
       </section>
 
-      <section className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_380px]">
+      <section className="grid w-full max-w-full grid-cols-1 gap-3 overflow-x-hidden sm:gap-4 xl:grid-cols-[1fr_380px] xl:gap-5">
         <motion.aside
           initial={{ opacity: 0, x: isAr ? -20 : 20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="order-1 rounded-[1.35rem] border border-white/80 bg-white/88 p-4 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-5 xl:order-none xl:col-start-2 xl:row-start-1"
-          style={{ transformStyle: "preserve-3d" }}
+          className="order-1 max-w-full overflow-hidden rounded-xl border border-white/80 bg-white/88 p-3 shadow-[0_24px_60px_rgba(249,115,22,0.1)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-4 xl:order-none xl:col-start-2 xl:row-start-1 xl:p-5"
         >
-          <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5">
+          <div className={`mb-3 rounded-xl border p-2.5 sm:hidden ${statusTone}`}>
+            <p className="text-[10px] font-semibold opacity-80">{t.agentStatus}</p>
+            <select
+              value={agentStatus}
+              onChange={(event) => setAgentStatus(event.target.value as AgentStatus)}
+              className="mobile-input mobile-touch mt-1 w-full rounded-lg border border-white/60 bg-white/80 px-2 py-1.5 text-sm font-bold text-slate-800 outline-none"
+            >
+              <option value="Available">{t.available}</option>
+              <option value="Busy">{t.busy}</option>
+              <option value="Wrap-up">{t.wrapUp}</option>
+            </select>
+          </div>
+
+          <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
             <div>
               <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
               <h2 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">{t.agentPanel}</h2>
@@ -1796,7 +1805,7 @@ export default function CallCenterEgyPage() {
             </div>
           </div>
 
-          <label className="mb-4 block rounded-2xl border border-teal-100 bg-teal-50/60 p-3 sm:p-4">
+          <label className="mb-3 block rounded-xl border border-teal-100 bg-teal-50/60 p-3 sm:mb-4 sm:rounded-2xl sm:p-4">
             <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
             <div className="mt-2 flex gap-2">
               <input
@@ -1831,7 +1840,7 @@ export default function CallCenterEgyPage() {
             </div>
           </label>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:rounded-2xl sm:p-4">
             <p className="text-xs text-slate-500">{t.currentCall}</p>
             <h3 className="mt-2 text-base font-black text-slate-900 sm:text-lg">
               {activeCall ? activeCall.lead.name : t.noActiveCall}
@@ -1896,7 +1905,7 @@ export default function CallCenterEgyPage() {
               onBlur={() => void persistNotes()}
               disabled={!canSaveToActiveCall}
               placeholder={t.notesPlaceholder}
-              className="mobile-input min-h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28"
+              className="mobile-input min-h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28 sm:p-4"
             />
           </label>
 
@@ -1934,9 +1943,9 @@ export default function CallCenterEgyPage() {
         <motion.div
           initial={{ opacity: 0, x: isAr ? 20 : -20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="order-2 rounded-[1.35rem] border border-white/80 bg-white/82 p-4 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-5 xl:order-none xl:col-start-1 xl:row-start-1"
+          className="order-2 max-w-full overflow-hidden rounded-xl border border-white/80 bg-white/82 p-3 shadow-[0_20px_50px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:rounded-[1.75rem] sm:p-4 xl:order-none xl:col-start-1 xl:row-start-1 xl:p-5"
         >
-          <div className="rounded-[1.35rem] border border-slate-100 bg-slate-50/70 p-3 sm:p-4">
+          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 sm:rounded-[1.35rem] sm:p-4">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-teal-700">
@@ -1975,7 +1984,7 @@ export default function CallCenterEgyPage() {
               )}
             </div>
 
-            <div className="scrollbar-thin-x -mx-1 mb-4 flex gap-2 overflow-x-auto pb-1">
+            <div className="scrollbar-thin-x mb-3 flex gap-2 overflow-x-auto pb-1 sm:mb-4">
               {(
                 [
                   ["all", t.filterAllCalls],
@@ -2045,7 +2054,7 @@ export default function CallCenterEgyPage() {
               </label>
             </div>
 
-            <div className="max-h-[38vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[420px] xl:max-h-[520px]">
+            <div className="max-h-[28vh] space-y-2 overflow-y-auto sm:max-h-[360px] sm:space-y-3 xl:max-h-[520px]">
               {isWhatsAppLogView ? (
                 <WhatsAppHistoryPanel
                   date={manualLogDate}
@@ -2070,8 +2079,7 @@ export default function CallCenterEgyPage() {
                 return (
                   <motion.div
                     key={log.id}
-                    whileHover={{ scale: 1.01, rotateX: -2 }}
-                    className={`rounded-2xl border p-4 shadow-sm transition ${
+                    className={`max-w-full rounded-xl border p-3 shadow-sm sm:rounded-2xl sm:p-4 ${
                       inboundLog
                         ? "border-violet-200 bg-violet-50/70 hover:border-violet-300 hover:shadow-md"
                         : "border-slate-200 bg-white hover:border-teal-200 hover:shadow-md"
@@ -2179,7 +2187,7 @@ export default function CallCenterEgyPage() {
             customerName={manualWhatsAppCustomerName}
           />
 
-          <div className="mt-4 flex items-start gap-3 rounded-[1.35rem] border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+          <div className="mt-3 hidden items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 sm:mt-4 sm:flex sm:rounded-[1.35rem] sm:px-4 sm:py-3">
             <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2 text-white shadow-sm">
               <MessageCircle className="h-4 w-4" />
             </div>
