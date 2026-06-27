@@ -19,6 +19,7 @@ type InboundMessage = {
   direction?: string;
   status?: string;
   wa_message_id?: string | null;
+  source?: "conversation" | "message";
 };
 
 function formatSenderLabel(
@@ -32,7 +33,21 @@ function formatSenderLabel(
   return `${labels.from} ${label}`;
 }
 
-const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v3";
+const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v4";
+
+async function markConversationRead(conversationId: string | null | undefined) {
+  if (!conversationId) return;
+
+  try {
+    await fetch("/api/whatsapp/conversations/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversation_id: conversationId }),
+    });
+  } catch {
+    // non-blocking
+  }
+}
 
 const copy = {
   ar: {
@@ -186,10 +201,6 @@ export function GlobalWhatsAppNotifier() {
           ? result.messages
           : [];
 
-        if (result.serverTime) {
-          lastSeenAtRef.current = result.serverTime;
-        }
-
         if (!incomingMessages.length) return;
 
         const sorted = [...incomingMessages].sort(
@@ -209,6 +220,12 @@ export function GlobalWhatsAppNotifier() {
 
           shownMessageIdsRef.current[msg.id] = true;
           saveShownIds(shownMessageIdsRef.current);
+
+          const msgTime = new Date(msg.created_at).getTime();
+          const lastSeenTime = new Date(lastSeenAtRef.current).getTime();
+          if (msgTime > lastSeenTime) {
+            lastSeenAtRef.current = msg.created_at;
+          }
 
           addInboundMessage({
             ...msg,
@@ -257,6 +274,8 @@ export function GlobalWhatsAppNotifier() {
         message: replyText.trim(),
       });
 
+      await markConversationRead(message.conversation_id);
+
       setMessages((prev) => prev.filter((m) => m.id !== message.id));
       setActiveMessage(null);
       setReplyText("");
@@ -268,6 +287,7 @@ export function GlobalWhatsAppNotifier() {
   }
 
   function dismissActive() {
+    void markConversationRead(activeMessage?.conversation_id);
     setActiveMessage(null);
     setReplyText("");
     setReplyError(null);
@@ -281,6 +301,8 @@ export function GlobalWhatsAppNotifier() {
   }
 
   function dismissFromCenter(messageId: string) {
+    const message = messages.find((m) => m.id === messageId);
+    void markConversationRead(message?.conversation_id);
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
     if (activeMessage?.id === messageId) {
       dismissActive();

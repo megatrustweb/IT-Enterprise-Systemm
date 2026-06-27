@@ -3,6 +3,8 @@ import { syncInboundFromGateway } from "@/lib/whatsapp-gateway-inbound";
 import {
   listRecentInboundMessages,
   listRecentOutboundForLidMap,
+  listUnreadWhatsAppConversations,
+  type WhatsAppConversationRow,
 } from "@/lib/whatsapp-messages-db";
 import {
   buildLidToPhoneMap,
@@ -13,6 +15,18 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+type InboundPopupMessage = {
+  id: string;
+  customer_phone: string;
+  body: string;
+  created_at: string;
+  conversation_id?: string | null;
+  direction?: string;
+  status?: string;
+  wa_message_id?: string | null;
+  source: "conversation" | "message";
+};
 
 function resolveInboundPhone(
   message: WhatsAppMessageRow,
@@ -33,6 +47,55 @@ function resolveInboundPhone(
   return message.customer_phone;
 }
 
+function mapConversationToInbound(row: WhatsAppConversationRow): InboundPopupMessage | null {
+  if (!row.id || !row.customer_phone || !row.last_message_at) return null;
+
+  return {
+    id: `conv:${row.id}:${row.last_message_at}`,
+    customer_phone: row.customer_phone,
+    body: String(row.last_message || "").trim() || "(no text)",
+    created_at: row.last_message_at,
+    conversation_id: row.id,
+    direction: "inbound",
+    status: "received",
+    source: "conversation",
+  };
+}
+
+function mergeInboundMessages(
+  conversationRows: WhatsAppConversationRow[],
+  messageRows: WhatsAppMessageRow[],
+  lidToPhone: Record<string, string>,
+) {
+  const merged = new Map<string, InboundPopupMessage>();
+
+  for (const row of conversationRows) {
+    const mapped = mapConversationToInbound(row);
+    if (mapped) merged.set(mapped.id, mapped);
+  }
+
+  for (const row of messageRows) {
+    const id = String(row.id || "");
+    if (!id) continue;
+
+    merged.set(id, {
+      id,
+      customer_phone: resolveInboundPhone(row, lidToPhone),
+      body: String(row.body || "").trim() || "(no text)",
+      created_at: row.created_at,
+      conversation_id: row.conversation_id ?? null,
+      direction: row.direction,
+      status: row.status ?? undefined,
+      wa_message_id: row.wa_message_id ?? null,
+      source: "message",
+    });
+  }
+
+  return [...merged.values()].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
+}
+
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
@@ -43,13 +106,23 @@ export async function GET(req: Request) {
       await syncInboundFromGateway(since);
     }
 
-    const { data, error } = await listRecentInboundMessages({ since, limit: 50 });
+    const [conversationResult, messageResult] = await Promise.all([
+      listUnreadWhatsAppConversations({ limit: 50 }),
+      listRecentInboundMessages({ since, limit: 50 }),
+    ]);
 
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (conversationResult.error && messageResult.error) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: conversationResult.error.message || messageResult.error.message,
+        },
+        { status: 500 },
+      );
     }
 
-    const inboundRows = (data || []) as WhatsAppMessageRow[];
+    const conversationRows = (conversationResult.data || []) as WhatsAppConversationRow[];
+    const inboundRows = (messageResult.data || []) as WhatsAppMessageRow[];
     const { data: recentOutbound } = await listRecentOutboundForLidMap(500);
 
     const lidToPhone = buildLidToPhoneMap([
@@ -57,17 +130,17 @@ export async function GET(req: Request) {
       ...((recentOutbound || []) as WhatsAppMessageRow[]),
     ]);
 
-    const messages = inboundRows.map((row) => ({
-      ...row,
-      customer_phone: resolveInboundPhone(row, lidToPhone),
-      body: String(row.body || "").trim() || "(no text)",
-    }));
+    const messages = mergeInboundMessages(conversationRows, inboundRows, lidToPhone);
 
     return NextResponse.json({
       ok: true,
       messages,
       serverTime: new Date().toISOString(),
       inboundCount: messages.length,
+      sources: {
+        conversations: conversationRows.length,
+        messages: inboundRows.length,
+      },
     });
   } catch (error: unknown) {
     const message =
