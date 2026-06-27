@@ -38,6 +38,15 @@ export type UpdateCallCenterLogInput = Partial<{
   ended_at: string | null;
 }>;
 
+const ALLOWED_CALL_STATUSES = new Set(["Dialed", "Redial", "Completed", "Inbound"]);
+
+/** Maps UI statuses to values allowed by call_center_manual_calls_status_check. */
+export function normalizeCallCenterStatus(status: string | undefined | null) {
+  const value = String(status || "Dialed").trim();
+  if (ALLOWED_CALL_STATUSES.has(value)) return value;
+  return "Dialed";
+}
+
 function getSupabaseAdmin(): SupabaseClient | null {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -78,7 +87,7 @@ export async function insertCallCenterLog(
       agent_extension: input.agent_extension ?? null,
       phone_number: input.phone_number,
       routed_number: input.routed_number,
-      status: input.status ?? "Dialed",
+      status: normalizeCallCenterStatus(input.status),
       notes: input.notes ?? null,
       started_at: input.started_at ?? new Date().toISOString(),
     })
@@ -99,9 +108,14 @@ export async function updateCallCenterLog(
     };
   }
 
+  const normalizedPatch = { ...patch };
+  if (normalizedPatch.status !== undefined) {
+    normalizedPatch.status = normalizeCallCenterStatus(normalizedPatch.status);
+  }
+
   return supabase
     .from(getCallCenterTable(table))
-    .update(patch)
+    .update(normalizedPatch)
     .eq("id", id)
     .select("*")
     .single();
