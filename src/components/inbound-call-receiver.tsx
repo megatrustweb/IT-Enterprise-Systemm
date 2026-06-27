@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { normalizeSaudiDialNumber } from "@/lib/birdie-call-center";
+import { buildBirdieOutboundRoute } from "@/lib/birdie-call-center";
 
 type CallerInfo = {
   name: string;
@@ -155,7 +155,8 @@ function normalizeDialNumberForEgypt(input: string): string {
 }
 
 function normalizeDialNumberForBirdie(input: string): string {
-  return normalizeSaudiDialNumber(input) || String(input || "").replace(/\D/g, "");
+  const digits = String(input || "").replace(/\D/g, "");
+  return buildBirdieOutboundRoute(digits) || digits;
 }
 
 function shouldUseBirdieDialNormalization() {

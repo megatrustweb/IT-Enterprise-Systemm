@@ -40,6 +40,7 @@ import {
   BIRDIE_SESSION_STATS_KEY,
   buildBirdieOutboundRoute,
   isSaudiMobileNumber,
+  normalizeSaudiLocalMobileNumber,
   type BirdieManualCallLog,
 } from "@/lib/birdie-call-center";
 import {
@@ -283,7 +284,7 @@ const pageCopy = {
     directDial: "اتصال مباشر",
     saving: "جاري الحفظ",
     dial: "اتصال",
-    prefixHint: "يتم تحويل الرقم السعودي تلقائياً إلى 9665… قبل الاتصال.",
+    prefixHint: "يتم إضافة البادئة 200 تلقائياً قبل الاتصال. مثال: 0573625009 → 2000573625009",
     callsToday: "مكالمات اليوم",
     callsTodayHint: "عدد المكالمات التي بدأتها في هذه الجلسة اليوم",
     registeredToday: "مسجّل اليوم",
@@ -411,7 +412,7 @@ const pageCopy = {
     directDial: "Direct Dial",
     saving: "Saving",
     dial: "Call",
-    prefixHint: "Saudi numbers are normalized to 9665… before dialing.",
+    prefixHint: "200 prefix is added automatically before dialing. Example: 0573625009 → 2000573625009",
     callsToday: "Calls Today",
     callsTodayHint: "Calls started in this browser session today",
     registeredToday: "Registered Today",
@@ -1171,6 +1172,7 @@ export default function BirdieCallCenterPage() {
   ) => {
     await prepareForOutboundCall();
 
+    const phoneNumber = normalizeSaudiLocalMobileNumber(cleanedNumber) || cleanedNumber;
     const routedNumber = buildBirdieOutboundRoute(cleanedNumber);
     const startedAt = new Date().toISOString();
 
@@ -1181,7 +1183,7 @@ export default function BirdieCallCenterPage() {
         agent_username: agentProfile.username,
         agent_display_name: agentProfile.displayName,
         agent_extension: agentExtension || null,
-        phone_number: cleanedNumber,
+        phone_number: phoneNumber,
         routed_number: routedNumber,
         status: options?.status || "Dialed",
         notes: options?.redialNote || null,
@@ -1191,7 +1193,7 @@ export default function BirdieCallCenterPage() {
       console.warn("[Birdie KSA] Unable to save manual call log.", error);
 
       if (options?.allowDialOnSaveError && options.existingLogId) {
-        beginActiveCallSession(cleanedNumber, routedNumber, options.existingLogId, {
+        beginActiveCallSession(phoneNumber, routedNumber, options.existingLogId, {
           status: options.status,
           redialName: options.status === "Redial",
         });
@@ -1199,7 +1201,7 @@ export default function BirdieCallCenterPage() {
       }
 
       if (options?.allowDialOnSaveError) {
-        beginActiveCallSession(cleanedNumber, routedNumber, `pending-${Date.now()}`, {
+        beginActiveCallSession(phoneNumber, routedNumber, `pending-${Date.now()}`, {
           status: options.status,
           redialName: options.status === "Redial",
         });
@@ -1220,7 +1222,7 @@ export default function BirdieCallCenterPage() {
       setDailyRegisteredCalls((current) => current + 1);
     }
 
-    beginActiveCallSession(cleanedNumber, routedNumber, savedLog.id, {
+    beginActiveCallSession(phoneNumber, routedNumber, savedLog.id, {
       status: options?.status,
       redialName: options?.status === "Redial",
     });
@@ -1272,15 +1274,16 @@ export default function BirdieCallCenterPage() {
     const cleanedNumber = manualDialNumber.replace(/\D/g, "");
     if (!cleanedNumber || isSavingManualCall) return;
 
+    const phoneNumber = normalizeSaudiLocalMobileNumber(cleanedNumber) || cleanedNumber;
     setIsSavingManualCall(true);
 
     try {
-      const existingLog = await findLatestBirdieCallByPhone(agentProfile.username, cleanedNumber);
+      const existingLog = await findLatestBirdieCallByPhone(agentProfile.username, phoneNumber);
 
       if (existingLog) {
         setIsSavingManualCall(false);
         setDuplicateManualCall({
-          phoneNumber: cleanedNumber,
+          phoneNumber,
           lastCall: existingLog as ManualCallLog,
         });
         return;
