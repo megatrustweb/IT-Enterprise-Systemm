@@ -187,3 +187,67 @@ export async function markWhatsAppConversationRead(conversationId: string) {
     .select("id, unread_count")
     .maybeSingle();
 }
+
+export async function upsertWhatsAppConversation(params: {
+  customer_phone: string;
+  last_message: string;
+  last_message_at: string;
+  incrementUnread?: boolean;
+}) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      data: null,
+      error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
+    };
+  }
+
+  const customerPhone =
+    normalizeWhatsAppPhone(params.customer_phone) || String(params.customer_phone || "").trim();
+
+  if (!customerPhone) {
+    return { data: null, error: { message: "customer_phone is required" } };
+  }
+
+  const { data: existing, error: lookupError } = await supabase
+    .from("whatsapp_conversations")
+    .select("id, unread_count")
+    .eq("customer_phone", customerPhone)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { data: null, error: lookupError };
+  }
+
+  if (existing?.id) {
+    const unreadCount = params.incrementUnread
+      ? Number(existing.unread_count || 0) + 1
+      : Number(existing.unread_count || 0);
+
+    return supabase
+      .from("whatsapp_conversations")
+      .update({
+        last_message: params.last_message,
+        last_message_at: params.last_message_at,
+        unread_count: unreadCount,
+        updated_at: params.last_message_at,
+        status: "open",
+      })
+      .eq("id", existing.id)
+      .select("*")
+      .single();
+  }
+
+  return supabase
+    .from("whatsapp_conversations")
+    .insert({
+      customer_phone: customerPhone,
+      last_message: params.last_message,
+      last_message_at: params.last_message_at,
+      unread_count: params.incrementUnread ? 1 : 0,
+      status: "open",
+      updated_at: params.last_message_at,
+    })
+    .select("*")
+    .single();
+}
