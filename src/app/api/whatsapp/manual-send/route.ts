@@ -59,14 +59,18 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    const { phone, message, leadId, agentId, agentName, customerName } = body || {};
+    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename } =
+      body || {};
 
     if (!phone) {
       return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
     }
 
-    if (!message || !String(message).trim()) {
-      return NextResponse.json({ ok: false, error: "message is required" }, { status: 400 });
+    const hasMedia = Boolean(mediaBase64 && mimeType);
+    const trimmedMessage = String(message || "").trim();
+
+    if (!hasMedia && !trimmedMessage) {
+      return NextResponse.json({ ok: false, error: "message or media is required" }, { status: 400 });
     }
 
     const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
@@ -106,7 +110,10 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify({
         to: resolvedPhone,
-        message: String(message).trim(),
+        message: trimmedMessage || undefined,
+        mediaBase64: hasMedia ? String(mediaBase64) : undefined,
+        mimeType: hasMedia ? String(mimeType) : undefined,
+        filename: filename ? String(filename) : undefined,
         callId: `manual-${Date.now()}`,
         leadId: leadId || null,
         agentId: agentId || null,
@@ -139,9 +146,16 @@ export async function POST(req: Request) {
       (typeof result?.id === "string" && result.id) ||
       null;
 
+    const savedBody = hasMedia
+      ? trimmedMessage ||
+        (String(mimeType).startsWith("image/")
+          ? `[صورة: ${filename || "attachment"}]`
+          : `[ملف: ${filename || "attachment"}]`)
+      : trimmedMessage;
+
     const saved = await saveWhatsAppOutboundEvent({
       customer_phone: resolvedPhone,
-      body: String(message).trim(),
+      body: savedBody,
       status: "sent",
       wa_message_id: waMessageId,
       conversation_id: leadId || null,

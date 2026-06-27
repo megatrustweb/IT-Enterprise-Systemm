@@ -37,7 +37,10 @@ export async function sendWhatsAppAfterCall(payload: SendWhatsAppPayload) {
 
 export async function sendManualWhatsApp(payload: {
   phone: string;
-  message: string;
+  message?: string;
+  mediaBase64?: string;
+  mimeType?: string;
+  filename?: string;
   leadId?: string;
   agentId?: string;
   agentName?: string;
