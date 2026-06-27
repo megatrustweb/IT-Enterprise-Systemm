@@ -1,7 +1,17 @@
 export function normalizeWhatsAppPhone(input: string) {
-  const digits = String(input || "").replace(/\D/g, "");
+  let digits = String(input || "").replace(/\D/g, "");
 
   if (!digits) return "";
+
+  // PBX outbound prefix 8 + Egypt mobile: 8011xxxxxxxx -> 2011xxxxxxxx
+  if (digits.startsWith("8011") && digits.length === 12) {
+    digits = digits.slice(1);
+  }
+
+  // Egypt local with leading 0 stripped by PBX: 011xxxxxxxx -> 2011xxxxxxxx
+  if (digits.startsWith("011") && digits.length === 11) {
+    return `20${digits.slice(1)}`;
+  }
 
   if (digits.startsWith("01") && digits.length === 11) {
     return `2${digits}`;
@@ -12,6 +22,11 @@ export function normalizeWhatsAppPhone(input: string) {
   }
 
   return digits;
+}
+
+export function canSendWhatsAppToPhone(phone: string) {
+  const normalized = normalizeWhatsAppPhone(phone);
+  return looksLikeRealWhatsAppPhone(normalized);
 }
 
 export function looksLikeRealWhatsAppPhone(digits: string) {
