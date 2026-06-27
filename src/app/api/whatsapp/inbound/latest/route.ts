@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 
     let query = supabase
       .from("whatsapp_messages")
-      .select("id, customer_phone, body, created_at, conversation_id")
+      .select("id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id")
       .eq("direction", "inbound")
       .eq("status", "received")
       .order("created_at", { ascending: false })
