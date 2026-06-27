@@ -59,6 +59,7 @@ const copy = {
     from: "من الرقم:",
     whatsAppId: "WhatsApp ID",
     replyPlaceholder: "اكتب رد الموظفة هنا...",
+    replyLabel: "رد الموظفة",
     replyFailed: "فشل إرسال الرد",
     sendReply: "رد واتساب",
     sending: "جاري الإرسال...",
@@ -74,6 +75,7 @@ const copy = {
     from: "From:",
     whatsAppId: "WhatsApp ID",
     replyPlaceholder: "Type your reply here...",
+    replyLabel: "Your reply",
     replyFailed: "Failed to send reply",
     sendReply: "Send reply",
     sending: "Sending...",
@@ -382,68 +384,88 @@ export function GlobalWhatsAppNotifier() {
       )}
 
       {activeMessage && (
-        <div className="fixed bottom-6 end-6 z-[99999] w-[400px] max-w-[calc(100vw-24px)] rounded-2xl border border-emerald-200 bg-white shadow-2xl">
-          <div className="flex items-center justify-between border-b border-emerald-100 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2 text-white">
-                <MessageCircle className="h-4 w-4" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-emerald-800">{t.popupTitle}</div>
-                <div className="text-xs text-slate-500" dir="ltr">
-                  {formatSenderLabel(activeMessage.customer_phone, t)}
+        <div
+          className="fixed inset-0 z-[99999] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whatsapp-popup-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-emerald-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-emerald-100 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2.5 text-white">
+                  <MessageCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <div id="whatsapp-popup-title" className="text-base font-bold text-emerald-800">
+                    {t.popupTitle}
+                  </div>
+                  <div className="text-xs text-slate-500" dir="ltr">
+                    {formatSenderLabel(activeMessage.customer_phone, t)}
+                  </div>
                 </div>
               </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={dismissActive}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
-              aria-label={t.close}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="space-y-3 px-4 py-4">
-            <div className="whitespace-pre-wrap rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-slate-800">
-              {activeMessage.body}
-            </div>
-
-            <textarea
-              value={replyText}
-              onChange={(event) => setReplyText(event.target.value)}
-              placeholder={t.replyPlaceholder}
-              className="min-h-[90px] w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-800 outline-none transition focus:border-emerald-400"
-            />
-
-            {replyError && <div className="text-sm text-rose-600">{replyError}</div>}
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={isReplying || !replyText.trim()}
-                onClick={() => void handleReply(activeMessage)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {isReplying ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t.sending}
-                  </>
-                ) : (
-                  t.sendReply
-                )}
-              </button>
 
               <button
                 type="button"
                 onClick={dismissActive}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
+                aria-label={t.close}
               >
-                {t.close}
+                <X className="h-4 w-4" />
               </button>
+            </div>
+
+            <div className="space-y-4 px-5 py-5">
+              <div className="whitespace-pre-wrap rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm leading-relaxed text-slate-800">
+                {activeMessage.body}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="whatsapp-reply-input"
+                  className="mb-1.5 block text-xs font-bold text-slate-600"
+                >
+                  {t.replyLabel}
+                </label>
+                <textarea
+                  id="whatsapp-reply-input"
+                  value={replyText}
+                  onChange={(event) => setReplyText(event.target.value)}
+                  placeholder={t.replyPlaceholder}
+                  autoFocus
+                  dir="auto"
+                  className="min-h-[110px] w-full resize-none rounded-xl border border-emerald-200 bg-white px-4 py-3 text-base leading-relaxed text-slate-900 caret-emerald-600 placeholder:text-slate-400 outline-none ring-0 transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+                />
+              </div>
+
+              {replyError && <div className="text-sm font-medium text-rose-600">{replyError}</div>}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isReplying || !replyText.trim()}
+                  onClick={() => void handleReply(activeMessage)}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3 text-sm font-bold text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isReplying ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t.sending}
+                    </>
+                  ) : (
+                    t.sendReply
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={dismissActive}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  {t.close}
+                </button>
+              </div>
             </div>
           </div>
         </div>
