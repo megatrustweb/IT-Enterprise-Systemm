@@ -32,7 +32,7 @@ import {
   resolveWhatsAppCustomerName,
   sendWhatsAppAfterCall,
 } from "@/lib/whatsappClient";
-import { WhatsAppInboundListener } from "@/components/WhatsAppInboundListener";
+import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 
 type SipPhase = "idle" | "ringing" | "active";
 
@@ -577,6 +577,21 @@ export default function CallCenterEgyPage() {
   const genericWhatsAppNames = useMemo(
     () => [t.inboundDonorLogTitle, t.inboundCallName, t.manualCallName, t.redialName],
     [t.inboundDonorLogTitle, t.inboundCallName, t.manualCallName, t.redialName],
+  );
+
+  const manualWhatsAppDefaultPhone = useMemo(() => {
+    const activeDigits = activeCall?.lead.phone?.replace(/\D/g, "") || "";
+    if (activeDigits.length >= 10) return activeCall!.lead.phone;
+
+    const dialDigits = manualDialNumber.replace(/\D/g, "");
+    if (dialDigits.length >= 10) return manualDialNumber;
+
+    return "";
+  }, [activeCall, manualDialNumber]);
+
+  const manualWhatsAppCustomerName = useMemo(
+    () => resolveWhatsAppCustomerName(activeCall?.lead.name, genericWhatsAppNames),
+    [activeCall?.lead.name, genericWhatsAppNames],
   );
 
   useEffect(() => {
@@ -1916,6 +1931,14 @@ export default function CallCenterEgyPage() {
             </div>
           </div>
 
+          <ManualWhatsAppBox
+            defaultPhone={manualWhatsAppDefaultPhone}
+            leadId={activeCall?.lead.id}
+            agentId={agentProfile.username}
+            agentName={agentProfile.displayName}
+            customerName={manualWhatsAppCustomerName}
+          />
+
           <div className="mt-4 flex items-start gap-3 rounded-[1.35rem] border border-emerald-200 bg-emerald-50/70 px-4 py-3">
             <div className="rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 p-2 text-white shadow-sm">
               <MessageCircle className="h-4 w-4" />
@@ -2076,7 +2099,6 @@ export default function CallCenterEgyPage() {
         </motion.aside>
       </section>
 
-      <WhatsAppInboundListener />
     </div>
   );
 }
