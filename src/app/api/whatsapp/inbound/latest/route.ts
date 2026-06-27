@@ -1,8 +1,33 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import {
+  buildLidToPhoneMap,
+  looksLikeRealWhatsAppPhone,
+  normalizeWhatsAppPhone,
+  type WhatsAppMessageRow,
+} from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function resolveInboundPhone(
+  message: WhatsAppMessageRow,
+  lidToPhone: Record<string, string>,
+) {
+  const raw = String(message.customer_phone || "").replace(/\D/g, "");
+  if (!raw) return message.customer_phone;
+
+  const normalized = normalizeWhatsAppPhone(raw);
+  if (looksLikeRealWhatsAppPhone(normalized)) {
+    return normalized;
+  }
+
+  if (lidToPhone[raw]) {
+    return lidToPhone[raw];
+  }
+
+  return message.customer_phone;
+}
 
 export async function GET(req: Request) {
   try {
@@ -30,9 +55,8 @@ export async function GET(req: Request) {
       .from("whatsapp_messages")
       .select("id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id")
       .eq("direction", "inbound")
-      .eq("status", "received")
       .order("created_at", { ascending: false })
-      .limit(20);
+      .limit(50);
 
     if (since) {
       query = query.gt("created_at", since);
@@ -44,9 +68,29 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
+    const inboundRows = (data || []) as WhatsAppMessageRow[];
+
+    const { data: recentOutbound } = await supabase
+      .from("whatsapp_messages")
+      .select("id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id")
+      .eq("direction", "outbound")
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    const lidToPhone = buildLidToPhoneMap([
+      ...inboundRows,
+      ...((recentOutbound || []) as WhatsAppMessageRow[]),
+    ]);
+
+    const messages = inboundRows.map((row) => ({
+      ...row,
+      customer_phone: resolveInboundPhone(row, lidToPhone),
+      body: String(row.body || "").trim() || "(no text)",
+    }));
+
     return NextResponse.json({
       ok: true,
-      messages: data || [],
+      messages,
       serverTime: new Date().toISOString(),
     });
   } catch (error: unknown) {

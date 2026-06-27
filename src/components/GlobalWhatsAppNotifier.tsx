@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageCircle, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
+import {
+  formatWhatsAppPhoneLabel,
+  isWhatsAppLidPhone,
+  normalizeWhatsAppPhone,
+} from "@/lib/whatsappPhoneUtils";
 
 type InboundMessage = {
   id: string;
@@ -16,39 +21,18 @@ type InboundMessage = {
   wa_message_id?: string | null;
 };
 
-function normalizePhoneDigits(input: string) {
-  const digits = String(input || "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("01") && digits.length === 11) return `2${digits}`;
-  if (digits.startsWith("05") && digits.length === 10) return `966${digits.slice(1)}`;
-  return digits;
-}
-
-function looksLikeRealPhone(digits: string) {
-  if (!digits) return false;
-  if (digits.startsWith("20") && digits.length >= 12 && digits.length <= 13) return true;
-  if (digits.startsWith("01") && digits.length === 11) return true;
-  if (digits.startsWith("9665") && digits.length === 12) return true;
-  if (digits.startsWith("05") && digits.length === 10) return true;
-  return false;
-}
-
-function isWhatsAppLid(phone: string) {
-  const normalized = normalizePhoneDigits(phone);
-  return Boolean(normalized) && !looksLikeRealPhone(normalized);
-}
-
 function formatSenderLabel(
   phone: string,
   labels: { from: string; whatsAppId: string },
 ) {
-  if (isWhatsAppLid(phone)) {
-    return `${labels.whatsAppId}: ${phone}`;
+  const { isLid, label } = formatWhatsAppPhoneLabel(normalizeWhatsAppPhone(phone) || phone);
+  if (isLid || isWhatsAppLidPhone(phone)) {
+    return `${labels.whatsAppId}: ${label}`;
   }
-  return `${labels.from} ${phone}`;
+  return `${labels.from} ${label}`;
 }
 
-const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v1";
+const STORAGE_KEY = "shown_whatsapp_inbound_message_ids_v2";
 
 const copy = {
   ar: {
@@ -209,7 +193,7 @@ export function GlobalWhatsAppNotifier() {
         );
 
         for (const msg of sorted) {
-          if (!msg?.id || !msg.customer_phone || !msg.body) continue;
+          if (!msg?.id || !msg.customer_phone) continue;
 
           const msgTime = new Date(msg.created_at).getTime();
           const lastSeenTime = new Date(lastSeenAtRef.current).getTime();
@@ -223,7 +207,10 @@ export function GlobalWhatsAppNotifier() {
           shownMessageIdsRef.current[msg.id] = true;
           saveShownIds(shownMessageIdsRef.current);
 
-          addInboundMessage(msg);
+          addInboundMessage({
+            ...msg,
+            body: String(msg.body || "").trim() || "(no text)",
+          });
         }
       } catch (error) {
         console.warn("[WhatsApp] inbound polling error:", error);
