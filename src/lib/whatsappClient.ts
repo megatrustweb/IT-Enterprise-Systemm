@@ -46,6 +46,7 @@ export async function sendManualWhatsApp(payload: {
   agentId?: string;
   agentName?: string;
   customerName?: string;
+  brand?: "birdie" | "sanad";
 }) {
   const response = await fetch("/api/whatsapp/manual-send", {
     method: "POST",

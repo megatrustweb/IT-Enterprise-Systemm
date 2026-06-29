@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 html,
@@ -13,8 +13,31 @@ body {
   overflow-x: hidden;
 }
 
+html {
+  font-family:
+    "Segoe UI",
+    Tahoma,
+    Arial,
+    sans-serif;
+  font-size: 16px;
+  text-rendering: optimizeLegibility;
+}
+
 body {
-  @apply antialiased text-slate-100;
+  @apply antialiased text-slate-900;
+  background: #d2dee7;
+  font-weight: 500;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[dir="rtl"] {
+  font-family:
+    Tahoma,
+    "Segoe UI",
+    Arial,
+    sans-serif;
 }
 
 .app-3d-scene {
@@ -316,8 +339,207 @@ body {
     height: 4px;
   }
 
-  .scrollbar-thin-x::-webkit-scrollbar-thumb {
+.scrollbar-thin-x::-webkit-scrollbar-thumb {
     border-radius: 9999px;
     background: rgba(148, 163, 184, 0.45);
   }
+}
+
+.dashboard-light-theme {
+  background:
+    linear-gradient(135deg, rgba(218, 228, 236, 0.99), rgba(225, 233, 239, 0.99)),
+    radial-gradient(circle at 10% 8%, rgba(14, 165, 233, 0.04), transparent 30%),
+    radial-gradient(circle at 92% 20%, rgba(20, 184, 166, 0.04), transparent 28%);
+  color: #020617;
+  font-family:
+    "Segoe UI",
+    Tahoma,
+    Arial,
+    sans-serif;
+  font-weight: 550;
+}
+
+.dashboard-light-theme .glass-panel,
+.dashboard-light-theme .glass-card {
+  border-color: rgba(71, 85, 105, 0.34);
+  background: rgba(239, 246, 250, 0.99);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.11);
+  backdrop-filter: blur(6px);
+}
+
+.dashboard-light-theme [class~="bg-white"],
+.dashboard-light-theme [class*="bg-slate-950"],
+.dashboard-light-theme [class*="bg-slate-900"],
+.dashboard-light-theme [class*="bg-slate-800"] {
+  background-color: rgba(239, 246, 250, 0.98) !important;
+}
+
+.dashboard-light-theme [class*="bg-white/"] {
+  background-color: rgba(239, 246, 250, 0.96) !important;
+}
+
+.dashboard-light-theme [class*="bg-slate-50"],
+.dashboard-light-theme [class*="bg-slate-100"],
+.dashboard-light-theme [class*="from-white"],
+.dashboard-light-theme [class*="via-white"],
+.dashboard-light-theme [class*="to-white"] {
+  --tw-gradient-from: #edf4f8 var(--tw-gradient-from-position) !important;
+  --tw-gradient-via: #f1f6f9 var(--tw-gradient-via-position) !important;
+  --tw-gradient-to: #e2ecf3 var(--tw-gradient-to-position) !important;
+  background-color: rgba(237, 244, 248, 0.98) !important;
+}
+
+.dashboard-light-theme [class*="border-white/"],
+.dashboard-light-theme [class*="border-slate-800"],
+.dashboard-light-theme [class*="border-slate-700"] {
+  border-color: rgba(100, 116, 139, 0.3) !important;
+}
+
+.dashboard-light-theme [class*="text-slate-100"],
+.dashboard-light-theme [class*="text-slate-200"],
+.dashboard-light-theme [class*="text-slate-300"],
+.dashboard-light-theme [class*="text-slate-400"],
+.dashboard-light-theme [class*="text-slate-500"],
+.dashboard-light-theme [class*="text-slate-600"],
+.dashboard-light-theme [class*="text-slate-700"],
+.dashboard-light-theme [class*="text-slate-800"],
+.dashboard-light-theme [class*="text-white"],
+.dashboard-light-theme [class*="text-zinc-100"],
+.dashboard-light-theme [class*="text-zinc-200"],
+.dashboard-light-theme [class*="text-zinc-300"],
+.dashboard-light-theme [class*="text-zinc-400"],
+.dashboard-light-theme [class*="text-gray-100"],
+.dashboard-light-theme [class*="text-gray-200"],
+.dashboard-light-theme [class*="text-gray-300"],
+.dashboard-light-theme [class*="text-gray-400"],
+.dashboard-light-theme [class*="text-gray-500"],
+.dashboard-light-theme [class*="text-neutral-100"],
+.dashboard-light-theme [class*="text-neutral-200"],
+.dashboard-light-theme [class*="text-neutral-300"],
+.dashboard-light-theme [class*="text-neutral-400"] {
+  color: #020617 !important;
+}
+
+.dashboard-light-theme [class*="text-cyan-50"],
+.dashboard-light-theme [class*="text-cyan-100"],
+.dashboard-light-theme [class*="text-blue-100"],
+.dashboard-light-theme [class*="text-emerald-100"],
+.dashboard-light-theme [class*="text-amber-100"],
+.dashboard-light-theme [class*="text-violet-100"],
+.dashboard-light-theme [class*="text-orange-100"],
+.dashboard-light-theme [class*="text-red-100"],
+.dashboard-light-theme [class*="text-rose-100"] {
+  color: #1e293b !important;
+}
+
+.dashboard-light-theme :where(p, span, label, td, th, li, small, strong, em, dt, dd, summary) {
+  color: #020617;
+  line-height: 1.6;
+}
+
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-cyan-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-blue-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-emerald-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-amber-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-violet-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-orange-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-rose-"],
+.dashboard-light-theme :where(a, button, input, textarea, select)[class*="text-red-"] {
+  color: #1e293b !important;
+}
+
+.dashboard-light-theme :where(h1, h2, h3, h4, h5, h6) {
+  color: #020617 !important;
+  font-weight: 900 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.15;
+  text-shadow: none !important;
+}
+
+.dashboard-light-theme :where(p, span, label, td, th, a, button, input, textarea, select) {
+  font-weight: 600;
+  text-shadow: none !important;
+}
+
+.dashboard-light-theme :where(button, a, input, textarea, select) {
+  font-family: inherit;
+}
+
+.dashboard-light-theme :where(p, span, label, td, th, h1, h2, h3, h4, h5, h6)[class*="opacity-"] {
+  opacity: 1 !important;
+}
+
+.dashboard-light-theme input,
+.dashboard-light-theme textarea,
+.dashboard-light-theme select {
+  background-color: rgba(255, 255, 255, 0.99) !important;
+  border-color: rgba(71, 85, 105, 0.45) !important;
+  color: #020617 !important;
+  font-weight: 650;
+}
+
+.dashboard-light-theme input::placeholder,
+.dashboard-light-theme textarea::placeholder {
+  color: #334155 !important;
+}
+
+.dashboard-light-theme table thead {
+  background: rgba(219, 231, 239, 0.98) !important;
+}
+
+.dashboard-light-theme tbody tr:hover {
+  background: rgba(14, 165, 233, 0.08) !important;
+}
+
+.dashboard-light-theme .neon-title {
+  text-shadow: none;
+}
+
+.login-light-theme {
+  color: #020617;
+  background: #d2dee7;
+}
+
+.login-light-theme [class~="bg-white"],
+.login-light-theme [class*="bg-slate-950"],
+.login-light-theme [class*="bg-slate-900"],
+.login-light-theme [class*="bg-white/"] {
+  background-color: rgba(232, 240, 246, 0.94) !important;
+}
+
+.login-light-theme [class*="border-white/"],
+.login-light-theme [class*="border-cyan-300/"] {
+  border-color: rgba(148, 163, 184, 0.32) !important;
+}
+
+.login-light-theme [class*="text-slate-100"],
+.login-light-theme [class*="text-slate-200"],
+.login-light-theme [class*="text-slate-300"],
+.login-light-theme [class*="text-slate-400"],
+.login-light-theme [class*="text-slate-500"],
+.login-light-theme [class*="text-white"],
+.login-light-theme [class*="text-cyan-100"],
+.login-light-theme [class*="text-cyan-200"],
+.login-light-theme [class*="text-emerald-100"],
+.login-light-theme [class*="text-red-100"] {
+  color: #020617 !important;
+}
+
+.login-light-theme :where(p, span, label, h1, h2, h3, h4, h5, h6) {
+  color: #0b1120;
+  text-shadow: none !important;
+}
+
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-cyan-"],
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-blue-"],
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-emerald-"],
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-violet-"],
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-rose-"],
+.login-light-theme :where(a, button, input, textarea, select)[class*="text-red-"] {
+  color: #1e293b !important;
+}
+
+.login-light-theme input {
+  background-color: rgba(239, 246, 250, 0.98) !important;
+  color: #0f172a !important;
 }

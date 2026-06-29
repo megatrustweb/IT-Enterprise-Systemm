@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Paperclip, X } from "lucide-react";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   registerActiveWhatsAppThread,
   WHATSAPP_THREAD_INBOUND_EVENT,
@@ -66,6 +67,7 @@ type WhatsAppHistoryPanelProps = {
   locale: string;
   labels: WhatsAppHistoryLabels;
   onCountChange?: (count: number) => void;
+  brand?: CallCenterBrand;
 };
 
 function formatPhoneLabel(phone: string, whatsAppIdLabel: string) {
@@ -81,6 +83,7 @@ export function WhatsAppHistoryPanel({
   locale,
   labels,
   onCountChange,
+  brand,
 }: WhatsAppHistoryPanelProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -111,6 +114,7 @@ export function WhatsAppHistoryPanel({
       } else {
         params.set("date", date);
       }
+      if (brand) params.set("brand", brand);
 
       const response = await fetch(`/api/whatsapp/history?${params.toString()}`, {
         cache: "no-store",
@@ -128,7 +132,7 @@ export function WhatsAppHistoryPanel({
     } finally {
       setIsLoading(false);
     }
-  }, [date, labels.loadFailed, searchDigits]);
+  }, [brand, date, labels.loadFailed, searchDigits]);
 
   useEffect(() => {
     void loadConversations();
@@ -147,7 +151,9 @@ export function WhatsAppHistoryPanel({
 
       try {
         const response = await fetch(
-          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
+          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${
+            brand ? `&brand=${encodeURIComponent(brand)}` : ""
+          }`,
           { cache: "no-store" },
         );
         const result = await response.json();
@@ -172,7 +178,7 @@ export function WhatsAppHistoryPanel({
         }
       }
     },
-    [labels.loadFailed],
+    [brand, labels.loadFailed],
   );
 
   useEffect(() => {
@@ -288,6 +294,7 @@ export function WhatsAppHistoryPanel({
         mediaBase64: attachment?.base64,
         mimeType: attachment?.mimeType,
         filename: attachment?.filename,
+        brand,
       });
 
       setReplyText("");

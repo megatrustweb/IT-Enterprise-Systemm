@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Loader2, MessageCircle, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
+import { getCallCenterBrandFromPathname, type CallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   isSameWhatsAppThread,
   notifyWhatsAppThreadInbound,
@@ -112,11 +114,15 @@ const copy = {
   },
 } as const;
 
-function loadShownIds(): Record<string, boolean> {
+function getShownIdsStorageKey(brand: CallCenterBrand | null) {
+  return brand ? `${STORAGE_KEY}:${brand}` : STORAGE_KEY;
+}
+
+function loadShownIds(brand: CallCenterBrand | null): Record<string, boolean> {
   if (typeof window === "undefined") return {};
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(getShownIdsStorageKey(brand));
     if (!raw) return {};
     return JSON.parse(raw) as Record<string, boolean>;
   } catch {
@@ -124,17 +130,19 @@ function loadShownIds(): Record<string, boolean> {
   }
 }
 
-function saveShownIds(ids: Record<string, boolean>) {
+function saveShownIds(brand: CallCenterBrand | null, ids: Record<string, boolean>) {
   if (typeof window === "undefined") return;
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+    window.localStorage.setItem(getShownIdsStorageKey(brand), JSON.stringify(ids));
   } catch {
     // ignore storage errors
   }
 }
 
 export function GlobalWhatsAppNotifier() {
+  const pathname = usePathname();
+  const brand = getCallCenterBrandFromPathname(pathname || "");
   const { language } = useLanguage();
   const t = copy[language];
   const locale = language === "ar" ? "ar-EG" : "en-GB";
@@ -158,14 +166,18 @@ export function GlobalWhatsAppNotifier() {
   const activeMessageRef = useRef<InboundMessage | null>(null);
 
   useEffect(() => {
-    shownMessageIdsRef.current = loadShownIds();
+    shownMessageIdsRef.current = loadShownIds(brand);
+    lastSeenAtRef.current = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    setMessages([]);
+    setActiveMessage(null);
+    setIsCenterOpen(false);
 
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotificationPermission(Notification.permission);
     } else {
       setNotificationPermission("unsupported");
     }
-  }, []);
+  }, [brand]);
 
   useEffect(() => {
     activeMessageRef.current = activeMessage;
@@ -237,7 +249,9 @@ export function GlobalWhatsAppNotifier() {
 
       try {
         const response = await fetch(
-          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`,
+          `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${
+            brand ? `&brand=${encodeURIComponent(brand)}` : ""
+          }`,
           { cache: "no-store" },
         );
         const result = await response.json();
@@ -262,7 +276,7 @@ export function GlobalWhatsAppNotifier() {
         }
       }
     },
-    [t.historyFailed],
+    [brand, t.historyFailed],
   );
 
   const loadChatHistoryRef = useRef(loadChatHistory);
@@ -274,7 +288,9 @@ export function GlobalWhatsAppNotifier() {
     async function pollInbound() {
       try {
         const response = await fetch(
-          `/api/whatsapp/inbound/latest?since=${encodeURIComponent(lastSeenAtRef.current)}`,
+          `/api/whatsapp/inbound/latest?since=${encodeURIComponent(lastSeenAtRef.current)}${
+            brand ? `&brand=${encodeURIComponent(brand)}` : ""
+          }`,
           { cache: "no-store" },
         );
 
@@ -313,7 +329,7 @@ export function GlobalWhatsAppNotifier() {
 
           if (isSameWhatsAppThread(customerPhone)) {
             shownMessageIdsRef.current[msg.id] = true;
-            saveShownIds(shownMessageIdsRef.current);
+            saveShownIds(brand, shownMessageIdsRef.current);
             notifyWhatsAppThreadInbound(customerPhone);
 
             const openPopup = activeMessageRef.current;
@@ -325,7 +341,7 @@ export function GlobalWhatsAppNotifier() {
           }
 
           shownMessageIdsRef.current[msg.id] = true;
-          saveShownIds(shownMessageIdsRef.current);
+          saveShownIds(brand, shownMessageIdsRef.current);
 
           addInboundMessage({
             ...msg,
@@ -350,7 +366,7 @@ export function GlobalWhatsAppNotifier() {
       stopped = true;
       window.clearInterval(interval);
     };
-  }, [addInboundMessage]);
+  }, [addInboundMessage, brand]);
 
   useEffect(() => {
     if (!activeMessage?.customer_phone) {
@@ -407,6 +423,7 @@ export function GlobalWhatsAppNotifier() {
       await sendManualWhatsApp({
         phone: message.customer_phone,
         message: replyText.trim(),
+        brand: brand ?? undefined,
       });
 
       await markConversationRead(message.conversation_id);

@@ -5,6 +5,11 @@ import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { buildBirdieOutboundRoute } from "@/lib/birdie-call-center";
+import {
+  getCallCenterBrandFromPathname,
+  getCallCenterBrandFromUsername,
+  scopedCallCenterStorageKey,
+} from "@/lib/call-center-workspaces";
 
 type CallerInfo = {
   name: string;
@@ -103,6 +108,7 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_5000: M5000_EXTENSION,
   m_4058: "20",
   m_748: "10010",
+  m_518: "518",
   m_4085: "10",
 };
 
@@ -113,6 +119,7 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   [M5000_EXTENSION]: process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "REMOVED",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "REMOVED",
+  "518": process.env.NEXT_PUBLIC_SIP_SECRET_518 || "REMOVED",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "REMOVED",
   "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "REMOVED",
 };
@@ -128,14 +135,33 @@ function getCurrentUsername() {
   return window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "";
 }
 
+function getCurrentCallCenterBrand() {
+  if (typeof window === "undefined") return null;
+  return (
+    getCallCenterBrandFromPathname(window.location.pathname) ||
+    getCallCenterBrandFromUsername(getCurrentUsername())
+  );
+}
+
+function shouldUseBirdieWorkspace() {
+  return getCurrentCallCenterBrand() === "birdie" || getCurrentUsername() === "m_5000";
+}
+
 function getSipConnectionConfig() {
-  return getCurrentUsername() === "m_5000" ? m5000Config : defaultConfig;
+  return shouldUseBirdieWorkspace() ? m5000Config : defaultConfig;
 }
 
 function getStoredExtension() {
   if (typeof window === "undefined") return "102";
+  const brand = getCurrentCallCenterBrand();
   return (
     getMappedExtensionFromUsername() ||
+    (brand
+      ? window.localStorage.getItem(scopedCallCenterStorageKey(brand, "ops_matrix_sip_extension"))
+      : "") ||
+    (brand
+      ? window.localStorage.getItem(scopedCallCenterStorageKey(brand, "it_webrtc_inbound_extension"))
+      : "") ||
     window.localStorage.getItem("ops_matrix_sip_extension") ||
     window.localStorage.getItem("it_webrtc_inbound_extension") ||
     "102"
@@ -160,7 +186,7 @@ function normalizeDialNumberForBirdie(input: string): string {
 }
 
 function shouldUseBirdieDialNormalization() {
-  return getCurrentUsername() === "m_5000";
+  return shouldUseBirdieWorkspace();
 }
 
 function emitBrowserSipStatus(status: string, extension: string) {
@@ -189,7 +215,7 @@ function emitOutboundCallState(detail: {
 }
 
 function validateM5000SipConfig(extension: string, connectionConfig: typeof m5000Config) {
-  if (getCurrentUsername() !== "m_5000") {
+  if (!shouldUseBirdieWorkspace()) {
     return null;
   }
 
@@ -1030,6 +1056,17 @@ export function InboundCallReceiver({
 
       registeredExtensionRef.current = effectiveExtension;
       sharedRegisteredExtension = effectiveExtension;
+      const brand = getCurrentCallCenterBrand();
+      if (brand) {
+        window.localStorage.setItem(
+          scopedCallCenterStorageKey(brand, "ops_matrix_sip_extension"),
+          effectiveExtension,
+        );
+        window.localStorage.setItem(
+          scopedCallCenterStorageKey(brand, "it_webrtc_inbound_extension"),
+          effectiveExtension,
+        );
+      }
       window.localStorage.setItem("ops_matrix_sip_extension", effectiveExtension);
       window.localStorage.setItem("it_webrtc_inbound_extension", effectiveExtension);
       setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);

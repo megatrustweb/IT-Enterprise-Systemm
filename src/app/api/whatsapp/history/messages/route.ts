@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   extractLidFromWaMessageId,
   isWhatsAppLidPhone,
@@ -26,7 +27,11 @@ function getSupabaseAdmin() {
   });
 }
 
-async function collectLinkedLids(supabase: SupabaseClient, phone: string) {
+async function collectLinkedLids(
+  supabase: SupabaseClient,
+  phone: string,
+  brand?: CallCenterBrand | null,
+) {
   const normalized = normalizeWhatsAppPhone(phone);
   const digits = normalized.replace(/\D/g, "");
   const lids = new Set<string>();
@@ -35,11 +40,15 @@ async function collectLinkedLids(supabase: SupabaseClient, phone: string) {
     lids.add(digits);
   }
 
-  const { data: outboundRows } = await supabase
+  let outboundQuery = supabase
     .from("whatsapp_messages")
     .select("customer_phone, wa_message_id")
     .eq("direction", "outbound")
     .eq("customer_phone", normalized);
+  if (brand) {
+    outboundQuery = outboundQuery.eq("raw_payload->>brand", brand);
+  }
+  const { data: outboundRows } = await outboundQuery;
 
   for (const row of outboundRows || []) {
     const lid = extractLidFromWaMessageId(row.wa_message_id);
@@ -53,6 +62,9 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const phone = url.searchParams.get("phone");
+    const brand = url.searchParams.get("brand")
+      ? normalizeCallCenterBrand(url.searchParams.get("brand"))
+      : null;
 
     if (!phone) {
       return NextResponse.json(
@@ -70,7 +82,7 @@ export async function GET(req: Request) {
       );
     }
 
-    const { normalized, lids } = await collectLinkedLids(supabase, phone);
+    const { normalized, lids } = await collectLinkedLids(supabase, phone, brand);
     const phoneFilters = new Set<string>([
       normalized,
       phone.replace(/\D/g, ""),
@@ -89,7 +101,7 @@ export async function GET(req: Request) {
       );
     }
 
-    const { data, error } = await supabase
+    let query = supabase
       .from("whatsapp_messages")
       .select(
         "id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id",
@@ -97,6 +109,10 @@ export async function GET(req: Request) {
       .or(orFilter)
       .order("created_at", { ascending: true })
       .limit(500);
+    if (brand) {
+      query = query.eq("raw_payload->>brand", brand);
+    }
+    const { data, error } = await query;
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });

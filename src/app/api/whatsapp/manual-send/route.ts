@@ -3,7 +3,8 @@ import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
 import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
-import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,8 +60,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename } =
+    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand } =
       body || {};
+    const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
 
     if (!phone) {
       return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
@@ -73,8 +75,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "message or media is required" }, { status: 400 });
     }
 
-    const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
-    const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+    const gatewayUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
+    const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
 
     if (!gatewayUrl || !gatewayToken) {
       return NextResponse.json(
@@ -99,8 +101,8 @@ export async function POST(req: Request) {
       resolvedPhone,
     });
 
-    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl();
-    void registerGatewayInboundWebhook();
+    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl(workspaceBrand);
+    void registerGatewayInboundWebhook(workspaceBrand);
 
     const response = await fetch(`${gatewayUrl}/send-whatsapp`, {
       method: "POST",
@@ -122,6 +124,7 @@ export async function POST(req: Request) {
         webhookUrl: inboundWebhookUrl,
         inboundWebhookUrl,
         callbackUrl: inboundWebhookUrl,
+        brand: workspaceBrand || undefined,
       }),
     });
 
@@ -162,6 +165,7 @@ export async function POST(req: Request) {
       lead_id: leadId || null,
       call_id: null,
       agent_id: agentId || null,
+      brand: workspaceBrand,
     });
 
     if (saved.messageError || saved.conversationError) {
@@ -178,6 +182,7 @@ export async function POST(req: Request) {
       inboundWebhookUrl,
       deliveryStatus: saved.message?.status ?? "sent",
       status: saved.message?.status ?? "sent",
+      brand: workspaceBrand,
     });
   } catch (error: unknown) {
     console.error("[WhatsApp] manual-send API error:", error);

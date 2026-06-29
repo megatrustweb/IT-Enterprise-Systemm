@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   buildLidToPhoneMap,
   getWhatsAppDateRange,
@@ -45,6 +46,9 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const date = url.searchParams.get("date");
     const search = url.searchParams.get("search")?.replace(/\D/g, "") || "";
+    const brand = url.searchParams.get("brand")
+      ? normalizeCallCenterBrand(url.searchParams.get("brand"))
+      : null;
 
     const supabase = getSupabaseAdmin();
 
@@ -74,6 +78,9 @@ export async function GET(req: Request) {
         { status: 400 },
       );
     }
+    if (brand) {
+      query = query.eq("raw_payload->>brand", brand);
+    }
 
     const { data, error } = await query;
 
@@ -83,7 +90,7 @@ export async function GET(req: Request) {
 
     let messages = (data || []) as WhatsAppMessageRow[];
 
-    if (!messages.length) {
+    if (!messages.length && !brand) {
       let convQuery = supabase
         .from("whatsapp_conversations")
         .select("customer_phone, last_message, last_message_at, unread_count, updated_at")
@@ -123,12 +130,16 @@ export async function GET(req: Request) {
     }
 
     if (search) {
-      const { data: outboundForLids } = await supabase
+      let lidQuery = supabase
         .from("whatsapp_messages")
         .select("id, customer_phone, body, direction, created_at, wa_message_id")
         .eq("direction", "outbound")
         .ilike("wa_message_id", `%${search}@lid%`)
         .limit(50);
+      if (brand) {
+        lidQuery = lidQuery.eq("raw_payload->>brand", brand);
+      }
+      const { data: outboundForLids } = await lidQuery;
 
       if (outboundForLids?.length) {
         const existingIds = new Set(messages.map((row) => row.id));

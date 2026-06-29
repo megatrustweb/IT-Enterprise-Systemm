@@ -9,6 +9,7 @@ import {
   isWhatsAppLidPhone,
   normalizeWhatsAppPhone,
 } from "@/lib/whatsappPhoneUtils";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,10 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const url = new URL(req.url);
+    const brandParam = url.searchParams.get("brand");
+    const workspaceBrand = brandParam ? normalizeCallCenterBrand(brandParam) : null;
+
     if (!isAuthorizedWebhook(req)) {
       return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     }
@@ -32,7 +37,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
     }
 
-    const messages = extractWebhookInboundPayload(body);
+    const payloadBrand =
+      typeof body.brand === "string" ? normalizeCallCenterBrand(body.brand) : workspaceBrand;
+    const messages = extractWebhookInboundPayload(body, payloadBrand);
     if (!messages.length) {
       return NextResponse.json(
         {
