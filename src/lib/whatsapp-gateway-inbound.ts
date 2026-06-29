@@ -1,6 +1,11 @@
 import type { WhatsAppMessageInsert } from "@/lib/whatsapp-messages-db";
+import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
-import { getWhatsAppGatewayBaseUrl, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import {
+  getWhatsAppGatewayBaseUrl,
+  getWhatsAppGatewayToken,
+  getWhatsAppInboundWebhookUrl,
+} from "@/lib/whatsapp-inbound-url";
 
 type GatewayInboundPayload = {
   id?: string;
@@ -18,6 +23,7 @@ type GatewayInboundPayload = {
   direction?: string;
   created_at?: string;
   timestamp?: string | number;
+  brand?: string;
   data?: {
     key?: { remoteJid?: string; id?: string };
     message?: {
@@ -102,11 +108,13 @@ export function normalizeInboundDirection(value: string | null | undefined) {
 
 export function mapGatewayInboundPayload(
   payload: GatewayInboundPayload,
+  brand?: CallCenterBrand | null,
 ): WhatsAppMessageInsert | null {
   const customerPhone = extractPhoneFromPayload(payload);
   const body = extractBodyFromPayload(payload);
   const waMessageId = extractWaMessageId(payload);
   const createdAt = extractCreatedAt(payload);
+  const resolvedBrand = brand || (payload.brand ? normalizeCallCenterBrand(payload.brand) : null);
 
   if (!customerPhone && !waMessageId) return null;
   if (!body && !waMessageId) return null;
@@ -118,6 +126,11 @@ export function mapGatewayInboundPayload(
     status: "received",
     wa_message_id: waMessageId,
     created_at: createdAt,
+    brand: resolvedBrand,
+    raw_payload: {
+      ...(payload.brand ? { sourceBrand: payload.brand } : {}),
+      ...(resolvedBrand ? { brand: resolvedBrand } : {}),
+    },
   };
 }
 
@@ -146,21 +159,27 @@ function collectPayloadObjects(body: Record<string, unknown>): GatewayInboundPay
   return rows;
 }
 
-export function extractWebhookInboundPayload(body: Record<string, unknown>) {
+export function extractWebhookInboundPayload(body: Record<string, unknown>, brand?: CallCenterBrand | null) {
   return collectPayloadObjects(body)
-    .map((row) => mapGatewayInboundPayload(row))
+    .map((row) => mapGatewayInboundPayload(row, brand))
     .filter((row): row is WhatsAppMessageInsert => Boolean(row));
 }
 
 export function isAuthorizedWebhook(req: Request) {
-  const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+  const tokens = [
+    process.env.WHATSAPP_GATEWAY_TOKEN,
+    process.env.WHATSAPP_SANAD_GATEWAY_TOKEN,
+    process.env.WHATSAPP_BIRDIE_GATEWAY_TOKEN,
+    process.env.WHATSAPP_GATEWAY_TOKEN_SANAD,
+    process.env.WHATSAPP_GATEWAY_TOKEN_BIRDIE,
+  ].filter(Boolean);
   const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET;
   const authHeader = req.headers.get("authorization") || "";
   const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
   const headerSecret = req.headers.get("x-webhook-secret") || "";
 
   if (webhookSecret && headerSecret === webhookSecret) return true;
-  if (gatewayToken && bearer === gatewayToken) return true;
+  if (bearer && tokens.includes(bearer)) return true;
 
   // Allow unsigned webhook only when explicitly enabled for local debugging.
   if (process.env.WHATSAPP_ALLOW_UNSIGNED_WEBHOOK === "true") return true;
@@ -168,10 +187,10 @@ export function isAuthorizedWebhook(req: Request) {
   return false;
 }
 
-export async function registerGatewayInboundWebhook() {
-  const gatewayBaseUrl = getWhatsAppGatewayBaseUrl();
-  const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
-  const webhookUrl = getWhatsAppInboundWebhookUrl();
+export async function registerGatewayInboundWebhook(brand?: CallCenterBrand | null) {
+  const gatewayBaseUrl = getWhatsAppGatewayBaseUrl(brand);
+  const gatewayToken = getWhatsAppGatewayToken(brand);
+  const webhookUrl = getWhatsAppInboundWebhookUrl(brand);
 
   if (!gatewayBaseUrl || !gatewayToken || !webhookUrl) {
     return { ok: false, reason: "missing_config" as const };

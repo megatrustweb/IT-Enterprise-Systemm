@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { syncInboundFromGateway } from "@/lib/whatsapp-gateway-inbound";
 import {
   listRecentInboundMessages,
@@ -122,14 +123,19 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const since = url.searchParams.get("since") || undefined;
     const skipSync = url.searchParams.get("skip_sync") === "true";
+    const brand = url.searchParams.get("brand")
+      ? normalizeCallCenterBrand(url.searchParams.get("brand"))
+      : null;
 
     if (!skipSync) {
       await syncInboundFromGateway(since);
     }
 
     const [conversationResult, messageResult] = await Promise.all([
-      listUnreadWhatsAppConversations({ limit: 50 }),
-      listRecentInboundMessages({ since, limit: 50 }),
+      brand
+        ? Promise.resolve({ data: [], error: null })
+        : listUnreadWhatsAppConversations({ limit: 50 }),
+      listRecentInboundMessages({ since, limit: 50, brand }),
     ]);
 
     if (conversationResult.error && messageResult.error) {

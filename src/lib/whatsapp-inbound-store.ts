@@ -4,13 +4,17 @@ import {
   upsertWhatsAppConversation,
   type WhatsAppMessageInsert,
 } from "@/lib/whatsapp-messages-db";
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import { saveLidMappingFromOutboundMessage } from "@/lib/whatsapp-lid-mapping";
 
-type InboundEventInput = Omit<WhatsAppMessageInsert, "direction">;
+type InboundEventInput = Omit<WhatsAppMessageInsert, "direction"> & {
+  brand?: CallCenterBrand | null;
+};
 type OutboundEventInput = Omit<WhatsAppMessageInsert, "direction"> & {
   lead_id?: string | null;
   call_id?: string | null;
   agent_id?: string | null;
+  brand?: CallCenterBrand | null;
 };
 
 export async function saveWhatsAppInboundEvent(input: InboundEventInput) {

@@ -26,6 +26,12 @@ export const CALL_CENTER_AGENT_PROFILES: Record<string, CallCenterAgentProfile> 
     suiteCrmUserId: "c47dc84e-0cf4-f396-d6ee-6a382241005b",
     extension: "10010",
   },
+  m_518: {
+    username: "m_518",
+    displayName: "Call Center & CRM Manager",
+    suiteCrmUserId: null,
+    extension: "518",
+  },
 };
 
 type ResolveAgentProfileInput = {

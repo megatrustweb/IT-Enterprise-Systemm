@@ -41,6 +41,7 @@ import {
 import { canSendWhatsAppToPhone } from "@/lib/whatsappPhoneUtils";
 import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
+import { scopedCallCenterStorageKey } from "@/lib/call-center-workspaces";
 
 type SipPhase = "idle" | "ringing" | "active";
 
@@ -105,6 +106,7 @@ const dispositions = [
 ];
 const successfulDispositions = new Set(["Interested", "Handled"]);
 const defaultAgentProfile = resolveCallCenterAgentProfile({ username: "m_4058" });
+const CALL_CENTER_BRAND = "sanad" as const;
 const WRAP_UP_MS = 15_000;
 const MIN_CONNECTED_SECONDS = 3;
 const SESSION_STATS_KEY = "call-center-egy-session-stats";
@@ -714,6 +716,7 @@ export default function CallCenterEgyPage() {
         agentId,
         agentName,
         customerName,
+        brand: CALL_CENTER_BRAND,
       });
 
       console.log("[Call Center EGY] WhatsApp auto-message sent after call:", callId);
@@ -930,8 +933,13 @@ export default function CallCenterEgyPage() {
     const nextProfile = resolveCallCenterAgentProfile({
       username: getSessionValue("ops_matrix_username", "m_4058"),
       displayName: getSessionValue("ops_matrix_display_name"),
-      suiteCrmUserId: getSessionValue("ops_matrix_suitecrm_user_id"),
+      suiteCrmUserId: getSessionValue(
+        scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_suitecrm_user_id"),
+        getSessionValue("ops_matrix_suitecrm_user_id"),
+      ),
       extension:
+        getSessionValue(scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_cloud_extension")) ||
+        getSessionValue(scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_sip_extension")) ||
         getSessionValue("ops_matrix_cloud_extension") ||
         getSessionValue("ops_matrix_sip_extension"),
     });
@@ -940,15 +948,31 @@ export default function CallCenterEgyPage() {
     setAgentExtension(nextProfile.extension);
 
     if (nextProfile.suiteCrmUserId) {
+      window.localStorage.setItem(
+        scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_suitecrm_user_id"),
+        nextProfile.suiteCrmUserId,
+      );
       window.localStorage.setItem("ops_matrix_suitecrm_user_id", nextProfile.suiteCrmUserId);
     }
     if (nextProfile.extension) {
+      window.localStorage.setItem(
+        scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_cloud_extension"),
+        nextProfile.extension,
+      );
+      window.localStorage.setItem(
+        scopedCallCenterStorageKey(CALL_CENTER_BRAND, "ops_matrix_sip_extension"),
+        nextProfile.extension,
+      );
+      window.localStorage.setItem(
+        scopedCallCenterStorageKey(CALL_CENTER_BRAND, "it_webrtc_inbound_extension"),
+        nextProfile.extension,
+      );
       window.localStorage.setItem("ops_matrix_cloud_extension", nextProfile.extension);
       window.localStorage.setItem("ops_matrix_sip_extension", nextProfile.extension);
       window.localStorage.setItem("it_webrtc_inbound_extension", nextProfile.extension);
       window.dispatchEvent(
         new CustomEvent("ops:sip-reregister", {
-          detail: { extension: nextProfile.extension },
+          detail: { extension: nextProfile.extension, brand: CALL_CENTER_BRAND },
         }),
       );
     }
@@ -2136,6 +2160,7 @@ export default function CallCenterEgyPage() {
                   locale={locale}
                   labels={whatsAppHistoryLabels}
                   onCountChange={setWhatsAppConversationCount}
+                  brand={CALL_CENTER_BRAND}
                 />
               ) : (
                 <>
@@ -2259,6 +2284,7 @@ export default function CallCenterEgyPage() {
             agentId={agentProfile.username}
             agentName={agentProfile.displayName}
             customerName={manualWhatsAppCustomerName}
+            brand={CALL_CENTER_BRAND}
           />
 
           <div className="mt-3 hidden items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 sm:mt-4 sm:flex sm:rounded-[1.35rem] sm:px-4 sm:py-3">

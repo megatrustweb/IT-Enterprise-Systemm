@@ -19,6 +19,7 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_5000: "1010",
   m_4058: "20",
   m_748: "10010",
+  m_518: "518",
   m_4085: "10",
 };
 
@@ -84,6 +85,8 @@ const floatingProducts = [
     color: 'from-pink-500/20 to-rose-500/20'
   },
 ];
+
+const ENABLE_LOGIN_AMBIENCE = false;
 
 function DataCenterVisualization() {
   return (
@@ -410,6 +413,7 @@ export default function LoginPage() {
         departmentName.includes("information technology") ||
         departmentName === "it" ||
         departmentName.includes("it department");
+      const isCallCenterCrmManager = inputUsername.toLowerCase().trim() === "m_518";
 
       localStorage.setItem("ops_matrix_auth", "true");
       if (isITStaff) {
@@ -445,28 +449,34 @@ export default function LoginPage() {
       } else {
         localStorage.removeItem("ops_matrix_cloud_extension");
       }
-      router.push(isITStaff ? "/dashboard" : "/dashboard/support");
+      router.push(
+        isCallCenterCrmManager
+          ? "/dashboard/crm"
+          : isITStaff
+            ? "/dashboard"
+            : "/dashboard/support",
+      );
     }, 450);
   };
 
   return (
     <main
       dir={language === "ar" ? "rtl" : "ltr"}
-      className="relative min-h-screen overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-slate-100"
+      className="relative min-h-screen overflow-hidden bg-[#020617] text-slate-100"
     >
       {/* Advanced Background Effects */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(34,211,238,0.15),transparent_40%),radial-gradient(circle_at_80%_20%,rgba(167,139,250,0.12),transparent_35%),radial-gradient(circle_at_50%_80%,rgba(16,185,129,0.10),transparent_45%)]" />
       <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik0zNiAxOGMzLjMxNCAwIDYgMi42ODYgNiA2cy0yLjY4NiA2LTYgNi02LTIuNjg2LTYtNiAyLjY4Ni02IDYtNnoiIHN0cm9rZT0icmdiYSgzNCwyMTEsMjM4LDAuMSkiLz48L2c+PC9zdmc+')] opacity-30" />
       
-      {/* Animated Mesh Gradient */}
-      <div className="absolute inset-0">
+      {/* Static background wash */}
+      {ENABLE_LOGIN_AMBIENCE && <div className="absolute inset-0">
         <div className="absolute left-1/4 top-1/4 h-96 w-96 animate-pulse rounded-full bg-cyan-500/10 blur-3xl" />
         <div className="absolute right-1/4 top-1/3 h-96 w-96 animate-pulse rounded-full bg-violet-500/10 blur-3xl" style={{ animationDelay: '1s' }} />
         <div className="absolute bottom-1/4 left-1/3 h-96 w-96 animate-pulse rounded-full bg-emerald-500/10 blur-3xl" style={{ animationDelay: '2s' }} />
-      </div>
+      </div>}
 
       {/* Floating Mega Trust Product Logos */}
-      {floatingProducts.map((product, index) => (
+      {ENABLE_LOGIN_AMBIENCE && floatingProducts.map((product, index) => (
         <motion.div
           key={product.name}
           className="absolute hidden lg:block"
@@ -513,7 +523,7 @@ export default function LoginPage() {
       ))}
 
       {/* Floating Tech Icons */}
-      {floatingIcons.map(({ Icon, color, delay, x, y }, index) => (
+      {ENABLE_LOGIN_AMBIENCE && floatingIcons.map(({ Icon, color, delay, x, y }, index) => (
         <motion.div
           key={index}
           className="absolute hidden lg:block"
@@ -537,7 +547,7 @@ export default function LoginPage() {
       ))}
 
       {/* Particle System */}
-      {mounted &&
+      {ENABLE_LOGIN_AMBIENCE && mounted &&
         particles.map((particle) => (
           <motion.span
             key={particle.id}
@@ -561,7 +571,7 @@ export default function LoginPage() {
           />
         ))}
 
-      <DataCenterVisualization />
+      {ENABLE_LOGIN_AMBIENCE && <DataCenterVisualization />}
 
       <section className="relative z-10 flex min-h-screen items-center justify-center px-4 py-10">
         {/* Language Switcher - Top Right */}
@@ -581,7 +591,7 @@ export default function LoginPage() {
           className="login-card-3d relative w-full max-w-md"
         >
           {/* Glass Card with 3D Effect */}
-          <div className="relative rounded-[2.5rem] border border-white/20 bg-gradient-to-br from-slate-950/60 via-slate-900/50 to-slate-950/60 p-8 shadow-[0_35px_100px_rgba(2,6,23,0.7),0_0_80px_rgba(34,211,238,0.2),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl">
+          <div className="relative rounded-[2.5rem] border border-cyan-200/30 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-8 shadow-[0_35px_100px_rgba(2,6,23,0.82),0_0_80px_rgba(34,211,238,0.24),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl">
             {/* Top Glow Line */}
             <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
             
@@ -600,7 +610,7 @@ export default function LoginPage() {
                 initial={{ scale: 0, rotate: -180 }}
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-                className="mx-auto mb-5 flex h-24 w-24 items-center justify-center rounded-3xl border-2 border-cyan-300/50 bg-gradient-to-br from-slate-950/80 via-cyan-500/20 to-violet-500/30 p-3 text-cyan-100 shadow-[0_0_42px_rgba(34,211,238,0.32),inset_0_1px_0_rgba(255,255,255,0.2)]">
+                className="mx-auto mb-5 flex h-24 w-24 items-center justify-center rounded-3xl border-2 border-cyan-200/60 bg-gradient-to-br from-slate-950 via-cyan-500/25 to-violet-500/35 p-3 text-cyan-50 shadow-[0_0_42px_rgba(34,211,238,0.38),inset_0_1px_0_rgba(255,255,255,0.22)]">
                 <Image
                   src="/mega-trust-logo.png"
                   alt="Mega Trust Group logo"
@@ -616,10 +626,10 @@ export default function LoginPage() {
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.2 }}
-                className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-4 py-1.5 backdrop-blur-sm"
+                className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-200/45 bg-cyan-400/15 px-4 py-1.5 backdrop-blur-sm"
               >
                 <div className="h-2 w-2 animate-pulse rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.8)]" />
-                <span className="text-xs font-bold uppercase tracking-widest text-cyan-200">
+                <span className="text-xs font-black uppercase tracking-widest text-cyan-50">
                   Mega Trust Group
                 </span>
               </motion.div>
@@ -629,7 +639,7 @@ export default function LoginPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.3 }}
-                className="neon-title mb-3 text-3xl font-bold text-slate-50"
+                className="neon-title mb-3 text-3xl font-black tracking-normal text-white"
               >
                 {language === 'ar' ? 'بوابة التحكم المركزية' : 'Central Control Portal'}
               </motion.h1>
@@ -639,7 +649,7 @@ export default function LoginPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.4 }}
-                className="text-sm leading-6 text-slate-300"
+                className="text-sm font-semibold leading-6 text-slate-100"
               >
                 {language === 'ar' 
                   ? 'ربط تشغيلي آمن بين مراكز البيانات 🇪🇬 ↔ 🇸🇦'
@@ -657,16 +667,16 @@ export default function LoginPage() {
                 transition={{ delay: 0.5 }}
                 className="floating-field group relative block"
               >
-                <Mail className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-300 transition group-focus-within:text-cyan-200`} />
+                <Mail className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-200 transition group-focus-within:text-cyan-100`} />
                 <input
                   type="text"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className={`peer h-14 w-full rounded-2xl border border-cyan-300/30 bg-slate-950/60 ${language === 'ar' ? 'pr-12 pl-4' : 'pl-12 pr-4'} pb-2 pt-5 text-sm text-slate-100 outline-none transition placeholder:text-transparent focus:border-cyan-400/70 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.3),0_0_30px_rgba(34,211,238,0.2)] backdrop-blur-sm`}
+                  className={`peer h-14 w-full rounded-2xl border border-cyan-100/65 bg-slate-800/95 ${language === 'ar' ? 'pr-12 pl-4' : 'pl-12 pr-4'} pb-2 pt-5 text-sm font-bold text-white outline-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(2,6,23,0.34)] transition placeholder:text-transparent focus:border-cyan-100 focus:bg-slate-800 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.32),0_0_30px_rgba(34,211,238,0.24)]`}
                   placeholder={language === 'ar' ? 'البريد الإلكتروني أو اسم المستخدم' : 'Email or Username'}
                   autoComplete="username"
                 />
-                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs text-slate-400 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-200`}>
+                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold text-slate-200 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-100`}>
                   {language === 'ar' ? 'البريد الإلكتروني أو اسم المستخدم' : 'Email or Username'}
                 </span>
               </motion.label>
@@ -678,22 +688,22 @@ export default function LoginPage() {
                 transition={{ delay: 0.6 }}
                 className="floating-field group relative block"
               >
-                <LockKeyhole className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-300 transition group-focus-within:text-cyan-200`} />
+                <LockKeyhole className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-200 transition group-focus-within:text-cyan-100`} />
                 <input
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className={`peer h-14 w-full rounded-2xl border border-cyan-300/30 bg-slate-950/60 ${language === 'ar' ? 'pr-12 pl-12' : 'pl-12 pr-12'} pb-2 pt-5 text-sm text-slate-100 outline-none transition placeholder:text-transparent focus:border-cyan-400/70 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.3),0_0_30px_rgba(34,211,238,0.2)] backdrop-blur-sm`}
+                  className={`peer h-14 w-full rounded-2xl border border-cyan-100/65 bg-slate-800/95 ${language === 'ar' ? 'pr-12 pl-12' : 'pl-12 pr-12'} pb-2 pt-5 text-sm font-bold text-white outline-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(2,6,23,0.34)] transition placeholder:text-transparent focus:border-cyan-100 focus:bg-slate-800 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.32),0_0_30px_rgba(34,211,238,0.24)]`}
                   placeholder="Password"
                   autoComplete="current-password"
                 />
-                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs text-slate-400 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-200`}>
+                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold text-slate-200 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-100`}>
                   {language === 'ar' ? 'كلمة المرور' : 'Password'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
-                  className={`absolute ${language === 'ar' ? 'left-4' : 'right-4'} top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 transition hover:bg-white/5 hover:text-cyan-200`}
+                  className={`absolute ${language === 'ar' ? 'left-4' : 'right-4'} top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-200 transition hover:bg-white/10 hover:text-cyan-100`}
                   aria-label={showPassword ? (language === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password') : (language === 'ar' ? 'إظهار كلمة المرور' : 'Show password')}
                 >
                   {showPassword ? (
@@ -725,7 +735,7 @@ export default function LoginPage() {
                 transition={{ delay: 0.7 }}
                 type="submit"
                 disabled={!isReady || isSubmitting}
-                className="group relative h-14 w-full overflow-hidden rounded-2xl border-2 border-cyan-400/50 bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-base font-bold text-white shadow-[0_0_40px_rgba(34,211,238,0.3),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-300 hover:-translate-y-1 hover:border-cyan-300 hover:shadow-[0_0_50px_rgba(34,211,238,0.5),0_10px_30px_rgba(34,211,238,0.3)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                className="group relative h-14 w-full overflow-hidden rounded-2xl border-2 border-cyan-100/75 bg-gradient-to-r from-cyan-600 to-blue-700 text-base font-black text-white shadow-[0_0_40px_rgba(34,211,238,0.38),inset_0_1px_0_rgba(255,255,255,0.24)] transition-all duration-300 hover:-translate-y-1 hover:border-cyan-100 hover:brightness-110 hover:shadow-[0_0_50px_rgba(34,211,238,0.52),0_10px_30px_rgba(34,211,238,0.3)] disabled:cursor-not-allowed disabled:opacity-80 disabled:saturate-75 disabled:hover:translate-y-0"
               >
                 {/* Shimmer Effect */}
                 <span className="absolute inset-0 translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 group-hover:-translate-x-full" />
@@ -758,7 +768,7 @@ export default function LoginPage() {
               transition={{ delay: 0.9 }}
               className="mt-6 text-center"
             >
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs text-slate-400 backdrop-blur-sm">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-slate-100 backdrop-blur-sm">
                 <div className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
                 {language === 'ar' ? 'نظام آمن ومشفر' : 'Secure & Encrypted System'}
               </div>

@@ -3,7 +3,8 @@ import { getBirdiePostCallWhatsAppMessage } from "@/lib/whatsapp-birdie-after-ca
 import { getPostCallWhatsAppMessage } from "@/lib/whatsapp-after-call-message";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
-import { getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
@@ -35,8 +36,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const gatewayBaseUrl = process.env.WHATSAPP_GATEWAY_URL?.replace(/\/+$/, "");
-    const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+    const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
+    const gatewayBaseUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
+    const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
 
     if (!gatewayBaseUrl || !gatewayToken) {
       return NextResponse.json(
@@ -60,10 +62,10 @@ export async function POST(req: Request) {
     }
 
     const sentMessage =
-      String(brand || "").toLowerCase() === "birdie"
+      workspaceBrand === "birdie"
         ? getBirdiePostCallWhatsAppMessage(message)
         : getPostCallWhatsAppMessage(message);
-    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl();
+    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl(workspaceBrand);
 
     const payload = {
       to: normalizedPhone,
@@ -75,9 +77,10 @@ export async function POST(req: Request) {
       webhookUrl: inboundWebhookUrl,
       inboundWebhookUrl,
       callbackUrl: inboundWebhookUrl,
+      brand: workspaceBrand || undefined,
     };
 
-    void registerGatewayInboundWebhook();
+    void registerGatewayInboundWebhook(workspaceBrand);
 
     const gatewayEndpoint = `${gatewayBaseUrl}/send-whatsapp`;
 
@@ -137,6 +140,7 @@ export async function POST(req: Request) {
       call_id: callId || null,
       lead_id: leadId || null,
       agent_id: agentId || null,
+      brand: workspaceBrand,
     });
 
     if (saved.messageError || saved.conversationError) {
@@ -152,6 +156,7 @@ export async function POST(req: Request) {
       inboundWebhookUrl,
       deliveryStatus: saved.message?.status ?? "sent",
       status: saved.message?.status ?? "sent",
+      brand: workspaceBrand,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to send WhatsApp message";

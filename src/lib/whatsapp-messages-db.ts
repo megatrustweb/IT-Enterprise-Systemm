@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export type WhatsAppMessageInsert = {
@@ -10,6 +11,7 @@ export type WhatsAppMessageInsert = {
   conversation_id?: string | null;
   created_at?: string;
   raw_payload?: Record<string, unknown> | null;
+  brand?: CallCenterBrand | null;
 };
 
 function getSupabaseAdmin(): SupabaseClient | null {
@@ -49,6 +51,11 @@ export async function insertWhatsAppMessage(input: WhatsAppMessageInsert) {
     return { data: null, error: { message: "customer_phone is required" } };
   }
 
+  const rawPayload = {
+    ...(input.raw_payload || {}),
+    ...(input.brand ? { brand: input.brand } : {}),
+  };
+
   const row = {
     customer_phone: customerPhone,
     body: String(input.body || "").trim() || "(no text)",
@@ -57,7 +64,7 @@ export async function insertWhatsAppMessage(input: WhatsAppMessageInsert) {
     wa_message_id: input.wa_message_id ?? null,
     conversation_id: input.conversation_id ?? null,
     created_at: input.created_at ?? new Date().toISOString(),
-    raw_payload: input.raw_payload ?? null,
+    raw_payload: Object.keys(rawPayload).length ? rawPayload : null,
   };
 
   if (row.wa_message_id) {
@@ -75,7 +82,11 @@ export async function insertWhatsAppMessage(input: WhatsAppMessageInsert) {
   return supabase.from("whatsapp_messages").insert(row).select("*").single();
 }
 
-export async function listRecentInboundMessages(params: { since?: string; limit?: number }) {
+export async function listRecentInboundMessages(params: {
+  since?: string;
+  limit?: number;
+  brand?: CallCenterBrand | null;
+}) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return {
@@ -95,6 +106,9 @@ export async function listRecentInboundMessages(params: { since?: string; limit?
 
   if (params.since) {
     query = query.gt("created_at", params.since);
+  }
+  if (params.brand) {
+    query = query.eq("raw_payload->>brand", params.brand);
   }
 
   const primary = await query;
@@ -116,6 +130,9 @@ export async function listRecentInboundMessages(params: { since?: string; limit?
 
   if (params.since) {
     fallback = fallback.gt("created_at", params.since);
+  }
+  if (params.brand) {
+    fallback = fallback.eq("raw_payload->>brand", params.brand);
   }
 
   const { data, error } = await fallback;

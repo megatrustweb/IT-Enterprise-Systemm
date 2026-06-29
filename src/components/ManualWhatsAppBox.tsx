@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Paperclip, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { sendManualWhatsApp } from "@/lib/whatsappClient";
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   buildWhatsAppMediaAttachment,
   formatMediaMessageBody,
@@ -18,6 +19,7 @@ type ManualWhatsAppBoxProps = {
   agentId?: string;
   agentName?: string;
   customerName?: string;
+  brand?: CallCenterBrand;
 };
 
 const copy = {
@@ -67,6 +69,7 @@ export function ManualWhatsAppBox({
   agentId,
   agentName,
   customerName,
+  brand,
 }: ManualWhatsAppBoxProps) {
   const { language } = useLanguage();
   const t = copy[language];
@@ -153,6 +156,7 @@ export function ManualWhatsAppBox({
         agentId,
         agentName,
         customerName,
+        brand,
       });
 
       const deliveryLabel = formatWhatsAppDeliveryStatus(
