@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
 import { itUserProfiles } from "@/lib/it-user-pages";
 
-const usernames = ["m_3002", "m_2030"] as const;
+const usernames = ["m_3002", "m_2030", "m_2031"] as const;
 
 export default function ItUsersPage() {
   const { language } = useLanguage();

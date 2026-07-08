@@ -92,6 +92,16 @@ const m3002AllowedPaths = [
   "/dashboard/invoices",
 ];
 
+/** m_2031 — IT staff: Support, Inventory & Custody, Access Coordination only */
+const m2031AllowedPaths = [
+  "/dashboard",
+  "/dashboard/it",
+  "/dashboard/it/users",
+  "/dashboard/support",
+  "/dashboard/assets",
+  "/dashboard/it-access-coordination",
+];
+
 const m5000AllowedPaths = ["/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy"];
@@ -539,6 +549,8 @@ const navGroupsConfig: NavGroup[] = [
     headerIconClass: "border-sky-200 bg-white text-sky-700",
     itemHrefs: [
       "/dashboard",
+      "/dashboard/it",
+      "/dashboard/it/users",
       "/dashboard/it-access-coordination",
       "/dashboard/support",
       "/dashboard/assets",
@@ -743,7 +755,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       ? callCenterEgyAllowedPaths
     : userRole === "it_staff" && sessionUsername === "m_3002"
       ? m3002AllowedPaths
-      : itStaffAllowedPaths;
+      : userRole === "it_staff" && sessionUsername === "m_2031"
+        ? m2031AllowedPaths
+        : itStaffAllowedPaths;
 
   useEffect(() => {
     if (!isAuthorized || !isM5000AgentUser) return;
