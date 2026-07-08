@@ -9,7 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-export type ItUsername = "m_3002" | "m_2030";
+export type ItUsername = "m_3002" | "m_2030" | "m_2031";
 
 export const itUserProfiles = {
   m_3002: {
@@ -127,6 +127,41 @@ export const itUserProfiles = {
         description: "Employee records and account data.",
         arDescription: "بيانات الموظفين والحسابات.",
         icon: Users2,
+      },
+    ],
+  },
+  m_2031: {
+    username: "m_2031",
+    title: "IT Staff Operations",
+    arTitle: "IT - تشغيل الموظفين",
+    description:
+      "Pages available for m_2031: IT Support, Inventory & Custody, and IT Access Coordination.",
+    arDescription:
+      "الصفحات المتاحة لليوزر m_2031: الدعم الفني، المخازن والعهد، وتنسيق صلاحيات IT.",
+    modules: [
+      {
+        href: "/dashboard/support",
+        title: "IT Support",
+        arTitle: "IT SUPPORT",
+        description: "Support tickets and technical task routing.",
+        arDescription: "تذاكر الدعم الفني وتوزيع المهام التقنية.",
+        icon: Headphones,
+      },
+      {
+        href: "/dashboard/assets",
+        title: "Inventory & Custody",
+        arTitle: "المخازن والعهد",
+        description: "Warehouses, assets, custody, and handover records.",
+        arDescription: "المخازن والأصول والعهد ومحاضر التسليم.",
+        icon: Package,
+      },
+      {
+        href: "/dashboard/it-access-coordination",
+        title: "IT Access Coordination",
+        arTitle: "تنسيق صلاحيات IT",
+        description: "Credential and permission coordination.",
+        arDescription: "تنسيق كلمات المرور والصلاحيات.",
+        icon: KeyRound,
       },
     ],
   },
