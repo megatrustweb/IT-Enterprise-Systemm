@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
+import { itUserProfiles, type ItUsername } from "@/lib/it-user-pages";
 import { supabase } from "@/lib/supabase";
 
 const ADMIN_EMAIL = "it.megatrust@gmail.com";
@@ -15,6 +16,7 @@ const ADMIN_PASSWORD = "REMOVED";
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
+  m_2031: "102",
   m_3002: "6666",
   m_5000: "1010",
   m_4058: "20",
@@ -408,12 +410,18 @@ export default function LoginPage() {
       const departmentName = String(
         departmentRecord?.name || employee.department || ""
       ).toLowerCase();
+      const normalizedUsername = inputUsername.toLowerCase().trim();
+      const isKnownItUsername = Object.prototype.hasOwnProperty.call(
+        itUserProfiles,
+        normalizedUsername,
+      );
       const isITStaff =
+        isKnownItUsername ||
         departmentName.includes("تكنولوجيا المعلومات") ||
         departmentName.includes("information technology") ||
         departmentName === "it" ||
         departmentName.includes("it department");
-      const isCallCenterCrmManager = inputUsername.toLowerCase().trim() === "m_518";
+      const isCallCenterCrmManager = normalizedUsername === "m_518";
 
       localStorage.setItem("ops_matrix_auth", "true");
       if (isITStaff) {
@@ -426,7 +434,7 @@ export default function LoginPage() {
       localStorage.setItem("ops_matrix_display_name", employee.full_name || inputUsername);
       localStorage.setItem("ops_matrix_display_title", employee.job_title || "");
 
-      const mappedSipExtension = SIP_EXTENSION_BY_USERNAME[inputUsername.toLowerCase()];
+      const mappedSipExtension = SIP_EXTENSION_BY_USERNAME[normalizedUsername];
       const callCenterProfile = resolveCallCenterAgentProfile({
         username: inputUsername,
         displayName: employee.full_name,
@@ -449,11 +457,17 @@ export default function LoginPage() {
       } else {
         localStorage.removeItem("ops_matrix_cloud_extension");
       }
+
+      const itHomePath =
+        isKnownItUsername && (normalizedUsername as ItUsername) === "m_2031"
+          ? "/dashboard/support"
+          : "/dashboard";
+
       router.push(
         isCallCenterCrmManager
           ? "/dashboard/crm"
           : isITStaff
-            ? "/dashboard"
+            ? itHomePath
             : "/dashboard/support",
       );
     }, 450);

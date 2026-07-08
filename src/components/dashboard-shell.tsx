@@ -30,6 +30,7 @@ import { InboundCallReceiver } from "@/components/inbound-call-receiver";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/context/LanguageContext";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
+import { itUserProfiles } from "@/lib/it-user-pages";
 import { supabase } from "@/lib/supabase";
 
 type DashboardShellProps = {
@@ -92,14 +93,11 @@ const m3002AllowedPaths = [
   "/dashboard/invoices",
 ];
 
-/** m_2031 — IT staff: Support, Inventory & Custody, Access Coordination only */
+/** m_2031 — IT staff: Support (SIP 102), Inventory & Custody, Employees only */
 const m2031AllowedPaths = [
-  "/dashboard",
-  "/dashboard/it",
-  "/dashboard/it/users",
   "/dashboard/support",
   "/dashboard/assets",
-  "/dashboard/it-access-coordination",
+  "/dashboard/employees",
 ];
 
 const m5000AllowedPaths = ["/dashboard/agent"];
@@ -289,6 +287,7 @@ const internalDirectoryModalCopy = {
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
+  m_2031: "102",
   m_3002: "6666",
   m_5000: "1010",
   m_4058: "20",
@@ -554,6 +553,7 @@ const navGroupsConfig: NavGroup[] = [
       "/dashboard/it-access-coordination",
       "/dashboard/support",
       "/dashboard/assets",
+      "/dashboard/employees",
       "/dashboard/monitoring",
       "/dashboard/taskedin-migration",
     ],
@@ -629,6 +629,10 @@ const navItemCopy: Record<
   "/dashboard": {
     ar: { title: "صفحات قسم IT حسب اليوزر", description: "بوابة تشغيل IT والصفحات المتاحة حسب اسم المستخدم" },
     en: { title: "IT Pages by Username", description: "IT operating pages filtered by the signed-in user" },
+  },
+  "/dashboard/it": {
+    ar: { title: "قسم IT", description: "بوابة قسم تكنولوجيا المعلومات" },
+    en: { title: "IT Workspace", description: "Information Technology workspace gateway" },
   },
   "/dashboard/it-access-coordination": {
     ar: { title: "صلاحيات IT", description: "تنسيق كلمات المرور والصلاحيات لفريق تكنولوجيا المعلومات" },
@@ -738,6 +742,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setIsAuthorized(true);
   }, [router]);
 
+  const isKnownItUsername = Boolean(
+    sessionUsername &&
+      Object.prototype.hasOwnProperty.call(itUserProfiles, sessionUsername),
+  );
+  const effectiveUserRole =
+    !isAdminUser && isKnownItUsername && userRole !== "admin" ? "it_staff" : userRole;
   const isM5000AgentUser = !isAdminUser && sessionUsername === "m_5000";
   const isCallCenterEgyOnlyUser = Boolean(
     !isAdminUser && sessionUsername && callCenterEgyOnlyUsernames.includes(sessionUsername),
@@ -745,6 +755,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const isCallCenterCrmManagerUser = Boolean(
     !isAdminUser && sessionUsername && callCenterCrmManagerUsernames.includes(sessionUsername),
   );
+  const isM2031ItUser = !isAdminUser && sessionUsername === "m_2031";
   const currentAllowedPaths = isAdminUser
     ? adminAllowedPaths
     : isCallCenterCrmManagerUser
@@ -753,11 +764,20 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     ? m5000AllowedPaths
     : isCallCenterEgyOnlyUser
       ? callCenterEgyAllowedPaths
-    : userRole === "it_staff" && sessionUsername === "m_3002"
+    : isM2031ItUser
+      ? m2031AllowedPaths
+    : effectiveUserRole === "it_staff" && sessionUsername === "m_3002"
       ? m3002AllowedPaths
-      : userRole === "it_staff" && sessionUsername === "m_2031"
-        ? m2031AllowedPaths
-        : itStaffAllowedPaths;
+      : effectiveUserRole === "it_staff"
+        ? itStaffAllowedPaths
+        : [];
+
+  useEffect(() => {
+    if (!isAuthorized || !isKnownItUsername) return;
+    if (localStorage.getItem("user_role") === "it_staff") return;
+    localStorage.setItem("user_role", "it_staff");
+    setUserRole("it_staff");
+  }, [isAuthorized, isKnownItUsername]);
 
   useEffect(() => {
     if (!isAuthorized || !isM5000AgentUser) return;
@@ -786,7 +806,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   useEffect(() => {
     if (
       !isAuthorized ||
-      userRole !== "employee" ||
+      effectiveUserRole !== "employee" ||
+      isKnownItUsername ||
       isM5000AgentUser ||
       isCallCenterEgyOnlyUser ||
       isCallCenterCrmManagerUser
@@ -796,19 +817,20 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       router.replace("/dashboard/support");
     }
   }, [
+    effectiveUserRole,
     isAuthorized,
     isCallCenterCrmManagerUser,
     isCallCenterEgyOnlyUser,
+    isKnownItUsername,
     isM5000AgentUser,
     pathname,
     router,
-    userRole,
   ]);
 
   useEffect(() => {
     if (
       !isAuthorized ||
-      userRole !== "it_staff" ||
+      effectiveUserRole !== "it_staff" ||
       isM5000AgentUser ||
       isCallCenterEgyOnlyUser ||
       isCallCenterCrmManagerUser
@@ -818,21 +840,21 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       pathname === "/" ||
       !isDashboardPathAllowed(pathname, currentAllowedPaths)
     ) {
-      router.replace(currentAllowedPaths[0] || "/dashboard");
+      router.replace(currentAllowedPaths[0] || "/dashboard/it");
     }
   }, [
     currentAllowedPaths,
+    effectiveUserRole,
     isAuthorized,
     isCallCenterCrmManagerUser,
     isCallCenterEgyOnlyUser,
     isM5000AgentUser,
     pathname,
     router,
-    userRole,
   ]);
 
   useEffect(() => {
-    if (!isAuthorized || userRole !== "it_staff") return;
+    if (!isAuthorized || effectiveUserRole !== "it_staff") return;
     if (pathname.startsWith("/dashboard/support") || pathname.startsWith("/dashboard/call-center-egy")) return;
 
     const refreshTimer = window.setInterval(() => {
@@ -840,7 +862,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     }, 5000);
 
     return () => window.clearInterval(refreshTimer);
-  }, [isAuthorized, pathname, router, userRole]);
+  }, [effectiveUserRole, isAuthorized, pathname, router]);
 
   useEffect(() => {
     if (!isNotificationsOpen) return;
@@ -1039,7 +1061,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     return null;
   }
   if (
-    userRole === "employee" &&
+    effectiveUserRole === "employee" &&
+    !isKnownItUsername &&
     !isM5000AgentUser &&
     !isCallCenterEgyOnlyUser &&
     !isCallCenterCrmManagerUser &&
@@ -1048,7 +1071,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     return null;
   }
   if (
-    userRole === "it_staff" &&
+    effectiveUserRole === "it_staff" &&
     !isM5000AgentUser &&
     !isCallCenterCrmManagerUser &&
     (pathname === "/" ||
@@ -1066,9 +1089,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       ? navItemsConfig.filter((item) => item.href === "/dashboard/call-center-egy")
       : isM5000AgentUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
-      : userRole === "employee"
+      : effectiveUserRole === "employee"
       ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
-      : userRole === "it_staff"
+      : effectiveUserRole === "it_staff"
         ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : navItemsConfig;
   const visibleNavItemByHref = new Map(visibleNavItems.map((item) => [item.href, item]));
@@ -1080,6 +1103,13 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         .filter((item): item is NavItem => Boolean(item)),
     }))
     .filter((group) => group.items.length > 0);
+
+  /** m_2031: show only the 3 page links — hide IT / HR group cards */
+  const m2031NavLinks = isM2031ItUser
+    ? (["/dashboard/support", "/dashboard/assets", "/dashboard/employees"] as const)
+        .map((href) => visibleNavItemByHref.get(href))
+        .filter((item): item is NavItem => Boolean(item))
+    : [];
 
   const getNavItemTitle = (item: NavItem) =>
     navItemCopy[item.href]?.[language]?.title ||
@@ -1224,50 +1254,81 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           </div>
 
           <nav className={`space-y-3 ${language === "ar" ? "text-right" : "text-left"}`}>
-            {visibleNavGroups.map((group) => {
-              const GroupIcon = group.icon;
-              const groupHref =
-                isAdminUser || isCallCenterCrmManagerUser
-                  ? group.sectionHref
-                  : group.items[0]?.href || group.sectionHref;
-              const activeGroup =
-                pathname === group.sectionHref ||
-                pathname.startsWith(`${group.sectionHref}/`) ||
-                group.items.some((item) =>
-                  pathname === item.href || pathname.startsWith(`${item.href}/`),
-                );
+            {isM2031ItUser
+              ? m2031NavLinks.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    pathname === item.href || pathname.startsWith(`${item.href}/`);
 
-              return (
-                <Link
-                  key={group.id}
-                  href={groupHref}
-                  className={`rounded-2xl border p-3 transition ${
-                    activeGroup ? group.activePanelClass : group.panelClass
-                  } block hover:-translate-y-0.5 hover:shadow-[0_18px_42px_rgba(15,23,42,0.12)]`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div
-                      className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${group.headerIconClass}`}
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-2 rounded-2xl border px-3 py-3 text-sm transition hover:-translate-y-0.5 hover:shadow-[0_18px_42px_rgba(15,23,42,0.12)] ${
+                        isActive
+                          ? "border-sky-400 bg-sky-200/90 text-slate-950 shadow-sm"
+                          : "border-sky-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50"
+                      }`}
                     >
-                      <GroupIcon className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-base font-black text-slate-950">
-                        {group.title[language]}
-                      </p>
-                      <p className="mt-1 text-xs font-semibold leading-snug text-slate-700">
-                        {group.subtitle[language]}
-                      </p>
-                    </div>
-                    <ChevronRight
-                      className={`mt-3 h-4 w-4 shrink-0 text-slate-700 transition ${
-                        language === "ar" ? "rotate-180" : ""
-                      } ${activeGroup ? "opacity-100" : "opacity-45"}`}
-                    />
-                  </div>
-                </Link>
-              );
-            })}
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-100 text-sky-800">
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-base font-black leading-tight text-slate-950">
+                          {getNavItemTitle(item)}
+                        </span>
+                        <span className="mt-1 block text-xs font-semibold leading-snug text-slate-700">
+                          {getNavItemDescription(item)}
+                        </span>
+                      </span>
+                    </Link>
+                  );
+                })
+              : visibleNavGroups.map((group) => {
+                  const GroupIcon = group.icon;
+                  const groupHref =
+                    isAdminUser || isCallCenterCrmManagerUser
+                      ? group.sectionHref
+                      : group.items[0]?.href || group.sectionHref;
+                  const activeGroup =
+                    pathname === group.sectionHref ||
+                    pathname.startsWith(`${group.sectionHref}/`) ||
+                    group.items.some(
+                      (item) =>
+                        pathname === item.href || pathname.startsWith(`${item.href}/`),
+                    );
+
+                  return (
+                    <Link
+                      key={group.id}
+                      href={groupHref}
+                      className={`rounded-2xl border p-3 transition ${
+                        activeGroup ? group.activePanelClass : group.panelClass
+                      } block hover:-translate-y-0.5 hover:shadow-[0_18px_42px_rgba(15,23,42,0.12)]`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <div
+                          className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${group.headerIconClass}`}
+                        >
+                          <GroupIcon className="h-5 w-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-base font-black text-slate-950">
+                            {group.title[language]}
+                          </p>
+                          <p className="mt-1 text-xs font-semibold leading-snug text-slate-700">
+                            {group.subtitle[language]}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className={`mt-3 h-4 w-4 shrink-0 text-slate-700 transition ${
+                            language === "ar" ? "rotate-180" : ""
+                          } ${activeGroup ? "opacity-100" : "opacity-45"}`}
+                        />
+                      </div>
+                    </Link>
+                  );
+                })}
           </nav>
 
           <nav className={`hidden space-y-2 ${language === "ar" ? "text-right" : "text-left"}`}>
@@ -1570,7 +1631,37 @@ export default function DashboardShell({ children }: DashboardShellProps) {
             }`}
             aria-label={language === "ar" ? "أقسام النظام" : "System sections"}
           >
-            {visibleNavGroups.map((group) => {
+            {isM2031ItUser
+              ? m2031NavLinks.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex min-w-[210px] items-center gap-2 rounded-xl border px-3 py-2.5 transition ${
+                        isActive
+                          ? "border-sky-400 bg-sky-200/90 text-slate-950"
+                          : "border-sky-200 bg-white text-slate-800 hover:border-sky-300"
+                      }`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-100 text-sky-800">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-black text-slate-950">
+                          {getNavItemTitle(item)}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] font-semibold text-slate-700">
+                          {getNavItemDescription(item)}
+                        </span>
+                      </span>
+                    </Link>
+                  );
+                })
+              : visibleNavGroups.map((group) => {
               const GroupIcon = group.icon;
               const groupHref =
                 isAdminUser || isCallCenterCrmManagerUser

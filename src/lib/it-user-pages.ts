@@ -135,16 +135,16 @@ export const itUserProfiles = {
     title: "IT Staff Operations",
     arTitle: "IT - تشغيل الموظفين",
     description:
-      "Pages available for m_2031: IT Support, Inventory & Custody, and IT Access Coordination.",
+      "Pages available for m_2031: IT Support (ext 102), Inventory & Custody, and Employees.",
     arDescription:
-      "الصفحات المتاحة لليوزر m_2031: الدعم الفني، المخازن والعهد، وتنسيق صلاحيات IT.",
+      "الصفحات المتاحة لليوزر m_2031: الدعم الفني (تحويلة 102)، المخازن والعهد، والموظفون.",
     modules: [
       {
         href: "/dashboard/support",
         title: "IT Support",
         arTitle: "IT SUPPORT",
-        description: "Support tickets and technical task routing.",
-        arDescription: "تذاكر الدعم الفني وتوزيع المهام التقنية.",
+        description: "IT support desk with SIP extension 102.",
+        arDescription: "مكتب الدعم الفني بتحويلة SIP 102.",
         icon: Headphones,
       },
       {
@@ -156,12 +156,12 @@ export const itUserProfiles = {
         icon: Package,
       },
       {
-        href: "/dashboard/it-access-coordination",
-        title: "IT Access Coordination",
-        arTitle: "تنسيق صلاحيات IT",
-        description: "Credential and permission coordination.",
-        arDescription: "تنسيق كلمات المرور والصلاحيات.",
-        icon: KeyRound,
+        href: "/dashboard/employees",
+        title: "Employees",
+        arTitle: "الموظفون",
+        description: "Employee records and account data.",
+        arDescription: "بيانات الموظفين والحسابات.",
+        icon: Users2,
       },
     ],
   },
