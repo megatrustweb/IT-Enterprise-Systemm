@@ -22,6 +22,7 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
+import { itUserProfiles } from "@/lib/it-user-pages";
 import { supabase } from "@/lib/supabase";
 
 type Employee = {
@@ -448,11 +449,28 @@ export default function SupportPage() {
 
   useEffect(() => {
     const storedEmployeeId = localStorage.getItem("employee_id");
+    const storedUsername =
+      localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "";
     const storedRole = localStorage.getItem("user_role");
-    setEmployeeId(storedEmployeeId);
-    setUserRole(storedRole);
+    const isKnownItUsername = Object.prototype.hasOwnProperty.call(
+      itUserProfiles,
+      storedUsername,
+    );
+    const resolvedRole =
+      storedRole === "admin"
+        ? "admin"
+        : isKnownItUsername
+          ? "it_staff"
+          : storedRole;
 
-    if (storedRole === "admin" || storedRole === "it_staff") {
+    setEmployeeId(storedEmployeeId);
+    setUserRole(resolvedRole);
+
+    if (isKnownItUsername && storedRole !== "it_staff" && storedRole !== "admin") {
+      localStorage.setItem("user_role", "it_staff");
+    }
+
+    if (resolvedRole === "admin" || resolvedRole === "it_staff") {
       void fetchAgentTickets();
 
       const channel = supabase
@@ -475,7 +493,7 @@ export default function SupportPage() {
 
     if (!storedEmployeeId) {
       setIsLoading(false);
-      showToast("error", "Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ù…ÙˆØ¸Ù Ù…Ø³Ø¬Ù„ Ù„Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø­Ø§Ù„ÙŠ.");
+      showToast("error", "لا يوجد موظف مسجل للدخول الحالي.");
       return;
     }
 

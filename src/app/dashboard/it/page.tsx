@@ -1,6 +1,10 @@
-import { DepartmentSectionPage, type DepartmentModule } from "@/components/department-section-page";
+"use client";
 
-const modules: DepartmentModule[] = [
+import { useEffect, useMemo, useState } from "react";
+import { DepartmentSectionPage, type DepartmentModule } from "@/components/department-section-page";
+import { itUserProfiles, type ItUsername } from "@/lib/it-user-pages";
+
+const allModules: DepartmentModule[] = [
   {
     href: "/dashboard/it/users",
     badge: "USER BASED",
@@ -29,6 +33,16 @@ const modules: DepartmentModule[] = [
     description: {
       ar: "إدارة المخازن، الأصول، العهد المسلمة، ومحاضر التسليم والاستلام.",
       en: "Manage warehouses, assets, assigned custody, and handover records.",
+    },
+  },
+  {
+    href: "/dashboard/employees",
+    badge: "EMPLOYEES",
+    icon: "users",
+    title: { ar: "الموظفون", en: "Employees" },
+    description: {
+      ar: "إدارة بيانات الموظفين والحسابات والملفات.",
+      en: "Manage employee records, accounts, and profiles.",
     },
   },
   {
@@ -63,7 +77,27 @@ const modules: DepartmentModule[] = [
   },
 ];
 
+const restrictedItUsers = Object.keys(itUserProfiles) as ItUsername[];
+
 export default function ItSectionPage() {
+  const [username, setUsername] = useState("");
+
+  useEffect(() => {
+    setUsername(window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "");
+  }, []);
+
+  const modules = useMemo(() => {
+    if (!username || !restrictedItUsers.includes(username as ItUsername)) {
+      return allModules;
+    }
+
+    const allowedHrefs = new Set(
+      itUserProfiles[username as ItUsername].modules.map((module) => module.href),
+    );
+
+    return allModules.filter((module) => allowedHrefs.has(module.href));
+  }, [username]);
+
   return (
     <DepartmentSectionPage
       badge="Information Technology"

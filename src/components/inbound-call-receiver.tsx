@@ -104,6 +104,7 @@ const m5000Config = {
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
+  m_2031: "102",
   m_3002: "6666",
   m_5000: M5000_EXTENSION,
   m_4058: "20",
@@ -113,6 +114,7 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
 };
 
 const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
+  "102": process.env.NEXT_PUBLIC_SIP_SECRET_102 || process.env.NEXT_PUBLIC_SIP_SECRET || "WebRTC@Password2026",
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
   "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
