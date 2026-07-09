@@ -486,6 +486,10 @@ export const IT_HARDWARE_REGISTRY: Record<
         specs: "128GB Storage | 4GB RAM | Super AMOLED 90Hz | (Budget Corporate Fleet)",
       },
       {
+        model: "Galaxy A53 5G",
+        specs: "128GB Storage | 6GB RAM | Super AMOLED 120Hz | 5G",
+      },
+      {
         model: "Galaxy A55 5G",
         specs: "256GB Storage | 8GB RAM | Knox Vault Security | Optimized for Business",
       },
