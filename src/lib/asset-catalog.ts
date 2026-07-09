@@ -1,11 +1,14 @@
-export type AssetCategoryKey = "laptops" | "mobiles_tablets" | "desktop_pcs";
+import { IT_HARDWARE_REGISTRY } from "@/lib/hardware-registry";
+
+export type AssetCategoryKey = "laptops" | "mobiles_tablets" | "desktop_pcs" | string;
 
 export type AssetCatalogCategory = {
   label: string;
   manufacturers: Record<string, string[]>;
 };
 
-export const assetCatalog: Record<AssetCategoryKey, AssetCatalogCategory> = {
+/** New extracted catalog — keep exactly as last update */
+export const assetCatalog: Record<"laptops" | "mobiles_tablets" | "desktop_pcs", AssetCatalogCategory> = {
   laptops: {
     label: "أجهزة لابتوب (Laptops)",
     manufacturers: {
@@ -64,45 +67,116 @@ export const assetCatalog: Record<AssetCategoryKey, AssetCatalogCategory> = {
   },
 };
 
-export const assetCategoryKeys = Object.keys(assetCatalog) as AssetCategoryKey[];
+const NEW_CATEGORY_KEYS = ["laptops", "mobiles_tablets", "desktop_pcs"] as const;
+type NewCategoryKey = (typeof NEW_CATEGORY_KEYS)[number];
 
-export const assetCategoryPrefixes: Record<AssetCategoryKey, string> = {
+const NEW_CATEGORY_LABELS = new Set(
+  NEW_CATEGORY_KEYS.map((key) => assetCatalog[key].label),
+);
+
+function buildLegacyCatalog(): Record<string, AssetCatalogCategory> {
+  const legacy: Record<string, AssetCatalogCategory> = {};
+  const excludedLegacyLabels = new Set([
+    "هواتف ذكية وموبايلات (Mobile Phones)",
+  ]);
+
+  for (const [label, manufacturers] of Object.entries(IT_HARDWARE_REGISTRY)) {
+    // Skip old laptop category — replaced by the new `laptops` catalog entry
+    if (NEW_CATEGORY_LABELS.has(label)) continue;
+    if (excludedLegacyLabels.has(label)) continue;
+
+    const mapped: Record<string, string[]> = {};
+    for (const [manufacturer, items] of Object.entries(manufacturers)) {
+      mapped[manufacturer] = Array.from(
+        new Set(items.map((item) => item.model.trim()).filter(Boolean)),
+      );
+    }
+
+    legacy[label] = {
+      label,
+      manufacturers: mapped,
+    };
+  }
+
+  return legacy;
+}
+
+/** Unified catalog: 3 new categories first, then all remaining old categories */
+export const fullAssetCatalog: Record<string, AssetCatalogCategory> = {
+  ...assetCatalog,
+  ...buildLegacyCatalog(),
+};
+
+export const assetCategoryKeys = [
+  ...NEW_CATEGORY_KEYS,
+  ...Object.keys(buildLegacyCatalog()),
+];
+
+export const assetCategoryPrefixes: Record<string, string> = {
   laptops: "LAP",
   mobiles_tablets: "MOB",
   desktop_pcs: "PC",
+  "أجهزة مكتبية (Desktops)": "PC",
+  "سيرفرات ووحدات تخزين (Servers & Storage)": "SRV",
+  "شبكات وربط (Networking & Switches)": "NET",
+  "جدران حماية وأمن معلومات (Firewalls)": "FW",
+  "أنظمة تليفونات وصوتيات (VoIP Telephony)": "VOIP",
+  "أجهزة طاقة غير منقطعة (UPS)": "UPS",
+  "قطع غيار ومكونات داخلية (PC Components)": "PART",
+  "شاشات وعرض (Monitors & Displays)": "MON",
+  "ملحقات وإدخال (Keyboards & Mice)": "ACC",
+  "صوتيات وسماعات (Audio & Headsets)": "AUD",
+  "وسائط تخزين محمولة (Flash Drives & Portable)": "STR",
+  "كابلات ووصلات الطاقة والداتا (Cables & Adapters)": "CBL",
 };
 
-export function isAssetCategoryKey(value: string): value is AssetCategoryKey {
-  return value in assetCatalog;
+function isNewCategoryKey(value: string): value is NewCategoryKey {
+  return (NEW_CATEGORY_KEYS as readonly string[]).includes(value);
+}
+
+export function isAssetCategoryKey(value: string): boolean {
+  return value in fullAssetCatalog;
 }
 
 export function getAssetCategoryLabel(categoryKey: string) {
-  if (!isAssetCategoryKey(categoryKey)) return categoryKey;
-  return assetCatalog[categoryKey].label;
+  if (isNewCategoryKey(categoryKey)) return assetCatalog[categoryKey].label;
+  return fullAssetCatalog[categoryKey]?.label || categoryKey;
 }
 
-export function resolveAssetCategoryKey(value: string): AssetCategoryKey | "" {
+export function resolveAssetCategoryKey(value: string): string {
   if (!value) return "";
-  if (isAssetCategoryKey(value)) return value;
+  if (value in fullAssetCatalog) return value;
 
   const matched = assetCategoryKeys.find(
-    (key) => assetCatalog[key].label === value,
+    (key) => fullAssetCatalog[key]?.label === value,
   );
   return matched ?? "";
 }
 
 export function getAssetManufacturers(categoryKey: string) {
-  if (!isAssetCategoryKey(categoryKey)) return [];
-  return Object.keys(assetCatalog[categoryKey].manufacturers);
+  const category = fullAssetCatalog[categoryKey];
+  if (!category) return [];
+  return Object.keys(category.manufacturers);
 }
 
 export function getAssetModels(categoryKey: string, manufacturer: string) {
-  if (!isAssetCategoryKey(categoryKey) || !manufacturer) return [];
+  if (!categoryKey || !manufacturer) return [];
 
-  const models = assetCatalog[categoryKey].manufacturers[manufacturer] ?? [];
+  const models = fullAssetCatalog[categoryKey]?.manufacturers[manufacturer] ?? [];
   return Array.from(new Set(models.map((model) => model.trim()).filter(Boolean)));
 }
 
 export function getCategoryKeyForSave(categoryKey: string) {
   return getAssetCategoryLabel(categoryKey) || categoryKey || "معدات تقنية";
+}
+
+/** Specs from legacy registry when available (new catalog models have no specs) */
+export function getLegacyModelSpecs(
+  categoryKey: string,
+  manufacturer: string,
+  model: string,
+) {
+  const label = getAssetCategoryLabel(categoryKey);
+  const items = IT_HARDWARE_REGISTRY[label]?.[manufacturer] ?? [];
+  return items.find((item) => item.model === model)?.specs ?? "";
 }
