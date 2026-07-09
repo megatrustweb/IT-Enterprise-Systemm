@@ -36,7 +36,16 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { IT_HARDWARE_REGISTRY } from "@/lib/hardware-registry";
+import {
+  assetCatalog,
+  assetCategoryKeys,
+  assetCategoryPrefixes,
+  getAssetCategoryLabel,
+  getAssetManufacturers,
+  getAssetModels,
+  getCategoryKeyForSave,
+  resolveAssetCategoryKey,
+} from "@/lib/asset-catalog";
 import {
   calculateCustomSpecsModifier,
   getDepreciatedPrice,
@@ -191,7 +200,7 @@ const initialForm: AssetFormData = {
 const fieldClass =
   "cyber-input mt-1 w-full rounded-xl px-3 py-2.5 text-sm text-start";
 
-const hardwareCategories = Object.keys(IT_HARDWARE_REGISTRY);
+const hardwareCategories = assetCategoryKeys;
 
 const disbursementApplicants = [
   { name: "المهندس سمير", jobTitle: "IT Engineer" },
@@ -214,21 +223,11 @@ const initialDisbursementForm: DisbursementFormData = {
   description: "",
 };
 
-const assetCategoryPrefixes: Record<string, string> = {
+const assetCategoryPrefixMap: Record<string, string> = {
+  ...assetCategoryPrefixes,
   "أجهزة لابتوب (Laptops)": "LAP",
-  "أجهزة مكتبية (Desktops)": "PC",
-  "سيرفرات ووحدات تخزين (Servers & Storage)": "SRV",
-  "شبكات وربط (Networking & Switches)": "NET",
-  "جدران حماية وأمن معلومات (Firewalls)": "FW",
-  "أنظمة تليفونات وصوتيات (VoIP Telephony)": "VOIP",
-  "أجهزة طاقة غير منقطعة (UPS)": "UPS",
-  "قطع غيار ومكونات داخلية (PC Components)": "PART",
-  "شاشات وعرض (Monitors & Displays)": "MON",
-  "ملحقات وإدخال (Keyboards & Mice)": "ACC",
-  "صوتيات وسماعات (Audio & Headsets)": "AUD",
-  "وسائط تخزين محمولة (Flash Drives & Portable)": "STR",
-  "كابلات ووصلات الطاقة والداتا (Cables & Adapters)": "CBL",
-  "هواتف ذكية وموبايلات (Mobile Phones)": "MOB",
+  "أجهزة موبايل / تابلت (Mobiles & Tablets)": "MOB",
+  "أجهزة كمبيوتر مكتبي / Workstations (Desktop PCs)": "PC",
 };
 
 const statusStyles: Record<string, string> = {
@@ -1453,18 +1452,12 @@ export default function AssetsPage() {
   const selectedModel = formData.model;
 
   const availableManufacturers = useMemo(
-    () =>
-      selectedCategory
-        ? Object.keys(IT_HARDWARE_REGISTRY[selectedCategory] ?? {})
-        : [],
+    () => getAssetManufacturers(selectedCategory),
     [selectedCategory]
   );
 
   const availableModels = useMemo(
-    () =>
-      selectedCategory && selectedManufacturer
-        ? IT_HARDWARE_REGISTRY[selectedCategory]?.[selectedManufacturer] ?? []
-        : [],
+    () => getAssetModels(selectedCategory, selectedManufacturer),
     [selectedCategory, selectedManufacturer]
   );
 
@@ -1480,14 +1473,15 @@ export default function AssetsPage() {
         return;
       }
 
-      const prefix = assetCategoryPrefixes[selectedCategory] ?? "AST";
+      const prefix = assetCategoryPrefixMap[selectedCategory] ?? "AST";
       setIsGeneratingAssetTag(true);
       setFormData((prev) => ({ ...prev, asset_tag: "" }));
 
+      const categoryForCount = getCategoryKeyForSave(selectedCategory);
       const { count, error } = await supabase
         .from("assets")
         .select("id", { count: "exact", head: true })
-        .eq("category", selectedCategory);
+        .eq("category", categoryForCount);
 
       if (!isCurrent) return;
 
@@ -1535,19 +1529,10 @@ export default function AssetsPage() {
   };
 
   const onModelChange = (model: string) => {
-    const baseModelSpecs =
-      IT_HARDWARE_REGISTRY[selectedCategory]?.[selectedManufacturer]?.find(
-        (item) => item.model === model
-      )?.specs ?? "";
+    const categoryLabel = getAssetCategoryLabel(selectedCategory);
     const estimate =
       selectedCategory && selectedManufacturer && model
-        ? getDepreciatedPrice(
-            selectedCategory,
-            selectedManufacturer,
-            model,
-            baseModelSpecs,
-            baseModelSpecs
-          )
+        ? getDepreciatedPrice(categoryLabel, selectedManufacturer, model)
         : null;
 
     setValuationEstimate(estimate);
@@ -1557,28 +1542,19 @@ export default function AssetsPage() {
       model,
       asset_name:
         prev.manufacturer && model ? `${prev.manufacturer} ${model}` : "",
-      technical_specs:
-        IT_HARDWARE_REGISTRY[prev.category]?.[prev.manufacturer]?.find(
-          (item) => item.model === model
-        )?.specs ?? prev.technical_specs,
-      purchase_cost: estimate
-        ? String(estimate.depreciatedPrice)
-        : "",
+      purchase_cost: estimate ? String(estimate.depreciatedPrice) : "",
     }));
   };
 
   const onTechnicalSpecsChange = (specsText: string) => {
     setFormData((prev) => {
-      const baseModelSpecs =
-        IT_HARDWARE_REGISTRY[prev.category]?.[prev.manufacturer]?.find(
-          (item) => item.model === prev.model
-        )?.specs ?? "";
+      const categoryLabel = getAssetCategoryLabel(prev.category);
       const baseEstimate =
         prev.category && prev.manufacturer && prev.model
-          ? getDepreciatedPrice(prev.category, prev.manufacturer, prev.model)
+          ? getDepreciatedPrice(categoryLabel, prev.manufacturer, prev.model)
           : null;
 
-      if (!baseEstimate || !baseModelSpecs) {
+      if (!baseEstimate) {
         setValuationEstimate(null);
         return {
           ...prev,
@@ -1586,10 +1562,7 @@ export default function AssetsPage() {
         };
       }
 
-      const specsModifier = calculateCustomSpecsModifier(
-        specsText,
-        baseModelSpecs
-      );
+      const specsModifier = calculateCustomSpecsModifier(specsText, "");
       const originalPrice = Math.max(
         baseEstimate.originalPrice + specsModifier,
         0
@@ -1847,7 +1820,7 @@ export default function AssetsPage() {
       asset_name: asset.displayName === "-" ? "" : asset.displayName,
       asset_tag: asset.displayTag,
       serial_number: asset.displaySerial === "-" ? "" : asset.displaySerial,
-      category: asset.category ?? asset.type ?? "",
+      category: resolveAssetCategoryKey(asset.category ?? asset.type ?? ""),
       manufacturer: asset.manufacturer ?? "",
       model: asset.model ?? "",
       technical_specs: asset.displaySpecs,
@@ -1917,7 +1890,7 @@ export default function AssetsPage() {
       name: formData.asset_name.trim(),
       asset_tag: formData.asset_tag.trim(),
       serial_number: formData.serial_number.trim() || null,
-      category: formData.category.trim() || "معدات تقنية",
+      category: getCategoryKeyForSave(formData.category.trim()) || "معدات تقنية",
       manufacturer: formData.manufacturer.trim() || null,
       model: formData.model.trim() || null,
       specs: formData.technical_specs.trim() || null,
@@ -3676,9 +3649,9 @@ export default function AssetsPage() {
                     className={fieldClass}
                   >
                     <option value="">اختر تصنيف الأصل</option>
-                    {hardwareCategories.map((category) => (
-                      <option key={category} value={category}>
-                        {category}
+                    {hardwareCategories.map((categoryKey) => (
+                      <option key={categoryKey} value={categoryKey}>
+                        {assetCatalog[categoryKey].label}
                       </option>
                     ))}
                   </select>
@@ -3714,11 +3687,11 @@ export default function AssetsPage() {
                     <option value="">
                       {selectedManufacturer
                         ? "اختر الموديل"
-                        : "اختر الشركة أولا"}
+                        : "اختر الشركة أولاً"}
                     </option>
-                    {availableModels.map((item) => (
-                      <option key={item.model} value={item.model}>
-                        {item.model}
+                    {availableModels.map((model) => (
+                      <option key={model} value={model}>
+                        {model}
                       </option>
                     ))}
                   </select>
