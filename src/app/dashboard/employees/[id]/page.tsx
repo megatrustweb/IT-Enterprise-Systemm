@@ -34,6 +34,17 @@ import {
   itAccessEntries,
   type ITAccessAssignment,
 } from "@/data/itAccessData";
+import {
+  EMPLOYEE_ACCESS_ADMIN_PASSWORD,
+  emptyEmployeeAccessPermissions,
+  INFRASTRUCTURE_ACCESS_OPTIONS,
+  normalizeEmployeeAccessPermissions,
+  SOCIAL_MEDIA_OPTIONS,
+  TECHNICAL_ACCESS_CLOUD_OPTIONS,
+  TOOLS_OPTIONS,
+  type EmployeeAccessPermissions,
+} from "@/lib/employee-access-permissions";
+import { logAdminActivity } from "@/lib/admin-activity-client";
 
 type ContactRow = {
   type: string;
@@ -124,14 +135,6 @@ const fallbackTickets: TicketTimelineItem[] = [
     title: "مراجعة صلاحيات البريد والشيرد درايف",
     status: "pending",
   },
-];
-
-const accessItems = [
-  { label: "Active Directory", icon: ShieldCheck, active: true },
-  { label: "ERP Access", icon: KeyRound, active: true },
-  { label: "Zoho", icon: Cloud, active: true },
-  { label: "Company Mail", icon: Mail, active: true },
-  { label: "VPN Profile", icon: BadgeCheck, active: false },
 ];
 
 const tabs: { key: TabKey; label: string; icon: typeof PackageCheck }[] = [
@@ -263,11 +266,20 @@ export default function EmployeeProfilePage() {
   const [isReturning, setIsReturning] = useState<number | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [sharedAccessAssignments, setSharedAccessAssignments] = useState<ITAccessAssignment[]>([]);
+  const [accessPermissions, setAccessPermissions] = useState<EmployeeAccessPermissions>(
+    emptyEmployeeAccessPermissions(),
+  );
+  const [isSavingAccess, setIsSavingAccess] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
 
   const showToast = (type: "success" | "error", message: string) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 2800);
   };
+
+  useEffect(() => {
+    setIsAdminUser(window.localStorage.getItem("user_role") === "admin");
+  }, []);
 
   useEffect(() => {
     if (!employeeId) return;
@@ -279,7 +291,7 @@ export default function EmployeeProfilePage() {
         supabase
           .from("employees")
           .select(
-            "id, full_name, job_title, avatar_url, emails, phones, whatsapps, department_id"
+            "id, full_name, job_title, avatar_url, emails, phones, whatsapps, department_id, access_permissions"
           )
           .eq("id", employeeId)
           .single(),
@@ -301,7 +313,13 @@ export default function EmployeeProfilePage() {
       ]);
 
       if (!employeeResult.error) {
-        setEmployee(employeeResult.data as EmployeeProfile);
+        const profile = employeeResult.data as EmployeeProfile & {
+          access_permissions?: unknown;
+        };
+        setEmployee(profile);
+        setAccessPermissions(
+          normalizeEmployeeAccessPermissions(profile.access_permissions),
+        );
       }
 
       if (!assetsResult.error) {
@@ -373,6 +391,119 @@ export default function EmployeeProfilePage() {
     if (!value) return;
     await navigator.clipboard.writeText(value);
     showToast("success", "تم نسخ بيانات الصلاحية");
+  };
+
+  const toggleMultiOption = (
+    key: "tools" | "technicalAccessCloud" | "infrastructureAccess" | "socialMedia",
+    option: string,
+  ) => {
+    setAccessPermissions((prev) => {
+      const current = prev[key];
+      const next = current.includes(option)
+        ? current.filter((item) => item !== option)
+        : [...current, option];
+      return { ...prev, [key]: next };
+    });
+  };
+
+  const requireAdminPassword = (actionLabel: string) => {
+    const password = window.prompt(
+      `للـ${actionLabel} أدخل كلمة سر الأدمن فقط`,
+    );
+    if (password !== EMPLOYEE_ACCESS_ADMIN_PASSWORD) {
+      showToast("error", "كلمة سر الأدمن غير صحيحة.");
+      return false;
+    }
+    return true;
+  };
+
+  const handleSaveAccessPermissions = async () => {
+    if (!employeeId) return;
+
+    const payload = normalizeEmployeeAccessPermissions({
+      ...accessPermissions,
+      adc: {
+        enabled: accessPermissions.adc.enabled,
+        username: accessPermissions.adc.enabled
+          ? accessPermissions.adc.username.trim()
+          : "",
+      },
+      openVpn: {
+        enabled: accessPermissions.openVpn.enabled,
+        username: accessPermissions.openVpn.enabled
+          ? accessPermissions.openVpn.username.trim()
+          : "",
+      },
+    });
+
+    if (payload.adc.enabled && !payload.adc.username) {
+      showToast("error", "أدخل اسم المستخدم على الدومين عند تفعيل ADC.");
+      return;
+    }
+    if (payload.openVpn.enabled && !payload.openVpn.username) {
+      showToast("error", "أدخل اسم المستخدم عند تفعيل Open VPN Profile.");
+      return;
+    }
+
+    setIsSavingAccess(true);
+    const { error } = await supabase
+      .from("employees")
+      .update({ access_permissions: payload })
+      .eq("id", employeeId);
+    setIsSavingAccess(false);
+
+    if (error) {
+      showToast(
+        "error",
+        `تعذر حفظ الصلاحيات. تأكد من تشغيل supabase/employee_access_permissions.sql — ${error.message}`,
+      );
+      return;
+    }
+
+    setAccessPermissions(payload);
+    showToast("success", "تم حفظ الاشتراكات والصلاحيات على ملف الموظف.");
+    void logAdminActivity({
+      action_type: "update",
+      entity_type: "employee_access",
+      entity_label: employee?.full_name || String(employeeId),
+      summary_ar: `تحديث صلاحيات الموظف: ${employee?.full_name || employeeId}`,
+      summary_en: `Updated employee access permissions: ${employee?.full_name || employeeId}`,
+    });
+  };
+
+  const handleClearAccessSection = (
+    section:
+      | "adc"
+      | "tools"
+      | "openVpn"
+      | "technicalAccessCloud"
+      | "infrastructureAccess"
+      | "socialMedia",
+  ) => {
+    if (!isAdminUser) {
+      showToast("error", "المسح متاح للأدمن فقط.");
+      return;
+    }
+    if (!requireAdminPassword("مسح هذا القسم")) return;
+
+    setAccessPermissions((prev) => {
+      if (section === "adc") return { ...prev, adc: { enabled: false, username: "" } };
+      if (section === "openVpn") {
+        return { ...prev, openVpn: { enabled: false, username: "" } };
+      }
+      return { ...prev, [section]: [] };
+    });
+    showToast("success", "تم مسح القسم. اضغط حفظ لتثبيت التغيير.");
+  };
+
+  const handleClearAllAccessPermissions = () => {
+    if (!isAdminUser) {
+      showToast("error", "المسح متاح للأدمن فقط.");
+      return;
+    }
+    if (!requireAdminPassword("مسح كل الصلاحيات")) return;
+    setAccessPermissions(emptyEmployeeAccessPermissions());
+    showToast("success", "تم تفريغ كل الأقسام. اضغط حفظ لتثبيت التغيير.");
   };
 
   const handleReturnCustody = useCallback(
@@ -600,98 +731,419 @@ export default function EmployeeProfilePage() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+            className="space-y-4"
           >
-            {sharedAccessEntries.map((entry) => (
-              <div
-                key={entry.id}
-                className="glass-card rounded-2xl border-cyan-300/25 p-5 shadow-[0_0_28px_rgba(34,211,238,0.12)]"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="rounded-xl border border-cyan-300/25 bg-cyan-500/10 p-3 text-cyan-100">
-                    <KeyRound className="h-5 w-5" />
-                  </div>
-                  <span className="rounded-full border border-emerald-300/35 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-100">
-                    Shared IT Access
-                  </span>
-                </div>
-                <h3 className="mt-4 line-clamp-2 font-semibold text-slate-50">
-                  {entry.title}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-sm">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[0.16em] text-sky-800">
+                  Employee Access Profile
+                </p>
+                <h3 className="mt-1 text-lg font-black text-slate-950">
+                  الاشتراكات والصلاحيات
                 </h3>
-                <p className="mt-2 text-xs text-cyan-200">{entry.category}</p>
-
-                <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-slate-950/35 p-3">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
-                      Username
-                    </p>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="min-w-0 truncate font-mono text-xs text-slate-100">
-                        {entry.username || "N/A"}
-                      </p>
-                      {entry.username ? (
-                        <button
-                          type="button"
-                          onClick={() => copySharedAccessValue(entry.username)}
-                          className="rounded-lg border border-cyan-300/25 bg-cyan-500/10 p-1.5 text-cyan-100 transition hover:bg-cyan-500/20"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
-                      Password
-                    </p>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="min-w-0 break-all font-mono text-xs font-semibold text-emerald-100">
-                        {entry.password || "N/A"}
-                      </p>
-                      {entry.password ? (
-                        <button
-                          type="button"
-                          onClick={() => copySharedAccessValue(entry.password)}
-                          className="rounded-lg border border-emerald-300/25 bg-emerald-500/10 p-1.5 text-emerald-100 transition hover:bg-emerald-500/20"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-
-                {entry.endpoint ? (
-                  <p className="mt-3 truncate font-mono text-xs text-slate-400">
-                    {entry.endpoint}
-                  </p>
-                ) : null}
               </div>
-            ))}
+              <div className="flex flex-wrap gap-2">
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={handleClearAllAccessPermissions}
+                    className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800 transition hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    مسح الكل (أدمن)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleSaveAccessPermissions()}
+                  disabled={isSavingAccess}
+                  className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60"
+                >
+                  {isSavingAccess ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  حفظ على ملف الموظف
+                </button>
+              </div>
+            </div>
 
-            {accessItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.label} className="glass-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between">
-                    <div className="rounded-xl border border-cyan-300/25 bg-cyan-500/10 p-3 text-cyan-100">
-                      <Icon className="h-5 w-5" />
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {/* 1. ADC */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sky-800">
+                      <ShieldCheck className="h-5 w-5" />
                     </div>
-                    <span
-                      className={`rounded-full border px-3 py-1 text-xs ${
-                        item.active
-                          ? "border-emerald-300/35 bg-emerald-500/10 text-emerald-100"
-                          : "border-amber-300/35 bg-amber-500/10 text-amber-100"
-                      }`}
-                    >
-                      {item.active ? "مفعل" : "قيد المراجعة"}
-                    </span>
+                    <h3 className="mt-3 text-base font-black text-slate-950">1. ADC</h3>
                   </div>
-                  <h3 className="mt-4 font-semibold text-slate-50">{item.label}</h3>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("adc")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                      title="مسح القسم"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-              );
-            })}
+                <label className="block text-xs font-bold text-slate-600">الحالة</label>
+                <select
+                  value={accessPermissions.adc.enabled ? "enabled" : "disabled"}
+                  onChange={(event) =>
+                    setAccessPermissions((prev) => ({
+                      ...prev,
+                      adc: {
+                        enabled: event.target.value === "enabled",
+                        username:
+                          event.target.value === "enabled" ? prev.adc.username : "",
+                      },
+                    }))
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                >
+                  <option value="disabled">غير مفعل</option>
+                  <option value="enabled">مفعل</option>
+                </select>
+                {accessPermissions.adc.enabled && (
+                  <label className="mt-3 block text-xs font-bold text-slate-600">
+                    اسم اليوزر على الدومين
+                    <input
+                      value={accessPermissions.adc.username}
+                      onChange={(event) =>
+                        setAccessPermissions((prev) => ({
+                          ...prev,
+                          adc: { ...prev.adc, username: event.target.value },
+                        }))
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                      placeholder="domain\\username"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* 2. Tools */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-violet-800">
+                      <Sparkles className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-base font-black text-slate-950">2. Tools</h3>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      يمكن اختيار أكثر من أداة
+                    </p>
+                  </div>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("tools")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {TOOLS_OPTIONS.map((option) => {
+                    const checked = accessPermissions.tools.includes(option);
+                    return (
+                      <label
+                        key={option}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold ${
+                          checked ? "bg-violet-100 text-violet-950" : "text-slate-700 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleMultiOption("tools", option)}
+                          className="h-4 w-4 rounded border-slate-300"
+                        />
+                        {option}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Open VPN Profile */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">
+                      <BadgeCheck className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-base font-black text-slate-950">
+                      3. Open VPN Profile
+                    </h3>
+                  </div>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("openVpn")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <label className="block text-xs font-bold text-slate-600">الحالة</label>
+                <select
+                  value={accessPermissions.openVpn.enabled ? "enabled" : "disabled"}
+                  onChange={(event) =>
+                    setAccessPermissions((prev) => ({
+                      ...prev,
+                      openVpn: {
+                        enabled: event.target.value === "enabled",
+                        username:
+                          event.target.value === "enabled"
+                            ? prev.openVpn.username
+                            : "",
+                      },
+                    }))
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                >
+                  <option value="disabled">غير مفعل</option>
+                  <option value="enabled">مفعل</option>
+                </select>
+                {accessPermissions.openVpn.enabled && (
+                  <label className="mt-3 block text-xs font-bold text-slate-600">
+                    اسم المستخدم
+                    <input
+                      value={accessPermissions.openVpn.username}
+                      onChange={(event) =>
+                        setAccessPermissions((prev) => ({
+                          ...prev,
+                          openVpn: { ...prev.openVpn, username: event.target.value },
+                        }))
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                      placeholder="vpn.username"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* 4. Technical Access Cloud */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-cyan-800">
+                      <Cloud className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-base font-black text-slate-950">
+                      4. Technical Access Cloud
+                    </h3>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      اختيار متعدد
+                    </p>
+                  </div>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("technicalAccessCloud")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {TECHNICAL_ACCESS_CLOUD_OPTIONS.map((option) => {
+                    const checked = accessPermissions.technicalAccessCloud.includes(option);
+                    return (
+                      <label
+                        key={option}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold ${
+                          checked ? "bg-cyan-100 text-cyan-950" : "text-slate-700 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            toggleMultiOption("technicalAccessCloud", option)
+                          }
+                          className="h-4 w-4 rounded border-slate-300"
+                        />
+                        {option}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 5. Infrastructure / Technical Access */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                      <Cpu className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-base font-black text-slate-950">
+                      5. Technical Access Cloud
+                    </h3>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      Infrastructure — اختيار متعدد
+                    </p>
+                  </div>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("infrastructureAccess")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {INFRASTRUCTURE_ACCESS_OPTIONS.map((option) => {
+                    const checked = accessPermissions.infrastructureAccess.includes(option);
+                    return (
+                      <label
+                        key={option}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold ${
+                          checked ? "bg-amber-100 text-amber-950" : "text-slate-700 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            toggleMultiOption("infrastructureAccess", option)
+                          }
+                          className="h-4 w-4 rounded border-slate-300"
+                        />
+                        {option}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 6. Social Media */}
+              <div className="rounded-2xl border border-slate-200 bg-white/95 p-5 shadow-sm">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="rounded-xl border border-pink-200 bg-pink-50 p-3 text-pink-800">
+                      <UserRound className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-base font-black text-slate-950">
+                      6. Social Media
+                    </h3>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      اختيار متعدد
+                    </p>
+                  </div>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearAccessSection("socialMedia")}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-52 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {SOCIAL_MEDIA_OPTIONS.map((option) => {
+                    const checked = accessPermissions.socialMedia.includes(option);
+                    return (
+                      <label
+                        key={option}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold ${
+                          checked ? "bg-pink-100 text-pink-950" : "text-slate-700 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleMultiOption("socialMedia", option)}
+                          className="h-4 w-4 rounded border-slate-300"
+                        />
+                        {option}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {sharedAccessEntries.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {sharedAccessEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="glass-card rounded-2xl border-cyan-300/25 p-5 shadow-[0_0_28px_rgba(34,211,238,0.12)]"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="rounded-xl border border-cyan-300/25 bg-cyan-500/10 p-3 text-cyan-100">
+                        <KeyRound className="h-5 w-5" />
+                      </div>
+                      <span className="rounded-full border border-emerald-300/35 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-100">
+                        Shared IT Access
+                      </span>
+                    </div>
+                    <h3 className="mt-4 line-clamp-2 font-semibold text-slate-50">
+                      {entry.title}
+                    </h3>
+                    <p className="mt-2 text-xs text-cyan-200">{entry.category}</p>
+                    <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-slate-950/35 p-3">
+                      <div>
+                        <p className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
+                          Username
+                        </p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <p className="min-w-0 truncate font-mono text-xs text-slate-100">
+                            {entry.username || "N/A"}
+                          </p>
+                          {entry.username ? (
+                            <button
+                              type="button"
+                              onClick={() => copySharedAccessValue(entry.username)}
+                              className="rounded-lg border border-cyan-300/25 bg-cyan-500/10 p-1.5 text-cyan-100 transition hover:bg-cyan-500/20"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
+                          Password
+                        </p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <p className="min-w-0 break-all font-mono text-xs font-semibold text-emerald-100">
+                            {entry.password || "N/A"}
+                          </p>
+                          {entry.password ? (
+                            <button
+                              type="button"
+                              onClick={() => copySharedAccessValue(entry.password)}
+                              className="rounded-lg border border-emerald-300/25 bg-emerald-500/10 p-1.5 text-emerald-100 transition hover:bg-emerald-500/20"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                    {entry.endpoint ? (
+                      <p className="mt-3 truncate font-mono text-xs text-slate-400">
+                        {entry.endpoint}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
           </motion.section>
         )}
 

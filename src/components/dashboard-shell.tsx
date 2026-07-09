@@ -952,9 +952,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   }, [employeeId, isAuthorized, userRole]);
 
   useEffect(() => {
-    if (!isAuthorized) return;
+    if (!isAuthorized || !isAdminUser) {
+      if (!isAdminUser) {
+        setNotifications([]);
+        setUnreadNotificationIds(new Set());
+      }
+      return;
+    }
 
-    const notificationKey = `ops_matrix_read_notifications_${employeeId || userRole || "guest"}`;
+    const notificationKey = `ops_matrix_read_notifications_admin_${employeeId || "admin"}`;
     const getReadIds = () => {
       try {
         return new Set<string>(JSON.parse(localStorage.getItem(notificationKey) || "[]"));
@@ -963,39 +969,77 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       }
     };
 
-    const toNotification = (request: {
+    type ActivityRow = {
+      id: string;
+      actor_username?: string | null;
+      actor_display_name?: string | null;
+      summary_ar?: string | null;
+      summary_en?: string | null;
+      created_at?: string | null;
+      entity_type?: string | null;
+    };
+
+    type ApprovedDisbursement = {
       id: string;
       applicant_name?: string | null;
       amount_number?: number | string | null;
       created_at?: string | null;
-    }): HeaderNotification => ({
-      id: request.id,
-      title:
-        language === "ar"
-          ? "تمت الموافقة على طلب صرف"
-          : "Disbursement request approved",
-      body:
-        language === "ar"
-          ? `${request.applicant_name || "طلب صرف"} - ${Number(request.amount_number || 0).toLocaleString("ar-EG")} ج.م`
-          : `${request.applicant_name || "Disbursement"} - EGP ${Number(request.amount_number || 0).toLocaleString("en-US")}`,
-      created_at: request.created_at || new Date().toISOString(),
-    });
+    };
 
     const refreshNotifications = async (playSound = false) => {
-      const { data, error } = await supabase
-        .from("disbursement_requests")
-        .select("id, applicant_name, amount_number, created_at")
-        .eq("status", "Approved")
-        .order("created_at", { ascending: false })
-        .limit(20);
+      const [activityResult, disbursementResult] = await Promise.all([
+        fetch("/api/admin/activity?limit=40", { cache: "no-store" })
+          .then(async (response) => {
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload?.ok) return [] as ActivityRow[];
+            return (payload.notifications ?? []) as ActivityRow[];
+          })
+          .catch(() => [] as ActivityRow[]),
+        supabase
+          .from("disbursement_requests")
+          .select("id, applicant_name, amount_number, created_at")
+          .eq("status", "Approved")
+          .order("created_at", { ascending: false })
+          .limit(20),
+      ]);
 
-      if (error) {
-        console.warn("[DashboardShell] Unable to load notifications", error);
-        return;
+      if (disbursementResult.error) {
+        console.warn("[DashboardShell] Unable to load disbursement notifications", disbursementResult.error);
       }
 
+      const activityNotifications: HeaderNotification[] = activityResult.map((item) => ({
+        id: `activity-${item.id}`,
+        title:
+          language === "ar"
+            ? `نشاط ${item.actor_display_name || item.actor_username || "m_2031"}`
+            : `Activity by ${item.actor_display_name || item.actor_username || "m_2031"}`,
+        body:
+          language === "ar"
+            ? item.summary_ar || "تم تسجيل نشاط جديد"
+            : item.summary_en || "A new activity was logged",
+        created_at: item.created_at || new Date().toISOString(),
+      }));
+
+      const disbursementNotifications: HeaderNotification[] = (disbursementResult.data ?? []).map(
+        (request: ApprovedDisbursement) => ({
+          id: `disbursement-${request.id}`,
+          title:
+            language === "ar"
+              ? "تمت الموافقة على طلب صرف"
+              : "Disbursement request approved",
+          body:
+            language === "ar"
+              ? `${request.applicant_name || "طلب صرف"} - ${Number(request.amount_number || 0).toLocaleString("ar-EG")} ج.م`
+              : `${request.applicant_name || "Disbursement"} - EGP ${Number(request.amount_number || 0).toLocaleString("en-US")}`,
+          created_at: request.created_at || new Date().toISOString(),
+        }),
+      );
+
+      const nextNotifications = [...activityNotifications, ...disbursementNotifications].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
+
       const readIds = getReadIds();
-      const nextNotifications = (data ?? []).map(toNotification);
       const nextUnread = new Set(
         nextNotifications
           .map((notification) => notification.id)
@@ -1019,7 +1063,18 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     void refreshNotifications(false);
 
     const channel = supabase
-      .channel(`dashboard-header-notifications-${employeeId || userRole || "guest"}`)
+      .channel(`dashboard-admin-activity-${employeeId || "admin"}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "admin_activity_notifications",
+        },
+        () => {
+          void refreshNotifications(true);
+        },
+      )
       .on(
         "postgres_changes",
         {
@@ -1034,10 +1089,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       )
       .subscribe();
 
+    const pollTimer = window.setInterval(() => {
+      void refreshNotifications(true);
+    }, 15000);
+
     return () => {
+      window.clearInterval(pollTimer);
       void supabase.removeChannel(channel);
     };
-  }, [employeeId, isAuthorized, language, userRole]);
+  }, [employeeId, isAdminUser, isAuthorized, language]);
 
   useEffect(() => {
     const openOutboundDirectory = () => setIsOutboundDirectoryOpen(true);
@@ -1133,7 +1193,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setIsNotificationsOpen((current) => !current);
     if (notifications.length === 0) return;
 
-    const notificationKey = `ops_matrix_read_notifications_${employeeId || userRole || "guest"}`;
+    const notificationKey = `ops_matrix_read_notifications_admin_${employeeId || "admin"}`;
     const nextReadIds = notifications.map((notification) => notification.id);
     localStorage.setItem(notificationKey, JSON.stringify(nextReadIds));
     setUnreadNotificationIds(new Set());
@@ -1525,6 +1585,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 </span>
               </button>
 
+              {isAdminUser && (
               <div ref={notificationsRef} className="relative">
                 <button
                   type="button"
@@ -1560,8 +1621,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                         </p>
                         <p className="text-[11px] text-slate-400">
                           {language === "ar"
-                            ? "آخر موافقات الأدمن"
-                            : "Latest admin approvals"}
+                            ? "نشاط m_2031 وموافقات الصرف"
+                            : "m_2031 activity & disbursement approvals"}
                         </p>
                       </div>
                       <span className="rounded-full border border-cyan-300/25 bg-cyan-500/10 px-2 py-1 text-[10px] font-bold text-cyan-100">
@@ -1605,6 +1666,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   </div>
                 )}
               </div>
+              )}
 
               <LanguageSwitcher variant="light" />
               <button
