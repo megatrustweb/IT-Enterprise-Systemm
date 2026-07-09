@@ -52,6 +52,13 @@ import {
   getDepreciatedPrice,
 } from "@/lib/price-estimator";
 import { logAdminActivity } from "@/lib/admin-activity-client";
+import {
+  assetLifecycleEventLabel,
+  fetchAssetLifecycleEvents,
+  formatAssetLifecycleDateTime,
+  logAssetLifecycleEvent,
+  type AssetLifecycleEvent,
+} from "@/lib/asset-lifecycle";
 import { supabase } from "../../../lib/supabase";
 import InteractiveTiltCard from "../../../components/interactive-tilt-card";
 import { useLanguage } from "@/context/LanguageContext";
@@ -499,6 +506,10 @@ export default function AssetsPage() {
   const [startDateTime, setStartDateTime] = useState({ date: "", time: "" });
   const [selectedAssetDetails, setSelectedAssetDetails] =
     useState<NormalizedAsset | null>(null);
+  const [assetLifecycleEvents, setAssetLifecycleEvents] = useState<
+    AssetLifecycleEvent[]
+  >([]);
+  const [isLoadingAssetLifecycle, setIsLoadingAssetLifecycle] = useState(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [selectedAvailableAssetId, setSelectedAvailableAssetId] = useState("");
   const [formData, setFormData] = useState<AssetFormData>(initialForm);
@@ -513,6 +524,40 @@ export default function AssetsPage() {
     setToast({ type, message });
     setTimeout(() => setToast(null), 2800);
   };
+
+  const resolveEmployeeLabel = useCallback(
+    (employeeId?: number | null) => {
+      if (!employeeId) return null;
+      const employee = employees.find((item) => Number(item.id) === Number(employeeId));
+      return employee?.full_name?.trim() || `#${employeeId}`;
+    },
+    [employees],
+  );
+
+  const openAssetDetails = useCallback((asset: NormalizedAsset) => {
+    setSelectedAssetDetails(asset);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedAssetDetails?.id) {
+      setAssetLifecycleEvents([]);
+      setIsLoadingAssetLifecycle(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingAssetLifecycle(true);
+
+    void fetchAssetLifecycleEvents(selectedAssetDetails.id).then((events) => {
+      if (cancelled) return;
+      setAssetLifecycleEvents(events);
+      setIsLoadingAssetLifecycle(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAssetDetails?.id]);
 
   const calculateDurationHours = () => {
     if (tempFormData.end_date && tempFormData.end_time && startDateTime.date && startDateTime.time) {
@@ -934,11 +979,51 @@ export default function AssetsPage() {
         return;
       }
 
+      const tempAssetId = Number(tempFormData.asset_id);
+      const tempToEmployeeId = Number(tempFormData.employee_id);
+      const tempToEmployeeName = resolveEmployeeLabel(tempToEmployeeId);
+      const currentTempAsset = assets.find((item) => item.id === tempAssetId);
+      const tempFromEmployeeId =
+        tempFormData.source_type === "employee"
+          ? Number(tempFormData.source_employee_id) ||
+            Number(currentTempAsset?.employee_id ?? currentTempAsset?.assigned_to ?? 0) ||
+            null
+          : Number(currentTempAsset?.employee_id ?? currentTempAsset?.assigned_to ?? 0) || null;
+      const tempFromEmployeeName = resolveEmployeeLabel(tempFromEmployeeId);
+
       if (tempFormData.source_type === "employee") {
         await supabase
           .from("assets")
-          .update({ employee_id: Number(tempFormData.employee_id) })
-          .eq("id", Number(tempFormData.asset_id));
+          .update({ employee_id: tempToEmployeeId })
+          .eq("id", tempAssetId);
+
+        if (tempFromEmployeeId && tempFromEmployeeId !== tempToEmployeeId) {
+          void logAssetLifecycleEvent({
+            assetId: tempAssetId,
+            eventType: "transferred",
+            employeeId: tempToEmployeeId,
+            employeeName: tempToEmployeeName,
+            fromEmployeeId: tempFromEmployeeId,
+            fromEmployeeName: tempFromEmployeeName,
+            note: isArabic ? "عهدة مؤقتة" : "Temporary custody",
+          });
+        } else {
+          void logAssetLifecycleEvent({
+            assetId: tempAssetId,
+            eventType: "assigned",
+            employeeId: tempToEmployeeId,
+            employeeName: tempToEmployeeName,
+            note: isArabic ? "عهدة مؤقتة" : "Temporary custody",
+          });
+        }
+      } else {
+        void logAssetLifecycleEvent({
+          assetId: tempAssetId,
+          eventType: "assigned",
+          employeeId: tempToEmployeeId,
+          employeeName: tempToEmployeeName,
+          note: isArabic ? "عهدة مؤقتة من المخزن" : "Temporary custody from warehouse",
+        });
       }
 
       showToast(
@@ -957,7 +1042,7 @@ export default function AssetsPage() {
       void fetchTemporaryCustodies();
       void fetchAssets(false);
     },
-    [tempFormData, startDateTime, language]
+    [tempFormData, startDateTime, language, assets, isArabic, resolveEmployeeLabel]
   );
 
   const handleReturnTemporaryCustody = useCallback(
@@ -973,6 +1058,12 @@ export default function AssetsPage() {
 
         if (custodyError) throw custodyError;
 
+        const currentAsset = assets.find((item) => item.id === assetId);
+        const fromEmployeeId = Number(
+          currentAsset?.employee_id ?? currentAsset?.assigned_to ?? 0,
+        ) || null;
+        const fromEmployeeName = resolveEmployeeLabel(fromEmployeeId);
+
         const { error: assetError } = await supabase
           .from("assets")
           .update({
@@ -982,6 +1073,16 @@ export default function AssetsPage() {
           .eq("id", assetId);
 
         if (assetError) throw assetError;
+
+        void logAssetLifecycleEvent({
+          assetId,
+          eventType: "returned",
+          employeeId: fromEmployeeId,
+          employeeName: fromEmployeeName,
+          fromEmployeeId,
+          fromEmployeeName,
+          note: isArabic ? "إرجاع عهدة مؤقتة" : "Temporary custody return",
+        });
 
         showToast("success", isArabic ? "تم إرجاع العهدة بنجاح" : "Temporary custody returned successfully");
         void fetchTemporaryCustodies();
@@ -993,7 +1094,7 @@ export default function AssetsPage() {
         setIsReturning(null);
       }
     },
-    []
+    [assets, isArabic, resolveEmployeeLabel]
   );
 
   const handleDeleteTemporaryCustody = useCallback(
@@ -1986,8 +2087,13 @@ export default function AssetsPage() {
     setIsAssigningCustody(true);
 
     const selectedAssetId = Number(selectedAvailableAssetId);
+    const toEmployeeId = Number(selectedEmployeeId);
+    const currentAsset = assets.find((item) => item.id === selectedAssetId);
+    const fromEmployeeId = Number(
+      currentAsset?.employee_id ?? currentAsset?.assigned_to ?? 0,
+    ) || null;
     const custodyPayload = {
-      employee_id: Number(selectedEmployeeId),
+      employee_id: toEmployeeId,
       status: "عهدة",
       assigned_at: new Date().toISOString(),
     };
@@ -2002,6 +2108,27 @@ export default function AssetsPage() {
     if (error) {
       showToast("error", isArabic ? "تعذر تسليم العهدة. تأكد من أعمدة employee_id و assigned_at داخل جدول assets." : "Unable to assign custody. Check employee_id and assigned_at columns in the assets table.");
       return;
+    }
+
+    const toEmployeeName = resolveEmployeeLabel(toEmployeeId);
+    const fromEmployeeName = resolveEmployeeLabel(fromEmployeeId);
+
+    if (fromEmployeeId && fromEmployeeId !== toEmployeeId) {
+      void logAssetLifecycleEvent({
+        assetId: selectedAssetId,
+        eventType: "transferred",
+        employeeId: toEmployeeId,
+        employeeName: toEmployeeName,
+        fromEmployeeId,
+        fromEmployeeName,
+      });
+    } else {
+      void logAssetLifecycleEvent({
+        assetId: selectedAssetId,
+        eventType: "assigned",
+        employeeId: toEmployeeId,
+        employeeName: toEmployeeName,
+      });
     }
 
     setSelectedEmployeeId("");
@@ -2024,6 +2151,12 @@ export default function AssetsPage() {
   };
 
   const handleReturnToInventory = async (assetId: number) => {
+    const currentAsset = assets.find((item) => item.id === assetId);
+    const fromEmployeeId = Number(
+      currentAsset?.employee_id ?? currentAsset?.assigned_to ?? 0,
+    ) || null;
+    const fromEmployeeName = resolveEmployeeLabel(fromEmployeeId);
+
     const { error } = await supabase
       .from("assets")
       .update({
@@ -2037,6 +2170,15 @@ export default function AssetsPage() {
       showToast("error", isArabic ? "تعذر إرجاع الأصل للمخزن." : "Unable to return asset to warehouse.");
       return;
     }
+
+    void logAssetLifecycleEvent({
+      assetId,
+      eventType: "returned",
+      employeeId: fromEmployeeId,
+      employeeName: fromEmployeeName,
+      fromEmployeeId,
+      fromEmployeeName,
+    });
 
     showToast("success", isArabic ? "تم إرجاع الأصل إلى المخزن." : "Asset returned to warehouse.");
     void logAdminActivity({
@@ -2646,7 +2788,7 @@ export default function AssetsPage() {
                         <td className="px-6 py-4">
                           <button
                             type="button"
-                            onClick={() => setSelectedAssetDetails(asset)}
+                            onClick={() => openAssetDetails(asset)}
                             className={`inline-flex max-w-[360px] items-center gap-3 ${tableTextClass} font-semibold text-slate-900 transition-colors duration-200 hover:text-sky-700`}
                           >
                             <span className="rounded-xl border border-sky-200 bg-sky-50 p-2 text-sky-700 transition group-hover:border-sky-300">
@@ -2886,9 +3028,68 @@ export default function AssetsPage() {
                   <span className="rounded-full border border-white/10 bg-slate-950/45 px-3 py-1 text-xs text-slate-300">
                     {selectedAssetDetails.isAssigned
                       ? selectedAssetDetails.departmentName
-                      : isArabic ? "\u0645\u0644\u0643\u064A\u0629 \u0627\u0644\u0645\u062E\u0632\u0646" : "Warehouse Ownership"}
+                      : isArabic ? "ملكية المخزن" : "Warehouse Ownership"}
                   </span>
                 </div>
+              </div>
+
+              <div className="relative mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/45 p-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <p className="inline-flex items-center gap-2 text-sm font-semibold text-cyan-100">
+                    <Activity className="h-4 w-4" />
+                    {isArabic ? "حياة الأصل (سجل التنقلات)" : "Asset Lifecycle History"}
+                  </p>
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-300">
+                    {assetLifecycleEvents.length}{" "}
+                    {isArabic ? "حدث" : "events"}
+                  </span>
+                </div>
+
+                {isLoadingAssetLifecycle ? (
+                  <div className="flex items-center gap-2 text-sm text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {isArabic ? "جاري تحميل السجل..." : "Loading history..."}
+                  </div>
+                ) : assetLifecycleEvents.length === 0 ? (
+                  <p className="text-sm leading-6 text-slate-400">
+                    {isArabic
+                      ? "لا يوجد سجل تنقلات بعد. أي تسليم أو إرجاع أو نقل من الآن هيتسجل هنا بالتاريخ والوقت."
+                      : "No movement history yet. Future assign, return, and transfer actions will appear here with date and time."}
+                  </p>
+                ) : (
+                  <div className="max-h-56 space-y-2 overflow-y-auto pe-1">
+                    {assetLifecycleEvents.map((event) => {
+                      const tone =
+                        event.event_type === "returned"
+                          ? "border-amber-300/25 bg-amber-500/10 text-amber-100"
+                          : event.event_type === "transferred"
+                            ? "border-violet-300/25 bg-violet-500/10 text-violet-100"
+                            : "border-emerald-300/25 bg-emerald-500/10 text-emerald-100";
+                      return (
+                        <div
+                          key={event.id}
+                          className={`rounded-xl border px-3 py-2.5 ${tone}`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-semibold">
+                              {assetLifecycleEventLabel(event, isArabic)}
+                            </p>
+                            <p className="inline-flex items-center gap-1 text-xs opacity-90">
+                              <Clock className="h-3.5 w-3.5" />
+                              {formatAssetLifecycleDateTime(
+                                event.created_at,
+                                isArabic ? "ar-EG" : "en-GB",
+                              )}
+                            </p>
+                          </div>
+                          {event.note ? (
+                            <p className="mt-1 text-xs opacity-80">{event.note}</p>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="relative mt-5 flex items-center justify-between gap-3">
@@ -2904,7 +3105,7 @@ export default function AssetsPage() {
                   onClick={() => setSelectedAssetDetails(null)}
                   className="rounded-2xl border border-cyan-300/35 bg-cyan-500/15 px-5 py-2.5 text-sm text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.16)] transition hover:-translate-y-0.5 hover:bg-cyan-500/25"
                 >
-                  {isArabic ? "\u0625\u063A\u0644\u0627\u0642" : "Close"}
+                  {isArabic ? "إغلاق" : "Close"}
                 </button>
               </div>
             </motion.div>
