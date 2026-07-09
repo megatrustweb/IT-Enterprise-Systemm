@@ -29,6 +29,7 @@ type Employee = {
   emails: Array<{ type: string; value: string }>;
   phones: Array<{ type: string; value: string }>;
   whatsapps: Array<{ type: string; value: string }>;
+  username?: string | null;
 };
 
 type EmployeeBaseForm = {
@@ -138,18 +139,52 @@ function extractMegatrustUsername(emailValues: string[]) {
   return "";
 }
 
+function slugFromEmployeeName(fullName: string) {
+  const ascii = fullName
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 10);
+
+  if (ascii) return ascii;
+
+  let hash = 0;
+  for (let i = 0; i < fullName.length; i += 1) {
+    hash = (hash * 31 + fullName.charCodeAt(i)) >>> 0;
+  }
+  return `u${String(hash % 100000).padStart(5, "0")}`;
+}
+
+function ensureUniqueUsername(candidate: string, taken: Set<string>) {
+  const base = candidate.trim().toLowerCase().replace(/\s+/g, "_") || "m_user";
+  if (!taken.has(base)) return base;
+
+  for (let attempt = 2; attempt < 5000; attempt += 1) {
+    const next = `${base}_${attempt}`;
+    if (!taken.has(next)) return next;
+  }
+
+  return `${base}_${Date.now()}`;
+}
+
 function generateEmployeeCredentials({
   emailCompany,
   emailRows = [],
+  employeeCode,
   fullName,
   sequence = 0,
+  takenUsernames,
 }: {
   emailCompany?: string;
   emailRows?: ContactRow[];
+  employeeCode?: string | null;
   fullName: string;
   phones?: ContactRow[];
   sequence?: number;
+  takenUsernames?: Set<string>;
 }) {
+  const taken = takenUsernames ?? new Set<string>();
   const emailValues = [
     emailCompany ?? "",
     ...emailRows.map((row) => row.value),
@@ -157,25 +192,154 @@ function generateEmployeeCredentials({
   const megatrustUsername = extractMegatrustUsername(emailValues);
   if (megatrustUsername) {
     return {
-      username: megatrustUsername,
+      username: ensureUniqueUsername(megatrustUsername, taken),
+      password: "REMOVED",
+    };
+  }
+
+  const codeDigits = String(employeeCode || "").replace(/\D/g, "");
+  if (codeDigits) {
+    return {
+      username: ensureUniqueUsername(`m_${codeDigits}`, taken),
       password: "REMOVED",
     };
   }
 
   const prefix = (emailValues[0] ?? "").split("@")[0].toLowerCase();
-  const firstLetter =
-    prefix.charAt(0).replace(/[^a-z]/g, "") ||
-    fullName.trim().charAt(0).toLowerCase().replace(/[^a-z]/g, "") ||
-    "m";
-  const match = prefix.match(/\d+$/);
-  const numbers = match ? match[0] : "";
-  const fallbackNumber = String((sequence % 900) + 100);
-  const generatedUsername = `${firstLetter}_${numbers || fallbackNumber}`;
+  const emailDigits = prefix.match(/\d+/)?.[0] || "";
+  const nameSlug = slugFromEmployeeName(fullName);
+  const uniqueSuffix =
+    emailDigits ||
+    `${String(Date.now()).slice(-5)}${String(sequence % 100).padStart(2, "0")}`;
+  const generatedUsername = `${nameSlug}_${uniqueSuffix}`.slice(0, 40);
 
   return {
-    username: generatedUsername,
+    username: ensureUniqueUsername(generatedUsername, taken),
     password: "REMOVED",
   };
+}
+
+function formatEmployeeSaveError(error: { message?: string; code?: string; details?: string }) {
+  const message = String(error.message || "");
+  const details = String(error.details || "");
+  const combined = `${message} ${details}`.toLowerCase();
+
+  if (
+    error.code === "23505" ||
+    combined.includes("duplicate") ||
+    combined.includes("unique") ||
+    combined.includes("conflict")
+  ) {
+    if (combined.includes("employee_code")) {
+      return "كود الموظف مستخدم بالفعل. غيّر كود الموظف ثم أعد الحفظ.";
+    }
+    if (combined.includes("username")) {
+      return "اسم المستخدم مكرر في النظام. أعد المحاولة مرة أخرى.";
+    }
+    return `تعذر الحفظ بسبب تكرار بيانات (409): ${error.message || details || "قيمة مكررة"}`;
+  }
+
+  return `تعذر حفظ الموظف: ${error.message || "خطأ غير معروف"}`;
+}
+
+function isUniqueConflictError(error: { message?: string; code?: string; details?: string } | null) {
+  if (!error) return false;
+  const combined = `${error.code || ""} ${error.message || ""} ${error.details || ""}`.toLowerCase();
+  return (
+    error.code === "23505" ||
+    combined.includes("duplicate") ||
+    combined.includes("unique") ||
+    combined.includes("conflict")
+  );
+}
+
+function isEmployeeCodeConflict(error: { message?: string; code?: string; details?: string } | null) {
+  if (!error) return false;
+  const combined = `${error.message || ""} ${error.details || ""}`.toLowerCase();
+  return combined.includes("employee_code");
+}
+
+function isUsernameConflict(error: { message?: string; code?: string; details?: string } | null) {
+  if (!error) return false;
+  const combined = `${error.message || ""} ${error.details || ""}`.toLowerCase();
+  return combined.includes("username");
+}
+
+async function loadTakenEmployeeKeys(excludeId?: number) {
+  const { data, error } = await supabase
+    .from("employees")
+    .select("id, employee_code, username");
+
+  if (error) {
+    return {
+      codes: new Set<string>(),
+      usernames: new Set<string>(),
+      error,
+    };
+  }
+
+  const codes = new Set<string>();
+  const usernames = new Set<string>();
+
+  for (const row of data || []) {
+    if (excludeId && row.id === excludeId) continue;
+    const code = String(row.employee_code || "").trim();
+    if (code) codes.add(code.toLowerCase());
+    const username = String(row.username || "").trim().toLowerCase();
+    if (username) usernames.add(username);
+  }
+
+  return { codes, usernames, error: null };
+}
+
+async function insertEmployeeWithUniqueRetry(payload: {
+  employee_code: string | null;
+  full_name: string;
+  job_title: string | null;
+  department_id: number;
+  emails: ContactRow[];
+  phones: ContactRow[];
+  whatsapps: ContactRow[];
+  username: string;
+  password: string;
+}) {
+  let username = payload.username;
+  let lastError: { message?: string; code?: string; details?: string } | null = null;
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { error } = await supabase.from("employees").insert({
+      ...payload,
+      username,
+    });
+
+    if (!error) {
+      return { error: null, username };
+    }
+
+    lastError = error;
+    console.error("[employees] insert conflict", {
+      attempt,
+      username,
+      employee_code: payload.employee_code,
+      error,
+    });
+
+    if (isEmployeeCodeConflict(error)) {
+      return { error, username };
+    }
+
+    if (isUsernameConflict(error) || isUniqueConflictError(error)) {
+      username = ensureUniqueUsername(
+        `${payload.username}_${Date.now().toString().slice(-4)}`,
+        new Set([username.toLowerCase()]),
+      );
+      continue;
+    }
+
+    return { error, username };
+  }
+
+  return { error: lastError, username };
 }
 
 function DynamicContactRows({
@@ -334,6 +498,12 @@ export default function EmployeesPage() {
           }
 
           // Transform flat Excel structure to Supabase JSONB schema
+          const uploadTakenUsernames = new Set(
+            employees
+              .map((employee) => String(employee.username || "").trim().toLowerCase())
+              .filter(Boolean),
+          );
+
           const parsedEmployees = jsonData.map((row, index) => {
             // Build emails array
             const emails: ContactRow[] = [];
@@ -363,21 +533,25 @@ export default function EmployeesPage() {
             }
 
             const fullName = row.full_name?.trim() || '';
+            const employeeCode =
+              row.employee_code?.toString().trim() ||
+              row.EmployeeCode?.toString().trim() ||
+              row["Employee Code"]?.toString().trim() ||
+              row["كود الموظف"]?.toString().trim() ||
+              null;
             const credentials = generateEmployeeCredentials({
               emailCompany: row.email_company?.trim(),
               emailRows: emails,
+              employeeCode,
               fullName,
               phones,
               sequence: index,
+              takenUsernames: uploadTakenUsernames,
             });
+            uploadTakenUsernames.add(credentials.username);
 
             return {
-              employee_code:
-                row.employee_code?.toString().trim() ||
-                row.EmployeeCode?.toString().trim() ||
-                row["Employee Code"]?.toString().trim() ||
-                row["كود الموظف"]?.toString().trim() ||
-                null,
+              employee_code: employeeCode,
               full_name: fullName,
               job_title: row.job_title?.trim() || null,
               department_id: row.department_id ? Number(row.department_id) : null,
@@ -405,7 +579,12 @@ export default function EmployeesPage() {
 
           if (bulkError) {
             console.error('Bulk insert error:', bulkError);
-            showToast('error', language === 'ar' ? `فشل رفع البيانات: ${bulkError.message}` : `Upload failed: ${bulkError.message}`);
+            showToast(
+              'error',
+              language === 'ar'
+                ? formatEmployeeSaveError(bulkError)
+                : `Upload failed: ${bulkError.message}`,
+            );
             return;
           }
 
@@ -487,7 +666,9 @@ export default function EmployeesPage() {
 
     const { data, error } = await supabase
       .from("employees")
-      .select("id, employee_code, full_name, job_title, department_id, emails, phones, whatsapps")
+      .select(
+        "id, employee_code, full_name, job_title, department_id, emails, phones, whatsapps, username",
+      )
       .order("id", { ascending: true });
 
     if (error) {
@@ -539,15 +720,35 @@ export default function EmployeesPage() {
     const normalizedEmails = normalizeRows(emails, []);
     const normalizedPhones = normalizeRows(phones, []);
     const normalizedWhatsapps = normalizeRows(whatsapps, []);
+    const employeeCode = formData.employee_code.trim() || null;
+
+    const taken = await loadTakenEmployeeKeys();
+    if (taken.error) {
+      setIsSubmitting(false);
+      showToast("error", `تعذر التحقق من الموظفين الحاليين: ${taken.error.message}`);
+      return;
+    }
+
+    if (employeeCode && taken.codes.has(employeeCode.toLowerCase())) {
+      setIsSubmitting(false);
+      showToast(
+        "error",
+        `كود الموظف "${employeeCode}" مستخدم بالفعل. غيّر الكود ثم أعد الحفظ.`,
+      );
+      return;
+    }
+
     const credentials = generateEmployeeCredentials({
       emailCompany: getCompanyEmailValue(normalizedEmails),
       emailRows: normalizedEmails,
+      employeeCode,
       fullName: formData.full_name.trim(),
       phones: normalizedPhones,
+      takenUsernames: taken.usernames,
     });
 
-    const { error } = await supabase.from("employees").insert({
-      employee_code: formData.employee_code.trim() || null,
+    const { error } = await insertEmployeeWithUniqueRetry({
+      employee_code: employeeCode,
       full_name: formData.full_name.trim(),
       job_title: formData.job_title.trim() || null,
       department_id: Number(formData.department_id),
@@ -560,13 +761,13 @@ export default function EmployeesPage() {
     setIsSubmitting(false);
 
     if (error) {
-      showToast("error", "تعذر إضافة الموظف.");
+      showToast("error", formatEmployeeSaveError(error));
       return;
     }
 
     const addedName = formData.full_name.trim();
     const addedTitle = formData.job_title.trim();
-    const addedCode = formData.employee_code.trim() || null;
+    const addedCode = employeeCode;
     const addedDepartmentId = Number(formData.department_id);
 
     resetAddForm();
@@ -616,31 +817,60 @@ export default function EmployeesPage() {
     const normalizedEditEmails = normalizeRows(editEmails, []);
     const normalizedEditPhones = normalizeRows(editPhones, []);
     const normalizedEditWhatsapps = normalizeRows(editWhatsapps, []);
-    const credentials = generateEmployeeCredentials({
-      emailCompany: getCompanyEmailValue(normalizedEditEmails),
-      emailRows: normalizedEditEmails,
-      fullName: editData.full_name.trim(),
+    const employeeCode = editData.employee_code.trim() || null;
+    const existingEmployee = employees.find((item) => item.id === editingEmployeeId);
+    const existingUsername = String(existingEmployee?.username || "").trim();
+
+    const taken = await loadTakenEmployeeKeys(editingEmployeeId);
+    if (taken.error) {
+      setIsSubmitting(false);
+      showToast("error", `تعذر التحقق من الموظفين الحاليين: ${taken.error.message}`);
+      return;
+    }
+
+    if (employeeCode && taken.codes.has(employeeCode.toLowerCase())) {
+      setIsSubmitting(false);
+      showToast(
+        "error",
+        `كود الموظف "${employeeCode}" مستخدم بالفعل. غيّر الكود ثم أعد الحفظ.`,
+      );
+      return;
+    }
+
+    // Keep existing login username when present; only generate if missing.
+    const credentials = existingUsername
+      ? { username: existingUsername, password: undefined as string | undefined }
+      : generateEmployeeCredentials({
+          emailCompany: getCompanyEmailValue(normalizedEditEmails),
+          emailRows: normalizedEditEmails,
+          employeeCode,
+          fullName: editData.full_name.trim(),
+          phones: normalizedEditPhones,
+          takenUsernames: taken.usernames,
+        });
+
+    const updatePayload: Record<string, unknown> = {
+      employee_code: employeeCode,
+      full_name: editData.full_name.trim(),
+      job_title: editData.job_title.trim() || null,
+      department_id: Number(editData.department_id),
+      emails: normalizedEditEmails,
       phones: normalizedEditPhones,
-    });
+      whatsapps: normalizedEditWhatsapps,
+      username: credentials.username,
+    };
+    if (credentials.password) {
+      updatePayload.password = credentials.password;
+    }
 
     const { error } = await supabase
       .from("employees")
-      .update({
-        employee_code: editData.employee_code.trim() || null,
-        full_name: editData.full_name.trim(),
-        job_title: editData.job_title.trim() || null,
-        department_id: Number(editData.department_id),
-        emails: normalizedEditEmails,
-        phones: normalizedEditPhones,
-        whatsapps: normalizedEditWhatsapps,
-        username: credentials.username,
-        password: credentials.password,
-      })
+      .update(updatePayload)
       .eq("id", editingEmployeeId);
     setIsSubmitting(false);
 
     if (error) {
-      showToast("error", "تعذر تعديل بيانات الموظف.");
+      showToast("error", formatEmployeeSaveError(error));
       return;
     }
 
@@ -721,14 +951,14 @@ export default function EmployeesPage() {
   ) => (
     <>
       <label className="text-sm text-slate-200">
-        {language === "ar" ? "كود الموظف" : "Employee Code"}
+        {language === "ar" ? "كود الموظف (يجب أن يكون فريداً)" : "Employee Code (must be unique)"}
         <input
           value={data.employee_code}
           onChange={(event) =>
             setData((prev) => ({ ...prev, employee_code: event.target.value }))
           }
           className={`${inputClass} mt-1`}
-          placeholder={language === "ar" ? "مثال: MT-001" : "Example: MT-001"}
+          placeholder={language === "ar" ? "مثال: 580 (لا تكرر كود موجود)" : "Example: 580 (do not reuse existing codes)"}
         />
       </label>
 
