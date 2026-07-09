@@ -37,13 +37,14 @@ import {
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  assetCatalog,
   assetCategoryKeys,
   assetCategoryPrefixes,
+  fullAssetCatalog,
   getAssetCategoryLabel,
   getAssetManufacturers,
   getAssetModels,
   getCategoryKeyForSave,
+  getLegacyModelSpecs,
   resolveAssetCategoryKey,
 } from "@/lib/asset-catalog";
 import {
@@ -1530,9 +1531,20 @@ export default function AssetsPage() {
 
   const onModelChange = (model: string) => {
     const categoryLabel = getAssetCategoryLabel(selectedCategory);
+    const baseModelSpecs = getLegacyModelSpecs(
+      selectedCategory,
+      selectedManufacturer,
+      model,
+    );
     const estimate =
       selectedCategory && selectedManufacturer && model
-        ? getDepreciatedPrice(categoryLabel, selectedManufacturer, model)
+        ? getDepreciatedPrice(
+            categoryLabel,
+            selectedManufacturer,
+            model,
+            baseModelSpecs || undefined,
+            baseModelSpecs || undefined,
+          )
         : null;
 
     setValuationEstimate(estimate);
@@ -1542,6 +1554,7 @@ export default function AssetsPage() {
       model,
       asset_name:
         prev.manufacturer && model ? `${prev.manufacturer} ${model}` : "",
+      technical_specs: baseModelSpecs || prev.technical_specs,
       purchase_cost: estimate ? String(estimate.depreciatedPrice) : "",
     }));
   };
@@ -1549,6 +1562,11 @@ export default function AssetsPage() {
   const onTechnicalSpecsChange = (specsText: string) => {
     setFormData((prev) => {
       const categoryLabel = getAssetCategoryLabel(prev.category);
+      const baseModelSpecs = getLegacyModelSpecs(
+        prev.category,
+        prev.manufacturer,
+        prev.model,
+      );
       const baseEstimate =
         prev.category && prev.manufacturer && prev.model
           ? getDepreciatedPrice(categoryLabel, prev.manufacturer, prev.model)
@@ -1562,7 +1580,10 @@ export default function AssetsPage() {
         };
       }
 
-      const specsModifier = calculateCustomSpecsModifier(specsText, "");
+      const specsModifier = calculateCustomSpecsModifier(
+        specsText,
+        baseModelSpecs || "",
+      );
       const originalPrice = Math.max(
         baseEstimate.originalPrice + specsModifier,
         0
@@ -3651,7 +3672,7 @@ export default function AssetsPage() {
                     <option value="">اختر تصنيف الأصل</option>
                     {hardwareCategories.map((categoryKey) => (
                       <option key={categoryKey} value={categoryKey}>
-                        {assetCatalog[categoryKey].label}
+                        {fullAssetCatalog[categoryKey]?.label || categoryKey}
                       </option>
                     ))}
                   </select>
