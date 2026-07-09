@@ -900,7 +900,7 @@ export default function EmployeesPage() {
       showToast(
         "error",
         language === "ar"
-          ? "??? ???????? ???? ?????? ???."
+          ? "حذف الموظفين متاح للأدمن فقط."
           : "Only admin can delete employees."
       );
       return;
@@ -908,7 +908,7 @@ export default function EmployeesPage() {
 
     const adminPassword = window.prompt(
       language === "ar"
-        ? "???? ?????? ?????? ???? ??????"
+        ? "أدخل باسورد الأدمن لحذف هذا الموظف"
         : "Enter admin password to delete this employee"
     );
 
@@ -916,7 +916,7 @@ export default function EmployeesPage() {
       showToast(
         "error",
         language === "ar"
-          ? "?????? ?????? ??? ????. ?? ??? ??? ??????."
+          ? "باسورد الأدمن غير صحيح. لم يتم حذف الموظف."
           : "Invalid admin password. Employee was not deleted."
       );
       return;
@@ -924,7 +924,7 @@ export default function EmployeesPage() {
 
     const confirmed = window.confirm(
       language === "ar"
-        ? "?? ???? ??? ??? ?????? ????????"
+        ? "هل تريد حذف هذا الموظف نهائياً؟"
         : "Do you want to permanently delete this employee?"
     );
     if (!confirmed) return;
@@ -933,14 +933,14 @@ export default function EmployeesPage() {
     if (error) {
       showToast(
         "error",
-        language === "ar" ? "???? ??? ??????." : "Unable to delete employee."
+        language === "ar" ? "تعذر حذف الموظف." : "Unable to delete employee."
       );
       return;
     }
 
     showToast(
       "success",
-      language === "ar" ? "?? ??? ??????." : "Employee deleted."
+      language === "ar" ? "تم حذف الموظف." : "Employee deleted."
     );
     void fetchEmployees(false);
   };
