@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plus, Trash2, Users2, Download, UploadCloud, FileSpreadsheet, CheckCircle2, X, Search } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { logAdminActivity } from "@/lib/admin-activity-client";
 import { useLanguage } from "@/context/LanguageContext";
 import * as XLSX from 'xlsx';
 
@@ -411,6 +412,14 @@ export default function EmployeesPage() {
           // Success!
           const count = bulkData?.length || parsedEmployees.length;
           showToast('success', language === 'ar' ? `🟢 تم رفع عدد ${count} موظف بنجاح!` : `🟢 Successfully uploaded ${count} employees!`);
+          void logAdminActivity({
+            action_type: "bulk_upload",
+            entity_type: "employee",
+            entity_label: `${count} employees`,
+            summary_ar: `رفع Excel: إضافة ${count} موظف`,
+            summary_en: `Excel upload: added ${count} employees`,
+            metadata: { count },
+          });
           setShowUploadModal(false);
           void fetchEmployees(false);
 
@@ -555,9 +564,25 @@ export default function EmployeesPage() {
       return;
     }
 
+    const addedName = formData.full_name.trim();
+    const addedTitle = formData.job_title.trim();
+    const addedCode = formData.employee_code.trim() || null;
+    const addedDepartmentId = Number(formData.department_id);
+
     resetAddForm();
     setShowAddModal(false);
     showToast("success", "تمت إضافة الموظف بنجاح.");
+    void logAdminActivity({
+      action_type: "create",
+      entity_type: "employee",
+      entity_label: addedName,
+      summary_ar: `إضافة موظف: ${addedName}${addedTitle ? ` — ${addedTitle}` : ""}`,
+      summary_en: `Added employee: ${addedName}${addedTitle ? ` — ${addedTitle}` : ""}`,
+      metadata: {
+        employee_code: addedCode,
+        department_id: addedDepartmentId,
+      },
+    });
     void fetchEmployees(false);
   };
 
@@ -619,9 +644,24 @@ export default function EmployeesPage() {
       return;
     }
 
+    const updatedName = editData.full_name.trim();
+    const updatedCode = editData.employee_code.trim() || null;
+    const updatedId = editingEmployeeId;
+
     setShowEditModal(false);
     setEditingEmployeeId(null);
     showToast("success", "تم تعديل بيانات الموظف بنجاح.");
+    void logAdminActivity({
+      action_type: "update",
+      entity_type: "employee",
+      entity_label: updatedName,
+      summary_ar: `تعديل موظف: ${updatedName}`,
+      summary_en: `Updated employee: ${updatedName}`,
+      metadata: {
+        employee_id: updatedId,
+        employee_code: updatedCode,
+      },
+    });
     void fetchEmployees(false);
   };
 

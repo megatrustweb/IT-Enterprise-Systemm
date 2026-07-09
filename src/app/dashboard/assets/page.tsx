@@ -51,6 +51,7 @@ import {
   calculateCustomSpecsModifier,
   getDepreciatedPrice,
 } from "@/lib/price-estimator";
+import { logAdminActivity } from "@/lib/admin-activity-client";
 import { supabase } from "../../../lib/supabase";
 import InteractiveTiltCard from "../../../components/interactive-tilt-card";
 import { useLanguage } from "@/context/LanguageContext";
@@ -880,6 +881,17 @@ export default function AssetsPage() {
     }
 
     showToast("success", isArabic ? "تم حفظ وإرسال طلب الصرف" : "Disbursement request saved");
+    void logAdminActivity({
+      action_type: "create",
+      entity_type: "disbursement",
+      entity_label: disbursementForm.applicant_name,
+      summary_ar: `طلب صرف جديد: ${disbursementForm.applicant_name} — ${Number(disbursementForm.amount_number).toLocaleString("ar-EG")} ${disbursementForm.currency || "EGP"}`,
+      summary_en: `New disbursement: ${disbursementForm.applicant_name} — ${Number(disbursementForm.amount_number).toLocaleString("en-US")} ${disbursementForm.currency || "EGP"}`,
+      metadata: {
+        type: disbursementForm.disbursement_type,
+        amount: Number(disbursementForm.amount_number),
+      },
+    });
     resetDisbursementForm();
     setIsDisbursementModalOpen(false);
     void fetchDisbursementRequests();
@@ -1887,6 +1899,13 @@ export default function AssetsPage() {
     }
 
     showToast("success", isArabic ? "تم مسح الأصل بنجاح." : "Asset deleted successfully.");
+    void logAdminActivity({
+      action_type: "delete",
+      entity_type: "asset",
+      entity_label: asset.displayName,
+      summary_ar: `حذف أصل: ${asset.displayName} (${asset.displayTag || asset.displaySerial})`,
+      summary_en: `Deleted asset: ${asset.displayName} (${asset.displayTag || asset.displaySerial})`,
+    });
     void fetchAssets(false);
   };
 
@@ -1932,11 +1951,29 @@ export default function AssetsPage() {
       return;
     }
 
+    const wasEditing = Boolean(editingAssetId);
     setFormData(initialForm);
     setValuationEstimate(null);
     setShowAddModal(false);
     setEditingAssetId(null);
     showToast("success", "تمت إضافة الأصل إلى المخزن بنجاح.");
+    void logAdminActivity({
+      action_type: wasEditing ? "update" : "create",
+      entity_type: "asset",
+      entity_label: assetPayload.name,
+      summary_ar: wasEditing
+        ? `تعديل أصل: ${assetPayload.name} (${assetPayload.asset_tag})`
+        : `إضافة أصل للمخزن: ${assetPayload.name} (${assetPayload.asset_tag})`,
+      summary_en: wasEditing
+        ? `Updated asset: ${assetPayload.name} (${assetPayload.asset_tag})`
+        : `Added warehouse asset: ${assetPayload.name} (${assetPayload.asset_tag})`,
+      metadata: {
+        asset_tag: assetPayload.asset_tag,
+        category: assetPayload.category,
+        manufacturer: assetPayload.manufacturer,
+        model: assetPayload.model,
+      },
+    });
     void fetchAssets(false);
   };
 
@@ -1972,6 +2009,17 @@ export default function AssetsPage() {
     setShowAssignModal(false);
     setActiveTab("custody");
     showToast("success", "تم تسليم العهدة للموظف بنجاح.");
+    void logAdminActivity({
+      action_type: "assign",
+      entity_type: "custody",
+      entity_label: String(selectedAssetId),
+      summary_ar: `تسليم عهدة للأصل #${selectedAssetId} إلى موظف #${selectedEmployeeId}`,
+      summary_en: `Assigned custody for asset #${selectedAssetId} to employee #${selectedEmployeeId}`,
+      metadata: {
+        asset_id: selectedAssetId,
+        employee_id: Number(selectedEmployeeId),
+      },
+    });
     void fetchAssets(false);
   };
 
@@ -1991,6 +2039,13 @@ export default function AssetsPage() {
     }
 
     showToast("success", isArabic ? "تم إرجاع الأصل إلى المخزن." : "Asset returned to warehouse.");
+    void logAdminActivity({
+      action_type: "return",
+      entity_type: "custody",
+      entity_label: String(assetId),
+      summary_ar: `إرجاع أصل #${assetId} إلى المخزن`,
+      summary_en: `Returned asset #${assetId} to warehouse`,
+    });
     void fetchAssets(false);
   };
 
