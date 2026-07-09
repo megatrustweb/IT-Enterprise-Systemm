@@ -196,7 +196,7 @@ const hardwareCategories = Object.keys(IT_HARDWARE_REGISTRY);
 const disbursementApplicants = [
   { name: "المهندس سمير", jobTitle: "IT Engineer" },
   { name: "المهندس محمد", jobTitle: "IT Engineer" },
-  { name: "جوزيف", jobTitle: "IT Support Specialist" },
+  { name: "يحي", jobTitle: "IT Support Specialist" },
 ];
 
 const initialDisbursementForm: DisbursementFormData = {
@@ -2078,9 +2078,9 @@ export default function AssetsPage() {
         </div>
       </section>
 
-      <section className="glass-panel rounded-3xl p-4 sm:p-5">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-          <div className="grid gap-2 rounded-2xl border border-white/10 bg-slate-950/45 p-1 sm:inline-grid sm:grid-cols-3">
+      <section className="rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-[0_18px_42px_rgba(15,23,42,0.07)] sm:p-5">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-slate-50/90 p-1.5">
             {[
               {
                 key: "inventory" as const,
@@ -2102,7 +2102,7 @@ export default function AssetsPage() {
               },
               {
                 key: "disbursement" as const,
-                label: "طلب صرف",
+                label: isArabic ? "طلب صرف" : "Disbursement",
                 icon: ReceiptText,
                 count: disbursementRequests.length,
               },
@@ -2113,75 +2113,79 @@ export default function AssetsPage() {
               return (
                 <button
                   key={tab.key}
+                  type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`rounded-xl px-4 py-2 text-sm transition ${
+                  className={`flex min-w-[9.5rem] flex-1 items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold transition sm:flex-none ${
                     isActive
-                      ? "border border-cyan-300/45 bg-cyan-500/20 text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.22)]"
-                      : "border border-transparent text-slate-300 hover:bg-white/5 hover:text-white"
+                      ? "border border-sky-200 bg-white text-sky-950 shadow-sm"
+                      : "border border-transparent text-slate-600 hover:bg-white/80 hover:text-slate-900"
                   }`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Icon className="h-4 w-4" />
+                    <Icon className={`h-4 w-4 ${isActive ? "text-sky-700" : "text-slate-500"}`} />
                     {tab.label}
-                    <span className="rounded-full bg-slate-950/60 px-2 py-0.5 text-[11px]">
-                      {tab.count}
-                    </span>
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-black ${
+                      isActive
+                        ? "bg-sky-100 text-sky-800"
+                        : "bg-slate-200/80 text-slate-700"
+                    }`}
+                  >
+                    {tab.count}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex w-full flex-col gap-3 sm:flex-row xl:w-auto">
-            <button
-              type="button"
-              onClick={openAddAssetModal}
-              className="rounded-2xl border border-cyan-300/45 bg-cyan-500/15 px-4 py-3 text-sm text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.22)] transition hover:-translate-y-0.5 hover:bg-cyan-500/25"
-            >
-              <span className="inline-flex items-center justify-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            {(activeTab === "inventory" || activeTab === "custody") && (
+              <button
+                type="button"
+                onClick={openAddAssetModal}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-sky-700"
+              >
                 <Plus className="h-4 w-4" />
                 {t.addAsset}
-              </span>
-            </button>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={exportPDFReport}
               disabled={isExportingPDF || normalizedAssets.length === 0}
-              className="group relative overflow-hidden rounded-2xl border border-amber-300/45 bg-amber-500/15 px-4 py-3 text-sm text-amber-50 shadow-[0_0_24px_rgba(251,191,36,0.24)] transition hover:-translate-y-0.5 hover:bg-amber-500/25 hover:shadow-[0_0_34px_rgba(251,191,36,0.34)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span className="absolute inset-0 translate-x-full bg-gradient-to-l from-transparent via-white/10 to-transparent transition duration-500 group-hover:-translate-x-full" />
-              <span className="relative inline-flex items-center justify-center gap-2">
-                {isExportingPDF ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <FileDown className="h-4 w-4" />
-                )}
-                {isArabic ? "\u062A\u0635\u062F\u064A\u0631 PDF" : "Export PDF"}
-              </span>
+              {isExportingPDF ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileDown className="h-4 w-4" />
+              )}
+              {isArabic ? "تصدير PDF" : "Export PDF"}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowAssignModal(true)}
-              className="rounded-2xl border border-violet-300/45 bg-violet-500/15 px-4 py-3 text-sm text-violet-50 shadow-[0_0_24px_rgba(167,139,250,0.24)] transition hover:-translate-y-0.5 hover:bg-violet-500/25 hover:shadow-[0_0_34px_rgba(167,139,250,0.34)]"
-            >
-              <span className="inline-flex items-center justify-center gap-2">
+            {(activeTab === "inventory" || activeTab === "custody") && (
+              <button
+                type="button"
+                onClick={() => setShowAssignModal(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-bold text-violet-900 shadow-sm transition hover:border-violet-300 hover:bg-violet-100"
+              >
                 <UserPlus className="h-4 w-4" />
                 {t.assignCustody}
-              </span>
-            </button>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setIsDisbursementModalOpen(true)}
-              className="rounded-2xl border border-indigo-300/45 bg-indigo-500/15 px-4 py-3 text-sm text-indigo-50 shadow-[0_0_24px_rgba(129,140,248,0.24)] transition hover:-translate-y-0.5 hover:bg-indigo-500/25 hover:shadow-[0_0_34px_rgba(129,140,248,0.34)]"
-            >
-              <span className="inline-flex items-center justify-center gap-2">
+            {activeTab === "disbursement" && (
+              <button
+                type="button"
+                onClick={() => setIsDisbursementModalOpen(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-900 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-100"
+              >
                 <ReceiptText className="h-4 w-4" />
-                طلب صرف
-              </span>
-            </button>
+                {isArabic ? "طلب صرف جديد" : "New Disbursement"}
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -2523,145 +2527,163 @@ export default function AssetsPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.25 }}
-            className="glass-panel overflow-hidden rounded-3xl border border-white/10 bg-slate-950/35 backdrop-blur-xl"
+            className="overflow-hidden rounded-3xl border border-slate-200 bg-white/95 shadow-[0_18px_42px_rgba(15,23,42,0.07)]"
           >
-            <div className="overflow-x-auto">
-              <table className={`w-full min-w-[860px] border-collapse ${tableTextClass}`}>
-                <thead>
-                  <tr className="border-b border-white/10 bg-white/[0.03] text-xs text-slate-300">
-                    <th className="px-6 py-4 font-medium">{t.assetName}</th>
-                    <th className="px-6 py-4 font-medium">
-                      {t.serialNumber}
-                    </th>
-                    <th className="px-6 py-4 font-medium">
-                      {activeTab === "inventory"
-                        ? t.category
-                        : t.assignedEmployee}
-                    </th>
-                    {activeTab === "custody" && (
-                      <th className="px-6 py-4 font-medium">{t.action}</th>
-                    )}
-                    {activeTab === "inventory" && (
-                      <th className="px-6 py-4 font-medium">{t.action}</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredAssets.map((asset, index) => (
-                    <motion.tr
-                      key={`${asset.id}-${asset.displayTag}`}
-                      layout
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: Math.min(index * 0.018, 0.18) }}
-                      className="group border-b border-white/5 text-sm text-slate-200 transition hover:bg-cyan-400/[0.04]"
-                    >
-                      <td className="px-6 py-4">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedAssetDetails(asset)}
-                          className={`inline-flex max-w-[360px] items-center gap-3 ${tableTextClass} font-semibold text-slate-50 transition-colors duration-200 hover:text-cyan-300 hover:underline`}
-                        >
-                          <span className="rounded-xl border border-cyan-300/25 bg-cyan-500/10 p-2 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.14)] transition group-hover:border-cyan-300/50">
-                            <AssetIcon category={asset.displayCategory} />
-                          </span>
-                          <span className="truncate">{asset.displayName}</span>
-                        </button>
-                      </td>
-                      <td className="px-6 py-4 font-mono text-xs text-slate-300">
-                        {asset.displaySerial}
-                      </td>
-                      {activeTab === "inventory" ? (
-                        <>
-                          <td className="px-6 py-4">
-                            <span className="inline-flex rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-200">
-                              {asset.displayCategory}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditAssetModal(asset)}
-                                className="rounded-xl border border-cyan-300/35 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:-translate-y-0.5 hover:bg-cyan-500/20 hover:shadow-[0_0_18px_rgba(34,211,238,0.18)]"
-                              >
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Pencil className="h-3.5 w-3.5" />
-                                  {isArabic ? "تعديل" : "Edit"}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteAsset(asset)}
-                                className="rounded-xl border border-rose-300/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 transition hover:-translate-y-0.5 hover:bg-rose-500/20 hover:shadow-[0_0_18px_rgba(244,63,94,0.18)]"
-                              >
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                  {isArabic ? "مسح" : "Delete"}
-                                </span>
-                              </button>
-                            </div>
-                          </td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="px-6 py-4">
-                            <Link
-                              href={`/dashboard/employees/${
-                                asset.employee_id ?? asset.assigned_to ?? ""
-                              }`}
-                              className="inline-flex flex-col rounded-xl border border-cyan-300/20 bg-cyan-500/10 px-3 py-2 text-cyan-100 transition hover:border-cyan-300/45 hover:text-cyan-50 hover:shadow-[0_0_18px_rgba(34,211,238,0.18)]"
-                            >
-                              <span className="font-semibold">
-                                {asset.employeeName}
-                              </span>
-                              <span className="mt-0.5 text-[11px] text-slate-400">
-                                {asset.employeeTitle}
-                              </span>
-                            </Link>
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleReturnToInventory(asset.id)
-                                }
-                                className="rounded-xl border border-emerald-300/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-500/20 hover:shadow-[0_0_18px_rgba(16,185,129,0.2)]"
-                              >
-                                {t.returnToWarehouse}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteAsset(asset)}
-                                className="rounded-xl border border-rose-300/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 transition hover:-translate-y-0.5 hover:bg-rose-500/20 hover:shadow-[0_0_18px_rgba(244,63,94,0.18)]"
-                              >
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                  {isArabic ? "مسح" : "Delete"}
-                                </span>
-                              </button>
-                            </div>
-                          </td>
-                        </>
-                      )}
-                    </motion.tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/90 px-5 py-4 sm:px-6">
+              <div>
+                <p className="font-mono text-[11px] font-black uppercase tracking-[0.18em] text-sky-800">
+                  {activeTab === "inventory"
+                    ? t.inventory
+                    : t.digitalCustodyLabel}
+                </p>
+                <h3 className="mt-1 text-lg font-black text-slate-950">
+                  {activeTab === "inventory"
+                    ? isArabic
+                      ? "أصول المخزن المتاحة"
+                      : "Available Warehouse Assets"
+                    : isArabic
+                      ? "العهد الرقمية المسلّمة"
+                      : "Assigned Digital Custody"}
+                </h3>
+              </div>
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-bold text-sky-900">
+                {filteredAssets.length}{" "}
+                {isArabic ? "نتيجة" : "results"}
+              </span>
             </div>
 
-            {filteredAssets.length === 0 && (
-              <motion.div
-                layout
-                className="glass-panel rounded-3xl border-dashed p-10 text-center text-sm text-slate-300 xl:col-span-2"
-              >
-                {t.noResultsInInventory}{" "}
-                {activeTab === "inventory"
-                  ? t.inventory
-                  : t.digitalCustodyLabel}
-                .
-              </motion.div>
+            {filteredAssets.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sky-700">
+                  <PackageOpen className="h-7 w-7" />
+                </span>
+                <p className="text-base font-bold text-slate-900">
+                  {t.noResultsInInventory}{" "}
+                  {activeTab === "inventory" ? t.inventory : t.digitalCustodyLabel}
+                </p>
+                <p className="mt-2 max-w-md text-sm font-medium text-slate-600">
+                  {activeTab === "inventory"
+                    ? isArabic
+                      ? "لا توجد أصول في المخزن حالياً. يمكنك إضافة أصل جديد من الزر أعلاه."
+                      : "No warehouse assets yet. Use Add Asset above to register a new item."
+                    : isArabic
+                      ? "لا توجد عهد مسلّمة حالياً."
+                      : "No assigned custody records at the moment."}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className={`w-full min-w-[860px] border-collapse ${tableTextClass}`}>
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-100/90 text-xs font-bold uppercase tracking-wide text-slate-600">
+                      <th className="px-6 py-4 font-bold">{t.assetName}</th>
+                      <th className="px-6 py-4 font-bold">{t.serialNumber}</th>
+                      <th className="px-6 py-4 font-bold">
+                        {activeTab === "inventory" ? t.category : t.assignedEmployee}
+                      </th>
+                      <th className="px-6 py-4 font-bold">{t.action}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAssets.map((asset, index) => (
+                      <motion.tr
+                        key={`${asset.id}-${asset.displayTag}`}
+                        layout
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: Math.min(index * 0.018, 0.18) }}
+                        className="group border-b border-slate-100 text-sm text-slate-800 transition hover:bg-sky-50/60"
+                      >
+                        <td className="px-6 py-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAssetDetails(asset)}
+                            className={`inline-flex max-w-[360px] items-center gap-3 ${tableTextClass} font-semibold text-slate-900 transition-colors duration-200 hover:text-sky-700`}
+                          >
+                            <span className="rounded-xl border border-sky-200 bg-sky-50 p-2 text-sky-700 transition group-hover:border-sky-300">
+                              <AssetIcon category={asset.displayCategory} />
+                            </span>
+                            <span className="truncate">{asset.displayName}</span>
+                          </button>
+                        </td>
+                        <td className="px-6 py-4 font-mono text-xs text-slate-600">
+                          {asset.displaySerial}
+                        </td>
+                        {activeTab === "inventory" ? (
+                          <>
+                            <td className="px-6 py-4">
+                              <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
+                                {asset.displayCategory}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditAssetModal(asset)}
+                                  className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 transition hover:bg-sky-100"
+                                >
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    {isArabic ? "تعديل" : "Edit"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteAsset(asset)}
+                                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 transition hover:bg-rose-100"
+                                >
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    {isArabic ? "مسح" : "Delete"}
+                                  </span>
+                                </button>
+                              </div>
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="px-6 py-4">
+                              <Link
+                                href={`/dashboard/employees/${
+                                  asset.employee_id ?? asset.assigned_to ?? ""
+                                }`}
+                                className="inline-flex flex-col rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sky-900 transition hover:border-sky-300 hover:bg-sky-100"
+                              >
+                                <span className="font-semibold">{asset.employeeName}</span>
+                                <span className="mt-0.5 text-[11px] text-slate-600">
+                                  {asset.employeeTitle}
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="px-6 py-4">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleReturnToInventory(asset.id)}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100"
+                                >
+                                  {t.returnToWarehouse}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteAsset(asset)}
+                                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 transition hover:bg-rose-100"
+                                >
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    {isArabic ? "مسح" : "Delete"}
+                                  </span>
+                                </button>
+                              </div>
+                            </td>
+                          </>
+                        )}
+                      </motion.tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </motion.div>
         )}

@@ -273,6 +273,7 @@ export default function SupportPage() {
     delay: isAr ? "ØªØ£Ø¬ÙŠÙ„" : "Delay",
     closeAndResolve: isAr ? "Ø¥ØºÙ„Ø§Ù‚ ÙˆØ­Ù„ Ø§Ù„Ø·Ù„Ø¨" : "Close & Resolve",
     closed: isAr ? "Ù…ØºÙ„Ù‚Ø©" : "Closed",
+    deleteTicket: isAr ? "حذف" : "Delete",
   };
 
   const showToast = (type: "success" | "error", message: string) => {
@@ -445,6 +446,33 @@ export default function SupportPage() {
       status: "completed",
       resolution_report: report,
     });
+  };
+
+  const handleDeleteTicket = async (ticketId: number) => {
+    const confirmed = window.confirm(
+      isAr
+        ? `هل تريد حذف التذكرة #${ticketId} نهائياً من قاعدة البيانات؟`
+        : `Delete ticket #${ticketId} permanently from the database?`,
+    );
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(`/api/it/tickets/${ticketId}`, { method: "DELETE" });
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.ok) {
+        throw new Error(payload?.error || `Delete failed (${response.status})`);
+      }
+
+      showToast(
+        "success",
+        isAr ? `تم حذف التذكرة #${ticketId}.` : `Ticket #${ticketId} deleted.`,
+      );
+      refreshTickets();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Delete failed";
+      showToast("error", message);
+    }
   };
 
   useEffect(() => {
@@ -759,6 +787,15 @@ export default function SupportPage() {
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 {copy.closed}
                               </span>
+                            )}
+                            {isAgentRole && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteTicket(ticket.id)}
+                                className="rounded-xl border border-rose-300/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/20"
+                              >
+                                {copy.deleteTicket}
+                              </button>
                             )}
                           </div>
                         </td>
