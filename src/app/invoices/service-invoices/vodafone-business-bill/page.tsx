@@ -3,7 +3,9 @@
 import Link from "next/link";
 import {
   ChangeEvent,
+  Component,
   DragEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -27,6 +29,30 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { ProviderBillingWorkspace } from "@/components/provider-billing-workspace";
+import { getCoreBillingProvider } from "@/lib/core-billing-providers";
+
+class BillingArchiveBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-3xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100">
+          PDF archive section failed to load. Vodafone lines ledger above is unaffected.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type Employee = {
   id: number;
@@ -266,15 +292,65 @@ export default function VodafoneBusinessBillPage() {
     if (!linesResult.error) {
       setLines(((linesResult.data as Record<string, unknown>[]) ?? []).map(toLine));
     }
+
+    return {
+      lines: !linesResult.error
+        ? ((linesResult.data as Record<string, unknown>[]) ?? []).map(toLine)
+        : ([] as VodafoneLine[]),
+    };
   }, []);
 
-  const fetchMonthlyLedger = useCallback(async () => {
+  const mapLedgerRecords = useCallback(
+    (records: Record<string, unknown>[], linesSource: VodafoneLine[]) => {
+      const linesMap = new Map(linesSource.map((line) => [line.id, line]));
+
+      return records.map((record) => {
+        const row = toBillingRow(record);
+        const joinedLine = record.vodafone_lines;
+        const joined =
+          joinedLine && typeof joinedLine === "object" && !Array.isArray(joinedLine)
+            ? toLine({
+                id: row.line_id || getString(joinedLine as Record<string, unknown>, ["id"]),
+                ...(joinedLine as Record<string, unknown>),
+              })
+            : null;
+        const line =
+          joined ||
+          (row.line_id ? linesMap.get(row.line_id) : null) ||
+          null;
+
+        return {
+          ...row,
+          employee_id: row.employee_id || line?.employee_id || null,
+          phone_number: row.phone_number || line?.phone_number || "",
+          package_type: row.package_type || line?.package_type || packageTiers[0],
+          package_price:
+            row.package_price ||
+            line?.package_price ||
+            packageMonthlyCharges[row.package_type || line?.package_type || ""] ||
+            0,
+          extra_recharge_cost:
+            row.extra_recharge_cost || line?.extra_recharge_cost || 25,
+          line_usage_status:
+            row.employee_id || line?.employee_id
+              ? null
+              : row.line_id
+                ? lineUsageStatusesRef.current[row.line_id] ?? null
+                : null,
+        } satisfies BillingRow;
+      });
+    },
+    [],
+  );
+
+  const fetchMonthlyLedger = useCallback(async (linesSource?: VodafoneLine[]) => {
     setIsLoading(true);
+    const activeLines = linesSource ?? lines;
 
     const [ledgerResult, invoiceResult] = await Promise.all([
       supabase
         .from("vodafone_monthly_billing")
-        .select("*")
+        .select("*, vodafone_lines(*)")
         .eq("billing_year", billingYear)
         .eq("billing_month", billingMonth),
       supabase
@@ -289,36 +365,54 @@ export default function VodafoneBusinessBillPage() {
       setMessage(`Ledger load failed: ${ledgerResult.error.message}`);
       setRows([]);
     } else {
-      let nextRows = ((ledgerResult.data as Record<string, unknown>[]) ?? []).map((record) => {
-        const row = toBillingRow(record);
-        const line = row.line_id ? lines.find((item) => item.id === row.line_id) : null;
-        return {
-          ...row,
-          employee_id: row.employee_id || line?.employee_id || null,
-          phone_number: row.phone_number || line?.phone_number || "",
-          package_type: row.package_type || line?.package_type || packageTiers[0],
-          package_price: row.package_price || line?.package_price || 0,
-          line_usage_status:
-            row.employee_id || line?.employee_id
-              ? null
-              : row.line_id
-                ? lineUsageStatusesRef.current[row.line_id] ?? null
-            : null,
-        };
-      });
+      let nextRows = mapLedgerRecords(
+        ((ledgerResult.data as Record<string, unknown>[]) ?? []),
+        activeLines,
+      );
+
+      // If selected month is empty, open the latest month that already has saved data.
+      if (!nextRows.length) {
+        const { data: latestRows } = await supabase
+          .from("vodafone_monthly_billing")
+          .select("billing_year, billing_month")
+          .order("billing_year", { ascending: false })
+          .order("billing_month", { ascending: false })
+          .limit(1);
+
+        const latest = latestRows?.[0] as
+          | { billing_year?: number; billing_month?: number }
+          | undefined;
+
+        if (
+          latest?.billing_year &&
+          latest?.billing_month &&
+          (latest.billing_year !== billingYear || latest.billing_month !== billingMonth)
+        ) {
+          setBillingYear(Number(latest.billing_year));
+          setBillingMonth(Number(latest.billing_month));
+          setMessage(
+            `Opened ${monthOptions.find((month) => month.value === Number(latest.billing_month))?.label} ${latest.billing_year} because it has the latest saved Vodafone lines.`,
+          );
+          setIsLoading(false);
+          return;
+        }
+      }
 
       if (!nextRows.length && !isClosedMonth) {
         const sourceYear = billingMonth === 1 ? billingYear - 1 : billingYear;
         const sourceMonth = billingMonth === 1 ? 12 : billingMonth - 1;
         const { data: previousRows, error: previousError } = await supabase
           .from("vodafone_monthly_billing")
-          .select("*")
+          .select("*, vodafone_lines(*)")
           .eq("billing_year", sourceYear)
           .eq("billing_month", sourceMonth);
 
         if (!previousError && previousRows?.length) {
-          const copyPayload = ((previousRows as Record<string, unknown>[]) ?? [])
-            .map(toBillingRow)
+          const previousMapped = mapLedgerRecords(
+            previousRows as Record<string, unknown>[],
+            activeLines,
+          );
+          const copyPayload = previousMapped
             .filter((row) => row.employee_id || row.line_id)
             .map((row) => ({
               billing_year: billingYear,
@@ -336,28 +430,15 @@ export default function VodafoneBusinessBillPage() {
               .upsert(copyPayload, {
                 onConflict: "billing_year,billing_month,employee_id,line_id",
               })
-              .select("*");
+              .select("*, vodafone_lines(*)");
 
             if (copyError) {
               setMessage(`Month rollover failed: ${copyError.message}`);
             } else {
-              nextRows = ((copiedRows as Record<string, unknown>[]) ?? []).map((record) => {
-                const row = toBillingRow(record);
-                const line = row.line_id ? lines.find((item) => item.id === row.line_id) : null;
-                return {
-                  ...row,
-                  employee_id: row.employee_id || line?.employee_id || null,
-                  phone_number: row.phone_number || line?.phone_number || "",
-                  package_type: row.package_type || line?.package_type || packageTiers[0],
-                  package_price: row.package_price || line?.package_price || 0,
-                  line_usage_status:
-                    row.employee_id || line?.employee_id
-                      ? null
-                      : row.line_id
-                        ? lineUsageStatusesRef.current[row.line_id] ?? null
-                        : null,
-                };
-              });
+              nextRows = mapLedgerRecords(
+                ((copiedRows as Record<string, unknown>[]) ?? []),
+                activeLines,
+              );
               setMessage(
                 `Opened ${monthOptions.find((month) => month.value === billingMonth)?.label} ${billingYear} by rolling over ${nextRows.length} rows from the previous month.`,
               );
@@ -377,15 +458,24 @@ export default function VodafoneBusinessBillPage() {
     }
 
     setIsLoading(false);
-  }, [billingMonth, billingYear, isClosedMonth, lines]);
+  }, [billingMonth, billingYear, isClosedMonth, lines, mapLedgerRecords]);
 
   useEffect(() => {
-    void fetchBaseRelations();
-  }, [fetchBaseRelations]);
+    let cancelled = false;
 
-  useEffect(() => {
-    void fetchMonthlyLedger();
-  }, [fetchMonthlyLedger]);
+    const boot = async () => {
+      const { lines: loadedLines } = await fetchBaseRelations();
+      if (cancelled) return;
+      await fetchMonthlyLedger(loadedLines);
+    };
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billingMonth, billingYear]);
 
   const ensureLineForRow = useCallback(
     async (row: BillingRow) => {
@@ -1266,6 +1356,24 @@ export default function VodafoneBusinessBillPage() {
             </div>
           )}
         </section>
+      </section>
+
+      <section className="mx-auto mt-8 w-full max-w-7xl px-1">
+        <BillingArchiveBoundary>
+          <ProviderBillingWorkspace
+            provider={
+              getCoreBillingProvider("vodafone") ?? {
+                id: "vodafone",
+                name: "Vodafone Business Bill",
+                name_ar: "فودافون بزنس",
+                abbreviation: "VB",
+                currency: "EGP",
+              }
+            }
+            embed
+            showProfileEditor={false}
+          />
+        </BillingArchiveBoundary>
       </section>
 
       {lineConflict && (
