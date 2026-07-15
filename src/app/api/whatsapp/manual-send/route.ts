@@ -6,9 +6,7 @@ import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import {
-  brandToInstance,
-  isEvolutionConfigured,
-  isInstanceOpen,
+  resolveSendInstance,
   sendEvolutionMedia,
   sendEvolutionText,
 } from "@/lib/whatsapp-evolution";
@@ -88,9 +86,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
     }
 
-    // ── Prefer Evolution (the new system) when this brand's instance is connected ──
-    const evoInstance = brandToInstance(workspaceBrand);
-    if (evoInstance && isEvolutionConfigured() && (await isInstanceOpen(evoInstance))) {
+    // ── Prefer Evolution (the new system): use the brand's instance, else any
+    //    connected instance so replies work even without an explicit brand ──
+    const evoInstance = await resolveSendInstance(workspaceBrand);
+    if (evoInstance) {
       const evo = hasMedia
         ? await sendEvolutionMedia(evoInstance, resolvedPhone, {
             mediaBase64: String(mediaBase64),

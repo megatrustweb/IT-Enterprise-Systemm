@@ -46,6 +46,21 @@ export async function isInstanceOpen(instance: string): Promise<boolean> {
   return state === "open";
 }
 
+/**
+ * Resolve which Evolution instance to send from.
+ * Prefer the brand's instance; otherwise fall back to the first connected one
+ * (so replies still work when the caller didn't pass a brand).
+ */
+export async function resolveSendInstance(brand?: CallCenterBrand | string | null): Promise<string | null> {
+  if (!isEvolutionConfigured()) return null;
+  const preferred = brandToInstance(brand);
+  if (preferred && (await isInstanceOpen(preferred))) return preferred;
+  for (const instance of Object.values(BRAND_INSTANCE)) {
+    if (await isInstanceOpen(instance)) return instance;
+  }
+  return null;
+}
+
 export type EvolutionSendResult = {
   ok: boolean;
   wa_message_id: string | null;
