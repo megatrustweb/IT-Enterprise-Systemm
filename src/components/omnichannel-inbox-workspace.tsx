@@ -26,6 +26,7 @@ import {
   Users2,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
 
 /* -------------------------------------------------------------------------- */
 /*  Types                                                                     */
@@ -406,6 +407,7 @@ export function OmnichannelInboxWorkspace({
 
   return (
     <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
+      <TransferRequestsPanel />
       {!embedded && (
         <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
