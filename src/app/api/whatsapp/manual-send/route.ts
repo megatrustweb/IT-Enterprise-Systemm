@@ -11,6 +11,7 @@ import {
   sendEvolutionMedia,
   sendEvolutionText,
 } from "@/lib/whatsapp-evolution";
+import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,6 +92,22 @@ export async function POST(req: Request) {
     //    connected instance so replies work even without an explicit brand ──
     const evoInstance = await resolveSendInstance(workspaceBrand);
     if (evoInstance) {
+      // Anti-ban safety net: block interactive replies only at the DAILY ceiling
+      // (campaigns enforce the stricter hourly cap + delays separately).
+      const rate = await checkSendAllowed(evoInstance);
+      if (!rate.allowed && rate.reason === "daily_cap") {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `تم الوصول للحد اليومي لرقم "${evoInstance}" (${rate.limits.maxPerDay} رسالة) لحماية الرقم من البلوك. / Daily send cap reached for "${evoInstance}".`,
+            reason: "daily_cap",
+            usage: rate.usage,
+            limits: rate.limits,
+          },
+          { status: 429 },
+        );
+      }
+
       const evo = hasMedia
         ? await sendEvolutionMedia(evoInstance, resolvedPhone, {
             mediaBase64: String(mediaBase64),
@@ -123,7 +140,7 @@ export async function POST(req: Request) {
         lead_id: leadId || null,
         call_id: null,
         agent_id: agentId || null,
-        brand: workspaceBrand,
+        brand: (workspaceBrand || evoInstance) as typeof workspaceBrand,
       });
 
       return NextResponse.json({
