@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Hash, Loader2, QrCode, RefreshCw, Smartphone, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, Hash, Loader2, QrCode, RefreshCw, RotateCcw, Smartphone, Sparkles, XCircle } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
 type Brand = "sanad" | "birdie" | "uae";
@@ -93,6 +93,31 @@ export function WhatsAppNumbersManager() {
     await fetchState(brand);
   }
 
+  async function changeNumber(brand: Brand) {
+    const ok = window.confirm(
+      isAr
+        ? "تغيير الرقم هيفصل الرقم الحالي ويبدأ من جديد (QR لرقم جديد). متأكد؟"
+        : "Changing the number will disconnect the current one and start fresh (QR for a new number). Continue?",
+    );
+    if (!ok) return;
+    setLoading((p) => ({ ...p, [brand]: true }));
+    setPairingCodes((p) => ({ ...p, [brand]: "" }));
+    try {
+      await fetch("/api/whatsapp/evolution/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instance: brand }),
+      });
+      setActive(brand);
+      setMode("qr");
+      await fetchState(brand);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoading((p) => ({ ...p, [brand]: false }));
+    }
+  }
+
   async function getPairingCode(brand: Brand) {
     const number = (phoneInputs[brand] || "").replace(/\D/g, "");
     if (number.length < 8) return;
@@ -173,6 +198,17 @@ export function WhatsAppNumbersManager() {
                 <p className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700" dir="ltr">
                   <Smartphone className="h-4 w-4 text-emerald-600" />+{String(st.ownerJid).replace(/@.*/, "")}
                 </p>
+              )}
+
+              {connected && (
+                <button
+                  onClick={() => changeNumber(b.key)}
+                  disabled={busy}
+                  className="mt-3 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-sm font-bold text-slate-600 transition hover:border-amber-300 hover:text-amber-700 disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                  {t("تغيير الرقم", "Change number")}
+                </button>
               )}
 
               {!connected && (
