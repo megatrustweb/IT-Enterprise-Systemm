@@ -5,6 +5,13 @@ import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
+import {
+  brandToInstance,
+  isEvolutionConfigured,
+  isInstanceOpen,
+  sendEvolutionMedia,
+  sendEvolutionText,
+} from "@/lib/whatsapp-evolution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,6 +82,63 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "message or media is required" }, { status: 400 });
     }
 
+    const resolvedPhone = await resolvePhoneFromLid(phone);
+
+    if (!resolvedPhone) {
+      return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
+    }
+
+    // ── Prefer Evolution (the new system) when this brand's instance is connected ──
+    const evoInstance = brandToInstance(workspaceBrand);
+    if (evoInstance && isEvolutionConfigured() && (await isInstanceOpen(evoInstance))) {
+      const evo = hasMedia
+        ? await sendEvolutionMedia(evoInstance, resolvedPhone, {
+            mediaBase64: String(mediaBase64),
+            mimeType: String(mimeType),
+            filename: filename ? String(filename) : undefined,
+            caption: trimmedMessage || undefined,
+          })
+        : await sendEvolutionText(evoInstance, resolvedPhone, trimmedMessage);
+
+      if (!evo.ok) {
+        return NextResponse.json(
+          { ok: false, error: evo.error || "Evolution send failed", via: "evolution", resolvedPhone },
+          { status: evo.status || 502 },
+        );
+      }
+
+      const savedBody = hasMedia
+        ? trimmedMessage ||
+          (String(mimeType).startsWith("image/")
+            ? `[صورة: ${filename || "attachment"}]`
+            : `[ملف: ${filename || "attachment"}]`)
+        : trimmedMessage;
+
+      const saved = await saveWhatsAppOutboundEvent({
+        customer_phone: resolvedPhone,
+        body: savedBody,
+        status: "sent",
+        wa_message_id: evo.wa_message_id,
+        conversation_id: leadId || null,
+        lead_id: leadId || null,
+        call_id: null,
+        agent_id: agentId || null,
+        brand: workspaceBrand,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        via: "evolution",
+        wa_message_id: evo.wa_message_id,
+        resolvedPhone,
+        savedToSupabase: Boolean(saved.message || saved.conversation),
+        deliveryStatus: saved.message?.status ?? "sent",
+        status: saved.message?.status ?? "sent",
+        brand: workspaceBrand,
+      });
+    }
+
+    // ── Fallback: legacy gateway (whatsapp-web.js) ──
     const gatewayUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
     const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
 
@@ -88,12 +152,6 @@ export async function POST(req: Request) {
         },
         { status: 500 },
       );
-    }
-
-    const resolvedPhone = await resolvePhoneFromLid(phone);
-
-    if (!resolvedPhone) {
-      return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
     }
 
     console.log("[WhatsApp] manual send recipient resolved:", {

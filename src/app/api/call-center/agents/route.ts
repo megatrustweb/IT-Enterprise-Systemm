@@ -1,0 +1,250 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  DEFAULT_AGENT_PASSWORD,
+  deriveUsernameFromEmail,
+  normalizeAgentUsername,
+} from "@/lib/agent-username";
+import {
+  defaultAllowedPathsForRole,
+  listAgents,
+  upsertAgent,
+  type AgentBrand,
+  type AgentRegion,
+  type AgentRole,
+} from "@/lib/call-center-agents-db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+const BRAND_TO_REGION: Record<AgentBrand, AgentRegion> = {
+  sanad: "egypt",
+  birdie: "ksa",
+  uae: "uae",
+};
+
+/** GET /api/call-center/agents — list agents (optionally ?brand= & ?activeOnly=1). */
+export async function GET(request: NextRequest) {
+  try {
+    const brand = request.nextUrl.searchParams.get("brand") as AgentBrand | null;
+    const activeOnly = request.nextUrl.searchParams.get("activeOnly") === "1";
+    const { data, error } = await listAgents({ brand: brand || null, activeOnly });
+    if (error) {
+      return NextResponse.json({ ok: false, message: error.message, agents: [] }, { status: 502 });
+    }
+    return NextResponse.json({ ok: true, agents: data, count: data?.length ?? 0 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return NextResponse.json({ ok: false, message, agents: [] }, { status: 500 });
+  }
+}
+
+/**
+ * POST /api/call-center/agents — fully automated agent onboarding.
+ * Body: { full_name, email, brand, region?, sip_extension, role?, department_id?, suitecrm_user_id? }
+ * - username is derived from the Gmail (megatrust<digits> -> m_<digits>).
+ * - login (employees row) is created/reused with the fixed default password.
+ * - the agent is registered in call_center_agents so it appears in the inbox.
+ * Returns the credentials to hand over.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const body = (await request.json()) as {
+      full_name?: string;
+      email?: string;
+      username?: string;
+      brand?: AgentBrand;
+      region?: AgentRegion;
+      sip_extension?: string;
+      role?: AgentRole;
+      department_id?: number | string | null;
+      suitecrm_user_id?: string | null;
+      notes?: string | null;
+    };
+
+    const fullName = String(body.full_name || "").trim();
+    const email = String(body.email || "").trim();
+    const brand = body.brand;
+    const region = body.region || (brand ? BRAND_TO_REGION[brand] : undefined);
+    const sipExtension = String(body.sip_extension || "").trim();
+    const role: AgentRole = body.role || "agent";
+
+    if (!fullName) {
+      return NextResponse.json({ ok: false, message: "full_name is required" }, { status: 400 });
+    }
+
+    const derivedUsername =
+      normalizeAgentUsername(body.username) || deriveUsernameFromEmail(email);
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      return NextResponse.json(
+        { ok: false, message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
+        { status: 500 },
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // 1) Resolve the employee (DEDUP): reuse an existing employee if one
+    //    matches by explicit username, derived username, or email —
+    //    otherwise create a brand-new employee. Never create a duplicate.
+    // ------------------------------------------------------------------
+    type EmployeeRow = {
+      id: number | string;
+      username: string | null;
+      full_name: string | null;
+      emails: Array<{ type?: string; value?: string }> | null;
+    };
+
+    async function findEmployee(): Promise<EmployeeRow | null> {
+      const explicit = normalizeAgentUsername(body.username);
+      const candidates = [explicit, derivedUsername].filter(Boolean);
+      for (const candidate of candidates) {
+        const { data } = await supabase!
+          .from("employees")
+          .select("id, username, full_name, emails")
+          .eq("username", candidate)
+          .maybeSingle();
+        if (data) return data as EmployeeRow;
+      }
+      // Match by email inside the emails jsonb array.
+      if (email) {
+        const { data } = await supabase!
+          .from("employees")
+          .select("id, username, full_name, emails")
+          .contains("emails", [{ value: email }])
+          .maybeSingle();
+        if (data) return data as EmployeeRow;
+      }
+      return null;
+    }
+
+    const existingEmployee = await findEmployee();
+
+    let loginCreated = false;
+    let loginSkippedReason: string | null = null;
+    let resolvedUsername = derivedUsername;
+    let displayName = fullName;
+    let employeeId: string | null = null;
+
+    if (existingEmployee) {
+      // Reuse the registered employee — use its username & registered name.
+      resolvedUsername = normalizeAgentUsername(existingEmployee.username) || derivedUsername;
+      displayName = String(existingEmployee.full_name || fullName).trim() || fullName;
+      employeeId = String(existingEmployee.id);
+
+      // Make sure the Gmail is stored on the employee record (no duplicate).
+      const currentEmails = Array.isArray(existingEmployee.emails) ? existingEmployee.emails : [];
+      const alreadyHasEmail =
+        !email || currentEmails.some((row) => String(row?.value || "").toLowerCase() === email.toLowerCase());
+      if (email && !alreadyHasEmail) {
+        await supabase
+          .from("employees")
+          .update({ emails: [...currentEmails, { type: "company", value: email }] })
+          .eq("id", existingEmployee.id);
+      }
+    } else {
+      // New employee -> needs a derivable username + a department.
+      if (!resolvedUsername) {
+        return NextResponse.json(
+          { ok: false, message: "Could not derive a username. Provide a Gmail like megatrust1234@gmail.com or an explicit username." },
+          { status: 400 },
+        );
+      }
+      const departmentId =
+        body.department_id === undefined || body.department_id === null || body.department_id === ""
+          ? null
+          : Number(body.department_id);
+
+      if (departmentId === null) {
+        loginSkippedReason =
+          "department_id was not provided, so the employees login row was not created. The agent record was still saved.";
+      } else {
+        const { data: inserted, error: insertError } = await supabase
+          .from("employees")
+          .insert({
+            full_name: fullName,
+            job_title: role === "manager" ? "Call Center Manager" : "Call Center Agent",
+            department_id: departmentId,
+            emails: email ? [{ type: "company", value: email }] : [],
+            phones: [],
+            whatsapps: [],
+            username: resolvedUsername,
+            password: DEFAULT_AGENT_PASSWORD,
+          })
+          .select("id")
+          .single();
+
+        if (insertError) {
+          return NextResponse.json(
+            { ok: false, message: `Failed to create login: ${insertError.message}` },
+            { status: 502 },
+          );
+        }
+        loginCreated = true;
+        employeeId = inserted?.id ? String(inserted.id) : null;
+      }
+    }
+
+    if (!resolvedUsername) {
+      return NextResponse.json(
+        { ok: false, message: "Could not resolve a username for this agent." },
+        { status: 400 },
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // 2) Register the agent so it is wired everywhere and shows in the inbox.
+    // ------------------------------------------------------------------
+    const { data: agent, error: agentError } = await upsertAgent({
+      username: resolvedUsername,
+      display_name: displayName,
+      email: email || null,
+      employee_id: employeeId,
+      region: region ?? null,
+      brand: brand ?? null,
+      sip_extension: sipExtension || null,
+      suitecrm_user_id: body.suitecrm_user_id ?? null,
+      role,
+      allowed_paths: defaultAllowedPathsForRole(role),
+      notes: body.notes ?? null,
+    });
+
+    if (agentError) {
+      return NextResponse.json(
+        { ok: false, message: `Failed to register agent: ${agentError.message}` },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      agent,
+      credentials: {
+        username: resolvedUsername,
+        password: DEFAULT_AGENT_PASSWORD,
+        sip_extension: sipExtension || null,
+      },
+      displayName,
+      loginCreated,
+      loginReused: Boolean(existingEmployee),
+      matchedExistingEmployee: existingEmployee
+        ? { username: resolvedUsername, full_name: displayName }
+        : null,
+      loginSkippedReason,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[API /api/call-center/agents POST]", message);
+    return NextResponse.json({ ok: false, message }, { status: 500 });
+  }
+}

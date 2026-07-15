@@ -41,6 +41,36 @@ const modules: DepartmentModule[] = [
       en: "Track call-center lines, calling scenarios, and the operational integration layer.",
     },
   },
+  {
+    href: "/dashboard/crm/call-center-agents",
+    badge: "AGENTS",
+    icon: "users",
+    title: { ar: "إدارة موظفي الكول سنتر", en: "Call-Center Agents" },
+    description: {
+      ar: "أضف موظف جديد بضغطة — النظام يولّد اليوزر والباسورد تلقائياً من الإيميل ويربطه فوراً بالكول سنتر والواتساب.",
+      en: "Add an agent in one click — the system auto-generates the username & password from the email and wires them into the call center and inbox.",
+    },
+  },
+  {
+    href: "/dashboard/crm/whatsapp-numbers",
+    badge: "WHATSAPP NUMBERS",
+    icon: "phone",
+    title: { ar: "توصيل أرقام الواتساب", en: "WhatsApp Numbers" },
+    description: {
+      ar: "وصّل أرقام واتساب (مصر/السعودية/الإمارات) عبر مسح QR — وتابع حالة كل رقم لحظياً.",
+      en: "Connect WhatsApp numbers (Egypt/KSA/UAE) via QR scan — and track each number's status live.",
+    },
+  },
+  {
+    href: "/dashboard/crm/omnichannel-inbox",
+    badge: "OMNICHANNEL",
+    icon: "messages",
+    title: { ar: "صندوق الرسائل الموحّد", en: "Omnichannel Inbox" },
+    description: {
+      ar: "صندوق وارد موحّد لكل قنوات المحادثة (واتساب والمزيد) مع تعيين المحادثات للموظفين والرد المباشر — بأسلوب respond.io.",
+      en: "A unified inbox for every conversation channel (WhatsApp and more) with agent assignment and direct replies — respond.io style.",
+    },
+  },
 ];
 
 export default function CrmSectionPage() {
