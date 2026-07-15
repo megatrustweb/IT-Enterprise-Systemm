@@ -39,11 +39,28 @@ async function evoFetch(path: string, init?: RequestInit) {
   return { ok: res.ok, status: res.status, json: json as Record<string, unknown> | null };
 }
 
-/** True when the brand's Evolution instance exists and is connected. */
+/** connectionStatus from the instance record (more reliable than connectionState). */
+async function fetchInstanceRecordStatus(
+  instance: string,
+): Promise<{ status: string | null; ownerJid: string | null }> {
+  const info = await evoFetch(`/instance/fetchInstances?instanceName=${instance}`);
+  const list = Array.isArray(info.json)
+    ? (info.json as Array<{ connectionStatus?: string; ownerJid?: string }>)
+    : [];
+  return { status: list[0]?.connectionStatus ?? null, ownerJid: list[0]?.ownerJid ?? null };
+}
+
+/**
+ * True when the instance is connected. NOTE: `connectionState` is unreliable in
+ * this Evolution version (reports "connecting" for a live number that is even
+ * receiving messages), so we also trust the instance record's connectionStatus.
+ */
 export async function isInstanceOpen(instance: string): Promise<boolean> {
   const res = await evoFetch(`/instance/connectionState/${instance}`);
   const state = (res.json as { instance?: { state?: string } } | null)?.instance?.state;
-  return state === "open";
+  if (state === "open") return true;
+  const record = await fetchInstanceRecordStatus(instance);
+  return record.status === "open";
 }
 
 export const ALL_INSTANCES = Object.values(BRAND_INSTANCE);
@@ -59,20 +76,19 @@ export type InstanceStatus = {
 /** Full status for one instance (existence + connection state + number). */
 export async function getInstanceStatus(instance: string): Promise<InstanceStatus> {
   const res = await evoFetch(`/instance/connectionState/${instance}`);
-  const state = (res.json as { instance?: { state?: string } } | null)?.instance?.state;
+  const liveState = (res.json as { instance?: { state?: string } } | null)?.instance?.state;
+  const record = await fetchInstanceRecordStatus(instance);
 
-  if (!state) {
+  // Missing everywhere -> the instance doesn't exist.
+  if (!liveState && !record.status) {
     return { instance, exists: false, state: "missing", connected: false, ownerJid: null };
   }
 
-  let ownerJid: string | null = null;
-  if (state === "open") {
-    const info = await evoFetch(`/instance/fetchInstances?instanceName=${instance}`);
-    const list = Array.isArray(info.json) ? (info.json as Array<{ ownerJid?: string }>) : [];
-    ownerJid = list[0]?.ownerJid ?? null;
-  }
+  // Trust either source reporting "open" (connectionState under-reports).
+  const connected = liveState === "open" || record.status === "open";
+  const state = connected ? "open" : liveState || record.status || "unknown";
 
-  return { instance, exists: true, state, connected: state === "open", ownerJid };
+  return { instance, exists: true, state, connected, ownerJid: record.ownerJid };
 }
 
 /** Ask Evolution to (re)establish the socket for an instance. */

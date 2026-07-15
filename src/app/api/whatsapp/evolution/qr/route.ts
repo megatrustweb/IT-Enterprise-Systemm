@@ -45,22 +45,25 @@ export async function GET(request: NextRequest) {
     const stateRes = await evoFetch(`/instance/connectionState/${instance}`);
     const rawState = stateRes.json?.instance?.state as string | undefined;
 
+    // Instance record (connectionStatus is more reliable than connectionState).
+    const info = await evoFetch(`/instance/fetchInstances?instanceName=${instance}`);
+    const list = Array.isArray(info.json)
+      ? (info.json as Array<{ connectionStatus?: string; ownerJid?: string }>)
+      : [];
+    const recordStatus = list[0]?.connectionStatus ?? null;
+
     // Instance does not exist yet.
-    if (stateRes.status === 404 || (!rawState && stateRes.status >= 400)) {
+    if (!rawState && !recordStatus && (stateRes.status === 404 || stateRes.status >= 400)) {
       return NextResponse.json({ ok: true, instance, exists: false, connected: false, state: "missing" });
     }
 
-    const connected = rawState === "open";
+    // Trust either source reporting "open".
+    const connected = rawState === "open" || recordStatus === "open";
     let qr: string | null = null;
     let pairingCode: string | null = null;
-    let ownerJid: string | null = null;
+    let ownerJid: string | null = list[0]?.ownerJid ?? null;
 
-    if (connected) {
-      // Pull the connected number for display.
-      const info = await evoFetch(`/instance/fetchInstances?instanceName=${instance}`);
-      const list = Array.isArray(info.json) ? info.json : [];
-      ownerJid = list[0]?.ownerJid ?? null;
-    } else {
+    if (!connected) {
       // With a number -> pairing code; without -> QR image.
       const conn = number
         ? await evoFetch(`/instance/connect/${instance}?number=${number}`)
@@ -74,7 +77,7 @@ export async function GET(request: NextRequest) {
       instance,
       exists: true,
       connected,
-      state: rawState || "unknown",
+      state: connected ? "open" : rawState || recordStatus || "unknown",
       qr,
       pairingCode,
       ownerJid,
