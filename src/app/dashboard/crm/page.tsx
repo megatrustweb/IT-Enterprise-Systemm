@@ -73,9 +73,9 @@ const modules: DepartmentModule[] = [
   },
   {
     href: "/dashboard/crm/omnichannel-inbox",
-    badge: "OMNICHANNEL",
+    badge: "MEGACHAT",
     icon: "messages",
-    title: { ar: "صندوق الرسائل الموحّد", en: "Omnichannel Inbox" },
+    title: { ar: "MegaChat", en: "MegaChat" },
     description: {
       ar: "صندوق وارد موحّد لكل قنوات المحادثة (واتساب والمزيد) مع تعيين المحادثات للموظفين والرد المباشر — بأسلوب respond.io.",
       en: "A unified inbox for every conversation channel (WhatsApp and more) with agent assignment and direct replies — respond.io style.",
