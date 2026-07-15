@@ -137,6 +137,7 @@ const adminAllowedPaths = [
   "/dashboard/agent-desk",
   "/dashboard/call-center-egy",
   "/dashboard/call-center-ksa",
+  "/dashboard/call-center-melsya",
   "/dashboard/support",
   "/dashboard/subscriptions",
   "/dashboard/invoices",
@@ -1210,9 +1211,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     navItemCopy[item.href]?.[language]?.description ||
     (t[item.descriptionKey as keyof typeof t] as string);
 
-  const isCallCenterEgyPage =
-    pathname.startsWith("/dashboard/call-center-egy") ||
-    pathname.startsWith("/dashboard/call-center-ksa");
+  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-");
   const isBirdieAgentPage = pathname.startsWith("/dashboard/agent");
   const isLightWorkspacePage = isCallCenterEgyPage || isBirdieAgentPage;
 

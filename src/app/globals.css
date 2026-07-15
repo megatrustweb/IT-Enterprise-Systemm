@@ -543,3 +543,20 @@ body {
   background-color: rgba(239, 246, 250, 0.98) !important;
   color: #0f172a !important;
 }
+
+/* ── Per-product call-center themes (brand color scale via CSS vars) ── */
+/* Default = Sanad (teal/green). --b = primary, --c = accent. */
+[data-brand] {
+  --b-50:#f0fdfa; --b-100:#ccfbf1; --b-200:#99f6e4; --b-300:#5eead4; --b-400:#2dd4bf; --b-500:#14b8a6; --b-600:#0d9488; --b-700:#0f766e; --b-800:#115e59;
+  --c-50:#ecfeff; --c-100:#cffafe; --c-200:#a5f3fc; --c-300:#67e8f9; --c-400:#22d3ee; --c-500:#06b6d4; --c-600:#0891b2; --c-700:#0e7490; --c-800:#155e63;
+}
+/* Birdie KSA — sky/blue (dash-cam brand). */
+[data-brand="birdie"] {
+  --b-50:#f0f9ff; --b-100:#e0f2fe; --b-200:#bae6fd; --b-300:#7dd3fc; --b-400:#38bdf8; --b-500:#0ea5e9; --b-600:#0284c7; --b-700:#0369a1; --b-800:#075985;
+  --c-50:#eff6ff; --c-100:#dbeafe; --c-200:#bfdbfe; --c-300:#93c5fd; --c-400:#60a5fa; --c-500:#3b82f6; --c-600:#2563eb; --c-700:#1d4ed8; --c-800:#1e40af;
+}
+/* Melsya — fuchsia/purple (beauty brand). */
+[data-brand="melsya"] {
+  --b-50:#fdf4ff; --b-100:#fae8ff; --b-200:#f5d0fe; --b-300:#f0abfc; --b-400:#e879f9; --b-500:#d946ef; --b-600:#c026d3; --b-700:#a21caf; --b-800:#86198f;
+  --c-50:#faf5ff; --c-100:#f3e8ff; --c-200:#e9d5ff; --c-300:#d8b4fe; --c-400:#c084fc; --c-500:#a855f7; --c-600:#9333ea; --c-700:#7e22ce; --c-800:#6b21a8;
+}
