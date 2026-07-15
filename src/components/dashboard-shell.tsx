@@ -100,7 +100,7 @@ const m2031AllowedPaths = [
   "/dashboard/employees",
 ];
 
-const m5000AllowedPaths = ["/dashboard/agent", "/dashboard/agent-desk"];
+const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk", "/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk"];
 const callCenterCrmManagerUsernames = ["m_518"];
@@ -136,6 +136,7 @@ const adminAllowedPaths = [
   "/dashboard/agent",
   "/dashboard/agent-desk",
   "/dashboard/call-center-egy",
+  "/dashboard/call-center-ksa",
   "/dashboard/support",
   "/dashboard/subscriptions",
   "/dashboard/invoices",
@@ -803,7 +804,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     if (!isAuthorized || !isM5000AgentUser) return;
 
     if (!isDashboardPathAllowed(pathname, m5000AllowedPaths)) {
-      router.replace("/dashboard/agent");
+      router.replace("/dashboard/call-center-ksa");
     }
   }, [isAuthorized, isM5000AgentUser, pathname, router]);
 
@@ -1209,7 +1210,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     navItemCopy[item.href]?.[language]?.description ||
     (t[item.descriptionKey as keyof typeof t] as string);
 
-  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-egy");
+  const isCallCenterEgyPage =
+    pathname.startsWith("/dashboard/call-center-egy") ||
+    pathname.startsWith("/dashboard/call-center-ksa");
   const isBirdieAgentPage = pathname.startsWith("/dashboard/agent");
   const isLightWorkspacePage = isCallCenterEgyPage || isBirdieAgentPage;
 

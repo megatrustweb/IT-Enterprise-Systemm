@@ -33,6 +33,7 @@ export function scopedCallCenterStorageKey(brand: unknown, key: string) {
 
 export function getCallCenterBrandFromPathname(pathname: string): CallCenterBrand | null {
   if (pathname.startsWith("/dashboard/agent")) return "birdie";
+  if (pathname.startsWith("/dashboard/call-center-ksa")) return "birdie";
   if (pathname.startsWith("/dashboard/call-center-egy")) return "sanad";
   if (pathname.startsWith("/dashboard/crm/call-center-ksa-users")) return "birdie";
   if (pathname.startsWith("/dashboard/crm/call-center-egy-users")) return "sanad";
