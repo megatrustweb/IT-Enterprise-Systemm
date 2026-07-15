@@ -46,6 +46,41 @@ export async function isInstanceOpen(instance: string): Promise<boolean> {
   return state === "open";
 }
 
+export const ALL_INSTANCES = Object.values(BRAND_INSTANCE);
+
+export type InstanceStatus = {
+  instance: string;
+  exists: boolean;
+  state: string; // open | connecting | close | missing
+  connected: boolean;
+  ownerJid: string | null;
+};
+
+/** Full status for one instance (existence + connection state + number). */
+export async function getInstanceStatus(instance: string): Promise<InstanceStatus> {
+  const res = await evoFetch(`/instance/connectionState/${instance}`);
+  const state = (res.json as { instance?: { state?: string } } | null)?.instance?.state;
+
+  if (!state) {
+    return { instance, exists: false, state: "missing", connected: false, ownerJid: null };
+  }
+
+  let ownerJid: string | null = null;
+  if (state === "open") {
+    const info = await evoFetch(`/instance/fetchInstances?instanceName=${instance}`);
+    const list = Array.isArray(info.json) ? (info.json as Array<{ ownerJid?: string }>) : [];
+    ownerJid = list[0]?.ownerJid ?? null;
+  }
+
+  return { instance, exists: true, state, connected: state === "open", ownerJid };
+}
+
+/** Ask Evolution to (re)establish the socket for an instance. */
+export async function reconnectInstance(instance: string): Promise<boolean> {
+  const res = await evoFetch(`/instance/connect/${instance}`);
+  return res.ok;
+}
+
 /**
  * Resolve which Evolution instance to send from.
  * Prefer the brand's instance; otherwise fall back to the first connected one
