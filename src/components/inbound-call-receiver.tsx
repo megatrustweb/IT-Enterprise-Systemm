@@ -68,12 +68,9 @@ type SipInvitation = {
 };
 
 const defaultConfig = {
-  websocketServers: (
-    "wss://10.10.2.11:8089/ws,ws://10.10.2.11:8088/ws,ws://10.10.2.11:8089/ws"
-  )
-    .split(",")
-    .map((server) => server.trim())
-    .filter(Boolean),
+  // Signaling over the Cloudflare Tunnel (trusted cert → works on mobile/anywhere).
+  // Audio (RTP) still flows to the PBX over the VPN.
+  websocketServers: ["wss://wss.megatrust.live/ws"],
   domain: "10.10.2.11",
   ringGroup: "3333",
   password: "REMOVED",
