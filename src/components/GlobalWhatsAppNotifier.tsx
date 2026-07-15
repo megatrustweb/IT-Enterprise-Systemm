@@ -171,6 +171,17 @@ export function GlobalWhatsAppNotifier() {
   const chatHistoryEndRef = useRef<HTMLDivElement | null>(null);
   const activeMessageRef = useRef<InboundMessage | null>(null);
 
+  // Admin uses MegaChat instead — never show the floating popup/notification for admin.
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const isAdminRef = useRef(false);
+  useEffect(() => {
+    const role = (localStorage.getItem("user_role") || "").toLowerCase();
+    const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
+    const admin = role === "admin" || username === "admin";
+    isAdminRef.current = admin;
+    setIsAdminUser(admin);
+  }, []);
+
   useEffect(() => {
     shownMessageIdsRef.current = loadShownIds(brand);
     lastSeenAtRef.current = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -292,6 +303,7 @@ export function GlobalWhatsAppNotifier() {
     let stopped = false;
 
     async function pollInbound() {
+      if (isAdminRef.current) return; // admin: no WhatsApp popup/notification at all
       try {
         // On a call-center page (scoped agent), only receive popups for numbers
         // assigned to this agent — pass owner=<username> so the server filters.
@@ -491,6 +503,8 @@ export function GlobalWhatsAppNotifier() {
   // On the Omnichannel Inbox page, hide the notifier entirely (all hooks above
   // still run — this only skips rendering the popup/center).
   if (onInboxPage) return null;
+  // Admin never sees the WhatsApp popup/notification (uses MegaChat instead).
+  if (isAdminUser) return null;
 
   return (
     <>
