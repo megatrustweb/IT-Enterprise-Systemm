@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
       usage: check.usage,
       limits: check.limits,
       remaining: check.remaining,
+      warmup: check.warmup,
       suggestedDelayMs: randomSendDelayMs(check.limits),
     });
   } catch (error) {
