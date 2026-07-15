@@ -437,6 +437,95 @@ export async function fetchCallCenterRevenue(
   }));
 }
 
+export type SuiteCrmUser = {
+  id: string;
+  user_name: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  status: string;
+  is_admin: number;
+  date_entered: string | null;
+};
+
+/** List SuiteCRM users (from the users table) — for assignment / management. */
+export async function listSuiteCrmUsers(): Promise<SuiteCrmUser[]> {
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `
+      select id, user_name, first_name, last_name, status, is_admin, date_entered
+      from ${quoteIdentifier("users")}
+      where ${quoteIdentifier("deleted")} = 0
+      order by ${quoteIdentifier("date_entered")} desc
+      limit 500
+    `,
+  );
+
+  return rows.map((row) => {
+    const first = String(row.first_name || "");
+    const last = String(row.last_name || "");
+    return {
+      id: String(row.id),
+      user_name: String(row.user_name || ""),
+      first_name: first,
+      last_name: last,
+      full_name: `${first} ${last}`.trim() || String(row.user_name || ""),
+      status: String(row.status || ""),
+      is_admin: Number(row.is_admin || 0),
+      date_entered: row.date_entered ? String(row.date_entered) : null,
+    };
+  });
+}
+
+/** Create a new SuiteCRM user (users table). Returns the new record incl. its id. */
+export async function createSuiteCrmUser(input: {
+  userName: string;
+  firstName?: string;
+  lastName?: string;
+  status?: string;
+  isAdmin?: boolean;
+}): Promise<{ id: string; user_name: string }> {
+  const userName = String(input.userName || "").trim();
+  if (!userName) throw new Error("user_name is required");
+
+  // Enforce a unique username among non-deleted users.
+  const [existing] = await getPool().execute<RowDataPacket[]>(
+    `select id from ${quoteIdentifier("users")} where ${quoteIdentifier("user_name")} = ? and ${quoteIdentifier("deleted")} = 0 limit 1`,
+    [userName],
+  );
+  if (existing[0]) {
+    throw new Error(`اسم المستخدم "${userName}" موجود بالفعل في الـ CRM.`);
+  }
+
+  const id = randomUUID();
+  const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+  const status = String(input.status || "Active").trim() || "Active";
+
+  const payload: Record<string, unknown> = {
+    id,
+    user_name: userName,
+    first_name: String(input.firstName || "").trim(),
+    last_name: String(input.lastName || "").trim(),
+    status,
+    is_admin: input.isAdmin ? 1 : 0,
+    external_auth_only: 0,
+    system_generated_password: 0,
+    show_on_employees: 1,
+    employee_status: "Active",
+    deleted: 0,
+    date_entered: now,
+    date_modified: now,
+    pwd_last_changed: now,
+  };
+
+  const columns = Object.keys(payload);
+  await getPool().execute<ResultSetHeader>(
+    `insert into ${quoteIdentifier("users")} (${columns.map(quoteIdentifier).join(", ")}) values (${columns.map(() => "?").join(", ")})`,
+    columns.map((c) => payload[c]) as any[],
+  );
+
+  return { id, user_name: userName };
+}
+
 export async function createCrmDbRecord(
   module: CrmModuleKey,
   attributes: Record<string, unknown>,
