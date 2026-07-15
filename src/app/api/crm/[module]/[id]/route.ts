@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  fetchCrmDbRecordById,
   normalizeCrmModule,
   resolveSuiteCrmAssignedUserId,
   softDeleteCrmDbRecord,
   updateCrmDbRecord,
 } from "@/lib/suitecrm-db";
-import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
+import { purgeCustomerFromWhatsApp, seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,7 +79,22 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
     const { module: moduleParam, id } = await context.params;
     const module = normalizeCrmModule(moduleParam);
+
+    // For leads, capture the phone first to also remove it from WhatsApp.
+    let phone = "";
+    if (module === "leads") {
+      try {
+        const rec = await fetchCrmDbRecordById("leads", id, {});
+        phone = String(rec.attributes?.phone || "");
+      } catch {
+        /* record may already be gone */
+      }
+    }
+
     const result = await softDeleteCrmDbRecord(module, id);
+
+    if (module === "leads" && phone) await purgeCustomerFromWhatsApp(phone);
+
     return NextResponse.json({ ok: true, ...result, durationMs: Date.now() - startedAt });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown CRM delete error";
