@@ -12,6 +12,7 @@ import {
   sendEvolutionText,
 } from "@/lib/whatsapp-evolution";
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
+import { autoCatchOwner } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,9 +144,14 @@ export async function POST(req: Request) {
         brand: (workspaceBrand || evoInstance) as typeof workspaceBrand,
       });
 
+      // Auto-catch: register this customer under the sending agent (if not owned).
+      const caught = await autoCatchOwner(resolvedPhone, agentId, agentName);
+
       return NextResponse.json({
         ok: true,
         via: "evolution",
+        autoCaught: caught.caught,
+        owner: caught.owner,
         wa_message_id: evo.wa_message_id,
         resolvedPhone,
         savedToSupabase: Boolean(saved.message || saved.conversation),

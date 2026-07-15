@@ -83,11 +83,44 @@ export function ManualWhatsAppBox({
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  type ThreadMsg = { id: string; body: string; created_at: string; direction: string; status?: string | null };
+  const [thread, setThread] = useState<ThreadMsg[]>([]);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const locale = language === "ar" ? "ar-EG" : "en-GB";
+
+  const loadThread = async (rawPhone: string) => {
+    const digits = String(rawPhone || "").replace(/\D/g, "");
+    if (digits.length < 8) {
+      setThread([]);
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ phone: digits });
+      if (brand) params.set("brand", brand);
+      const res = await fetch(`/api/whatsapp/history/messages?${params.toString()}`);
+      const json = await res.json();
+      if (json.ok) setThread(json.messages || []);
+    } catch {
+      /* ignore */
+    }
+  };
+
   useEffect(() => {
     if (defaultPhone) {
       setPhone(defaultPhone);
     }
   }, [defaultPhone]);
+
+  // Show the existing conversation for the typed number (if any).
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadThread(phone), 400);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, brand]);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ block: "end" });
+  }, [thread]);
 
   useEffect(() => {
     return () => {
@@ -172,6 +205,8 @@ export function ManualWhatsAppBox({
       });
       setMessage("");
       clearAttachment();
+      // Refresh the conversation so the just-sent message shows.
+      window.setTimeout(() => void loadThread(phone), 800);
     } catch (error: unknown) {
       setResult({
         type: "error",
@@ -216,6 +251,36 @@ export function ManualWhatsAppBox({
             className="mobile-input mobile-touch w-full rounded-xl border border-emerald-100 bg-white px-3 py-3 font-mono text-slate-900 outline-none transition focus:border-emerald-400"
           />
         </div>
+
+        {thread.length > 0 && (
+          <div className="rounded-xl border border-emerald-100 bg-white">
+            <p className="border-b border-emerald-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-700">
+              {language === "ar" ? "المحادثة" : "Conversation"} · {thread.length}
+            </p>
+            <div className="max-h-56 space-y-1.5 overflow-y-auto p-2.5">
+              {thread.map((m) => {
+                const out = String(m.direction || "").toLowerCase() !== "inbound";
+                return (
+                  <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-sm ${
+                        out
+                          ? "rounded-br-sm bg-emerald-600 text-white"
+                          : "rounded-bl-sm border border-slate-200 bg-slate-50 text-slate-800"
+                      }`}
+                    >
+                      <p className="whitespace-pre-wrap leading-5">{m.body}</p>
+                      <p className={`mt-0.5 text-[9px] ${out ? "text-emerald-100" : "text-slate-400"}`} dir="ltr">
+                        {new Date(m.created_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+              <div ref={threadEndRef} />
+            </div>
+          </div>
+        )}
 
         {attachment && (
           <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2">
