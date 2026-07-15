@@ -15,10 +15,10 @@ type QrState = {
   ownerJid: string | null;
 };
 
-const brands: { key: Brand; ar: string; en: string; flag: string; dial: string }[] = [
-  { key: "sanad", ar: "سند — مصر", en: "Sanad — Egypt", flag: "🇪🇬", dial: "20" },
-  { key: "birdie", ar: "بيردي — السعودية", en: "Birdie — KSA", flag: "🇸🇦", dial: "966" },
-  { key: "uae", ar: "الإمارات", en: "UAE", flag: "🇦🇪", dial: "971" },
+const brands: { key: Brand; ar: string; en: string; flag: string; dial: string; countryAr: string; countryEn: string }[] = [
+  { key: "sanad", ar: "سند — مصر", en: "Sanad — Egypt", flag: "🇪🇬", dial: "20", countryAr: "مصري", countryEn: "Egyptian" },
+  { key: "birdie", ar: "بيردي — السعودية", en: "Birdie — KSA", flag: "🇸🇦", dial: "966", countryAr: "سعودي", countryEn: "Saudi" },
+  { key: "uae", ar: "الإمارات", en: "UAE", flag: "🇦🇪", dial: "971", countryAr: "إماراتي", countryEn: "Emirati" },
 ];
 
 export function WhatsAppNumbersManager() {
@@ -370,7 +370,7 @@ export function WhatsAppNumbersManager() {
                 {proxyOpen[b.key] && (
                   <div className="mt-2 space-y-2">
                     <div className="grid grid-cols-[1fr_5rem] gap-2">
-                      <input value={pf.host} onChange={(e) => setPf({ host: e.target.value })} placeholder={t("host (بروكسي مصري)", "host (EG proxy)")} dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
+                      <input value={pf.host} onChange={(e) => setPf({ host: e.target.value })} placeholder={t(`host (بروكسي ${b.countryAr})`, `host (${b.countryEn} proxy)`)} dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
                       <input value={pf.port} onChange={(e) => setPf({ port: e.target.value.replace(/\D/g, "") })} placeholder="port" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -394,7 +394,7 @@ export function WhatsAppNumbersManager() {
                     </div>
                     {proxyMsg[b.key] && <p className="text-[11px] font-bold text-slate-500">{proxyMsg[b.key]}</p>}
                     <p className="text-[10px] text-slate-400">
-                      {t("استخدم بروكسي Residential/Mobile مصري ثابت (Sticky) — مش Datacenter.", "Use a STATIC Egyptian residential/mobile proxy (sticky) — not datacenter.")}
+                      {t(`استخدم بروكسي Residential/Mobile ${b.countryAr} ثابت (Sticky) — مش Datacenter.`, `Use a STATIC ${b.countryEn} residential/mobile proxy (sticky) — not datacenter.`)}
                     </p>
                   </div>
                 )}
