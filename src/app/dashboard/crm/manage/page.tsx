@@ -8,13 +8,16 @@ import {
   BriefcaseBusiness,
   Building2,
   CheckCircle2,
+  Download,
   Edit3,
+  FileSpreadsheet,
   Loader2,
   MessageCircle,
   Plus,
   RefreshCw,
   Send,
   Target,
+  Upload,
   UserRoundCheck,
   Users2,
   X,
@@ -160,6 +163,22 @@ const moduleConfigs: ModuleConfig[] = [
   },
 ];
 
+/** Agents that own SuiteCRM records (have an assigned_user_id) — bulk leads go to one of them. */
+const LEAD_ASSIGN_AGENTS = [
+  { username: "m_5000", label: "Noura Raafat — Birdie KSA" },
+  { username: "m_4058", label: "Mariam Mohamed — Sanad EGY" },
+  { username: "m_748", label: "Esraa Ahmed — Sanad EGY" },
+];
+
+type ImportRow = Record<string, unknown>;
+type ImportResult = {
+  created: number;
+  skipped: number;
+  failed: number;
+  total: number;
+  errors?: Array<{ row: number; message: string }>;
+};
+
 const accentClasses: Record<string, string> = {
   cyan: "border-cyan-300/30 bg-cyan-500/10 text-cyan-100",
   emerald: "border-emerald-300/30 bg-emerald-500/10 text-emerald-100",
@@ -216,6 +235,16 @@ export default function CrmManagePage() {
   const [whatsAppRecord, setWhatsAppRecord] = useState<CrmRecord | null>(null);
   const [whatsAppMessage, setWhatsAppMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+
+  // ── Bulk leads import (Excel) ──
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importRows, setImportRows] = useState<ImportRow[]>([]);
+  const [importFileName, setImportFileName] = useState("");
+  const [importAgent, setImportAgent] = useState(LEAD_ASSIGN_AGENTS[0].username);
+  const [importError, setImportError] = useState("");
+  const [isParsing, setIsParsing] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const activeConfig =
     moduleConfigs.find((config) => config.key === activeModule) || moduleConfigs[0];
@@ -401,6 +430,95 @@ export default function CrmManagePage() {
     }
   }
 
+  function openImport() {
+    setImportRows([]);
+    setImportFileName("");
+    setImportError("");
+    setImportResult(null);
+    setIsImportOpen(true);
+  }
+
+  async function parseImportFile(file: File) {
+    setImportError("");
+    setImportResult(null);
+    setImportRows([]);
+    setImportFileName(file.name);
+    setIsParsing(true);
+
+    try {
+      const XLSX = await import("xlsx");
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error("الملف لا يحتوي على أي ورقة عمل.");
+      const sheet = workbook.Sheets[firstSheet];
+      const rows = XLSX.utils.sheet_to_json<ImportRow>(sheet, { defval: "", raw: false });
+      const cleaned = rows.filter((row) =>
+        Object.values(row).some((value) => String(value ?? "").trim() !== ""),
+      );
+      if (!cleaned.length) throw new Error("لم يتم العثور على صفوف بيانات في الملف.");
+      setImportRows(cleaned);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "تعذّر قراءة الملف.";
+      setImportError(message);
+    } finally {
+      setIsParsing(false);
+    }
+  }
+
+  async function submitImport() {
+    if (!importRows.length) return;
+    setIsImporting(true);
+    setImportError("");
+    setImportResult(null);
+
+    try {
+      const response = await fetch("/api/crm/leads/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows: importRows, agentUsername: importAgent }),
+      });
+      const payload = (await response.json()) as ImportResult & { ok: boolean; message?: string };
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.message || "تعذّر استيراد الليدز.");
+      }
+
+      setImportResult({
+        created: payload.created,
+        skipped: payload.skipped,
+        failed: payload.failed,
+        total: payload.total,
+        errors: payload.errors,
+      });
+      setStatusMessage(`تم استيراد ${payload.created} ليد بنجاح إلى الـ CRM.`);
+      void fetchModule("leads");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "تعذّر استيراد الليدز.";
+      setImportError(message);
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  async function downloadTemplate() {
+    const XLSX = await import("xlsx");
+    const sample = [
+      {
+        "الاسم": "أحمد محمد",
+        "الرقم": "01000000000",
+        "المدينة": "الرياض",
+        "المصدر": "حملة",
+        "الحالة": "New",
+        "ملاحظات": "مهتم بالمنتج",
+      },
+    ];
+    const sheet = XLSX.utils.json_to_sheet(sample);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
+    XLSX.writeFile(workbook, "leads-template.xlsx");
+  }
+
   return (
     <div className="space-y-6 text-slate-100">
       <section className="relative overflow-hidden rounded-3xl border border-cyan-300/20 bg-slate-950/80 p-6 shadow-[0_0_70px_rgba(34,211,238,0.12)] backdrop-blur-2xl">
@@ -510,7 +628,7 @@ export default function CrmManagePage() {
         </div>
 
         <div className="overflow-hidden rounded-3xl border border-white/10 bg-slate-950/70">
-          <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-300">
                 {activeConfig.label} Data Grid
@@ -519,7 +637,19 @@ export default function CrmManagePage() {
                 {activeConfig.label} Records
               </h2>
             </div>
-            {isLoading && <Loader2 className="h-5 w-5 animate-spin text-cyan-200" />}
+            <div className="flex items-center gap-3">
+              {isLoading && <Loader2 className="h-5 w-5 animate-spin text-cyan-200" />}
+              {activeModule === "leads" && (
+                <button
+                  type="button"
+                  onClick={openImport}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-amber-300/35 bg-amber-500/15 px-4 py-2.5 text-sm font-black text-amber-100 transition hover:bg-amber-500/25"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  استيراد ليدز من Excel
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -700,6 +830,172 @@ export default function CrmManagePage() {
               <Send className="h-4 w-4" />
               Send WhatsApp Message
             </button>
+          </div>
+        </motion.div>
+      )}
+
+      {isImportOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          dir="rtl"
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isImporting) setIsImportOpen(false);
+          }}
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-300/25 bg-slate-950/95 p-6 shadow-[0_0_80px_rgba(245,158,11,0.18)]">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-300">
+                  Bulk Leads Import
+                </p>
+                <h3 className="mt-2 text-2xl font-black text-white">استيراد ليدز من ملف Excel</h3>
+                <p className="mt-1 text-sm text-slate-400">
+                  ارفع شيت فيه أعمدة زي: الاسم · الرقم · المدينة · المصدر · الحالة · ملاحظات
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isImporting && setIsImportOpen(false)}
+                className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void downloadTemplate()}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/[0.08]"
+              >
+                <Download className="h-4 w-4" />
+                تحميل قالب جاهز
+              </button>
+            </div>
+
+            <label className="text-sm font-bold text-slate-200">
+              الأجنت المسؤول عن الليدز
+              <select
+                value={importAgent}
+                onChange={(event) => setImportAgent(event.target.value)}
+                disabled={isImporting}
+                className="mt-2 w-full rounded-2xl border border-amber-300/20 bg-slate-950/80 px-4 py-3 text-slate-100 outline-none transition focus:border-amber-300/60"
+              >
+                {LEAD_ASSIGN_AGENTS.map((agent) => (
+                  <option key={agent.username} value={agent.username}>
+                    {agent.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-300/30 bg-amber-500/[0.05] px-4 py-8 text-center transition hover:bg-amber-500/[0.1]">
+              <Upload className="h-7 w-7 text-amber-200" />
+              <span className="text-sm font-bold text-amber-100">
+                {importFileName || "اختر ملف Excel (.xlsx / .xls / .csv)"}
+              </span>
+              <span className="text-xs text-slate-400">اضغط هنا لاختيار الملف</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                disabled={isImporting}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void parseImportFile(file);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+
+            {isParsing && (
+              <p className="mt-4 inline-flex items-center gap-2 text-sm text-amber-200">
+                <Loader2 className="h-4 w-4 animate-spin" /> جارٍ قراءة الملف...
+              </p>
+            )}
+
+            {importError && (
+              <div className="mt-4 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-100">
+                {importError}
+              </div>
+            )}
+
+            {importRows.length > 0 && !importResult && (
+              <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                <p className="text-sm font-black text-white">
+                  تم العثور على {importRows.length} صف — معاينة أول {Math.min(5, importRows.length)}:
+                </p>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[420px] text-right text-xs">
+                    <thead className="text-slate-400">
+                      <tr>
+                        {Object.keys(importRows[0]).slice(0, 6).map((key) => (
+                          <th key={key} className="px-2 py-1 font-bold">{key}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importRows.slice(0, 5).map((row, index) => (
+                        <tr key={index} className="border-t border-white/10 text-slate-200">
+                          {Object.keys(importRows[0]).slice(0, 6).map((key) => (
+                            <td key={key} className="px-2 py-1">{String(row[key] ?? "")}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {importResult && (
+              <div className="mt-4 rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4 text-sm text-emerald-100">
+                <p className="font-black">تمّت العملية ✅</p>
+                <p className="mt-1">
+                  تم إضافة <b>{importResult.created}</b> ليد ·
+                  تم تخطي <b>{importResult.skipped}</b> (صفوف فاضية) ·
+                  فشل <b>{importResult.failed}</b> · الإجمالي {importResult.total}
+                </p>
+                {importResult.errors && importResult.errors.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 pr-5 text-xs text-rose-200">
+                    {importResult.errors.map((err, index) => (
+                      <li key={index}>صف {err.row}: {err.message}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 flex gap-3">
+              {!importResult ? (
+                <button
+                  type="button"
+                  onClick={() => void submitImport()}
+                  disabled={!importRows.length || isImporting || isParsing}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-300/35 bg-amber-500/15 px-5 py-3 font-black text-amber-100 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isImporting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> جارٍ الاستيراد...
+                    </>
+                  ) : (
+                    <>
+                      <FileSpreadsheet className="h-4 w-4" /> استيراد {importRows.length || ""} ليد إلى الـ CRM
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsImportOpen(false)}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-5 py-3 font-black text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> تم
+                </button>
+              )}
+            </div>
           </div>
         </motion.div>
       )}
