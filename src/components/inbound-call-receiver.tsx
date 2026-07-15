@@ -82,22 +82,8 @@ const sessionMediaOptions = {
   iceGatheringTimeout: 500,
 };
 
-const M5000_EXTENSION = "1010";
-const M5000_DEFAULT_WS_URL = "wss://pbx-ksa.birdieksa.com/ws";
-const M5000_REQUIRED_DOMAIN = "5.9.246.221";
-const M5000_SECRET_ERROR =
-  "SIP secret is missing for extension 1010. Set NEXT_PUBLIC_SIP_SECRET_1010 in Vercel and redeploy.";
-
-const m5000Config = {
-  websocketServers: (
-    process.env.NEXT_PUBLIC_FREEPBX_WS_URL ||
-    M5000_DEFAULT_WS_URL
-  )
-    .split(",")
-    .map((server) => server.trim())
-    .filter(Boolean),
-  domain: process.env.NEXT_PUBLIC_FREEPBX_SIP_DOMAIN || M5000_REQUIRED_DOMAIN,
-};
+// m_5000 (Birdie/KSA) SIP extension on the shared local PBX (10.10.2.11).
+const M5000_EXTENSION = "60";
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
@@ -115,12 +101,12 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "REMOVED",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "REMOVED",
   "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "REMOVED",
-  [M5000_EXTENSION]: process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "REMOVED",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "REMOVED",
   "518": process.env.NEXT_PUBLIC_SIP_SECRET_518 || "REMOVED",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "REMOVED",
   "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "REMOVED",
+  "60": process.env.NEXT_PUBLIC_SIP_SECRET_60 || "REMOVED",
 };
 
 function getMappedExtensionFromUsername() {
@@ -147,7 +133,10 @@ function shouldUseBirdieWorkspace() {
 }
 
 function getSipConnectionConfig() {
-  return shouldUseBirdieWorkspace() ? m5000Config : defaultConfig;
+  // m_5000 (Birdie/KSA) now uses the SAME local-PBX connection as m_4058:
+  // signaling over wss.megatrust.live (Cloudflare Tunnel), audio over VPN to 10.10.2.11.
+  // The old remote-PBX config (m5000Config / 5.9.246.221) is retired.
+  return defaultConfig;
 }
 
 function getStoredExtension() {
@@ -213,39 +202,11 @@ function emitOutboundCallState(detail: {
   );
 }
 
-function validateM5000SipConfig(extension: string, connectionConfig: typeof m5000Config) {
-  if (!shouldUseBirdieWorkspace()) {
-    return null;
-  }
-
-  const secret = process.env.NEXT_PUBLIC_SIP_SECRET_1010 || "";
-  const websocketUrl = connectionConfig.websocketServers[0] || "";
-  const secretExists = secret.length > 0;
-
-  console.info("[InboundCallReceiver] m_5000 SIP config", {
-    extension,
-    websocketUrl,
-    sipDomain: connectionConfig.domain,
-    secretExists,
-    secretLength: secret.length,
-  });
-
-  if (extension !== M5000_EXTENSION) {
-    return `SIP extension must be ${M5000_EXTENSION} for m_5000.`;
-  }
-
-  if (connectionConfig.domain !== M5000_REQUIRED_DOMAIN) {
-    return `SIP domain must be ${M5000_REQUIRED_DOMAIN} for m_5000.`;
-  }
-
-  if (!websocketUrl) {
-    return "SIP websocket URL is missing for m_5000.";
-  }
-
-  if (!secretExists) {
-    return M5000_SECRET_ERROR;
-  }
-
+function validateM5000SipConfig(extension: string, connectionConfig: typeof defaultConfig) {
+  // m_5000 now shares m_4058's local-PBX config; no Birdie-specific enforcement.
+  // The generic secret check in registerAgent covers a missing password.
+  void extension;
+  void connectionConfig;
   return null;
 }
 
