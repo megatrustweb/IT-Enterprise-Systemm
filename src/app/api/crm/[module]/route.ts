@@ -25,6 +25,8 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       Math.max(Number(_request.nextUrl.searchParams.get("limit") ?? 100), 1),
       500,
     );
+    // Admin CRM hub passes all=true to see every record (unscoped). Agents stay scoped.
+    const showAll = _request.nextUrl.searchParams.get("all") === "true";
     const assignedUserId = resolveSuiteCrmAssignedUserId(
       _request.headers.get("x-ops-username") ||
         _request.nextUrl.searchParams.get("agent") ||
@@ -32,7 +34,9 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       _request.headers.get("x-suitecrm-user-id") ||
         _request.nextUrl.searchParams.get("suiteCrmUserId"),
     );
-    const result = await fetchCrmDbModule(module, limit, { assignedUserId });
+    const result = showAll
+      ? await fetchCrmDbModule(module, limit, {})
+      : await fetchCrmDbModule(module, limit, { assignedUserId });
 
     return NextResponse.json({
       ok: true,
