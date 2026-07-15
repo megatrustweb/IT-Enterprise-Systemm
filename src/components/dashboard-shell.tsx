@@ -1937,7 +1937,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           <InboundCallReceiver
             showPanel={false}
             incomingEnabled={!isCallCenterEgyOnlyUser || isLightWorkspacePage}
-            suppressCallModal={isLightWorkspacePage}
+            suppressCallModal={false}
             inboundModalVariant={isLightWorkspacePage ? "light" : "dark"}
           />
           {children}
