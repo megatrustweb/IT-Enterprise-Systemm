@@ -57,3 +57,35 @@ export async function autoCatchOwner(
 
   return { caught: true, owner: agent.username };
 }
+
+/**
+ * Given a batch of phones, return only those OWNED (assigned) by this agent.
+ * Used to scope the WhatsApp popup/notifications to the agent's own numbers.
+ */
+export async function filterPhonesOwnedByAgent(
+  agentUsername: string | null | undefined,
+  phones: string[],
+): Promise<Set<string>> {
+  const username = String(agentUsername || "").trim().toLowerCase();
+  if (!username || !phones.length) return new Set();
+
+  const supabase = admin();
+  if (!supabase) return new Set();
+
+  const normalized = Array.from(
+    new Set(
+      phones
+        .map((p) => normalizeWhatsAppPhone(String(p || "")) || String(p || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  if (!normalized.length) return new Set();
+
+  const { data } = await supabase
+    .from("customer_owners")
+    .select("customer_phone")
+    .eq("owner_username", username)
+    .in("customer_phone", normalized);
+
+  return new Set((data || []).map((row) => String((row as { customer_phone: string }).customer_phone)));
+}

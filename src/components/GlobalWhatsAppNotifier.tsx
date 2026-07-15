@@ -293,10 +293,20 @@ export function GlobalWhatsAppNotifier() {
 
     async function pollInbound() {
       try {
+        // On a call-center page (scoped agent), only receive popups for numbers
+        // assigned to this agent — pass owner=<username> so the server filters.
+        const agentUsername =
+          (typeof window !== "undefined"
+            ? window.localStorage.getItem("ops_matrix_username")
+            : ""
+          )?.trim().toLowerCase() || "";
+        const ownerParam =
+          brand && agentUsername ? `&owner=${encodeURIComponent(agentUsername)}` : "";
+
         const response = await fetch(
           `/api/whatsapp/inbound/latest?since=${encodeURIComponent(lastSeenAtRef.current)}${
             brand ? `&brand=${encodeURIComponent(brand)}` : ""
-          }`,
+          }${ownerParam}`,
           { cache: "no-store" },
         );
 

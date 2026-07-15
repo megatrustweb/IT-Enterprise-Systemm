@@ -16,6 +16,7 @@ import {
   normalizeWhatsAppPhone,
   type WhatsAppMessageRow,
 } from "@/lib/whatsappPhoneUtils";
+import { filterPhonesOwnedByAgent } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -126,6 +127,8 @@ export async function GET(req: Request) {
     const brand = url.searchParams.get("brand")
       ? normalizeCallCenterBrand(url.searchParams.get("brand"))
       : null;
+    // When set, only surface messages from phones OWNED (assigned) by this agent.
+    const owner = String(url.searchParams.get("owner") || "").trim().toLowerCase() || null;
 
     if (!skipSync) {
       await syncInboundFromGateway(since);
@@ -158,12 +161,23 @@ export async function GET(req: Request) {
       mappingTable,
     );
 
-    const messages = mergeInboundMessages(
+    let messages = mergeInboundMessages(
       conversationRows,
       inboundRows,
       lidToPhone,
       conversationByLid,
     );
+
+    // Ownership scoping: an agent only sees popups for numbers assigned to them.
+    if (owner) {
+      const ownedSet = await filterPhonesOwnedByAgent(
+        owner,
+        messages.map((m) => m.customer_phone),
+      );
+      messages = messages.filter((m) =>
+        ownedSet.has(normalizeWhatsAppPhone(m.customer_phone) || m.customer_phone),
+      );
+    }
 
     return NextResponse.json({
       ok: true,
