@@ -717,6 +717,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [userRole, setUserRole] = useState<string | null>(null);
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [sessionUsername, setSessionUsername] = useState<string | null>(null);
+  const [dbAllowedPaths, setDbAllowedPaths] = useState<string[]>([]);
   const [displayName, setDisplayName] = useState("MegaMatrix User");
   const [displayTitle, setDisplayTitle] = useState("Ops Session");
   const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
@@ -744,6 +745,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     setUserRole(storedRole);
     setEmployeeId(storedEmployeeId);
     setSessionUsername(storedUsername);
+    // DB-driven allowed paths (set at login from call_center_agents). Lets new
+    // agents get their pages automatically without editing the hardcoded lists.
+    try {
+      const stored = localStorage.getItem("ops_matrix_allowed_paths");
+      setDbAllowedPaths(stored ? (JSON.parse(stored) as string[]) : []);
+    } catch {
+      setDbAllowedPaths([]);
+    }
     setIsAuthorized(true);
   }, [router]);
 
@@ -761,7 +770,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     !isAdminUser && sessionUsername && callCenterCrmManagerUsernames.includes(sessionUsername),
   );
   const isM2031ItUser = !isAdminUser && sessionUsername === "m_2031";
-  const currentAllowedPaths = isAdminUser
+  // A DB-registered agent whose paths come from call_center_agents (not hardcoded).
+  const isDbAgent = !isAdminUser && dbAllowedPaths.length > 0;
+  const hardcodedAllowedPaths = isAdminUser
     ? adminAllowedPaths
     : isCallCenterCrmManagerUser
     ? callCenterCrmManagerAllowedPaths
@@ -776,6 +787,10 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       : effectiveUserRole === "it_staff"
         ? itStaffAllowedPaths
         : [];
+  // Merge hardcoded + DB paths (DB paths let newly-onboarded agents in).
+  const currentAllowedPaths = Array.from(
+    new Set([...hardcodedAllowedPaths, ...(isAdminUser ? [] : dbAllowedPaths)]),
+  );
 
   useEffect(() => {
     if (!isAuthorized || !isKnownItUsername) return;
@@ -808,6 +823,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     }
   }, [isAuthorized, isCallCenterCrmManagerUser, pathname, router]);
 
+  // DB-registered agents: enforce their own allowed paths from call_center_agents.
+  useEffect(() => {
+    if (!isAuthorized || !isDbAgent || !currentAllowedPaths.length) return;
+    if (pathname === "/" || !isDashboardPathAllowed(pathname, currentAllowedPaths)) {
+      router.replace(currentAllowedPaths[0]);
+    }
+  }, [isAuthorized, isDbAgent, currentAllowedPaths, pathname, router]);
+
   useEffect(() => {
     if (
       !isAuthorized ||
@@ -815,7 +838,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       isKnownItUsername ||
       isM5000AgentUser ||
       isCallCenterEgyOnlyUser ||
-      isCallCenterCrmManagerUser
+      isCallCenterCrmManagerUser ||
+      isDbAgent
     ) return;
 
     if (pathname !== "/dashboard/support") {
@@ -826,6 +850,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     isAuthorized,
     isCallCenterCrmManagerUser,
     isCallCenterEgyOnlyUser,
+    isDbAgent,
     isKnownItUsername,
     isM5000AgentUser,
     pathname,

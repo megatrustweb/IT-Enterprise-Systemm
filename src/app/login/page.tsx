@@ -458,6 +458,33 @@ export default function LoginPage() {
         localStorage.removeItem("ops_matrix_cloud_extension");
       }
 
+      // DB-registered agent config (call_center_agents) → drives access + SIP
+      // so newly-onboarded agents work without editing hardcoded lists.
+      const { data: agentRow } = await supabase
+        .from("call_center_agents")
+        .select("allowed_paths, role, brand, sip_extension, suitecrm_user_id")
+        .eq("username", normalizedUsername)
+        .maybeSingle();
+
+      const dbAllowedPaths: string[] = Array.isArray(agentRow?.allowed_paths)
+        ? (agentRow!.allowed_paths as string[])
+        : [];
+      if (dbAllowedPaths.length) {
+        localStorage.setItem("ops_matrix_allowed_paths", JSON.stringify(dbAllowedPaths));
+      } else {
+        localStorage.removeItem("ops_matrix_allowed_paths");
+      }
+      if (agentRow?.sip_extension) {
+        localStorage.setItem("ops_matrix_sip_extension", String(agentRow.sip_extension));
+        localStorage.setItem("it_webrtc_inbound_extension", String(agentRow.sip_extension));
+      }
+      if (agentRow?.suitecrm_user_id) {
+        localStorage.setItem("ops_matrix_suitecrm_user_id", String(agentRow.suitecrm_user_id));
+      }
+      if (agentRow?.brand) {
+        localStorage.setItem("ops_matrix_brand", String(agentRow.brand));
+      }
+
       const itHomePath =
         isKnownItUsername && (normalizedUsername as ItUsername) === "m_2031"
           ? "/dashboard/support"
@@ -468,7 +495,9 @@ export default function LoginPage() {
           ? "/dashboard/crm"
           : isITStaff
             ? itHomePath
-            : "/dashboard/support",
+            : dbAllowedPaths.length
+              ? dbAllowedPaths[0]
+              : "/dashboard/support",
       );
     }, 450);
   };

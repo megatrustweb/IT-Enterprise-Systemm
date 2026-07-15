@@ -39,17 +39,24 @@ function getSupabaseAdmin(): SupabaseClient | null {
 
 /** Default dashboard paths granted to a call-center agent by role. */
 export function defaultAllowedPathsForRole(role: AgentRole): string[] {
-  const agentPaths = ["/dashboard/agent", "/dashboard/crm/omnichannel-inbox"];
+  const agentPaths = [
+    "/dashboard/agent-desk",
+    "/dashboard/call-center-egy",
+    "/dashboard/crm/omnichannel-inbox",
+  ];
   if (role === "manager") {
     return [
       "/dashboard/call-center",
-      "/dashboard/agent",
+      "/dashboard/agent-desk",
       "/dashboard/crm",
       "/dashboard/crm/manage",
       "/dashboard/crm/call-center-sim",
       "/dashboard/crm/call-center-egy-users",
       "/dashboard/crm/call-center-ksa-users",
       "/dashboard/crm/omnichannel-inbox",
+      "/dashboard/crm/call-center-agents",
+      "/dashboard/crm/campaigns",
+      "/dashboard/crm/whatsapp-numbers",
     ];
   }
   if (role === "supervisor") {
