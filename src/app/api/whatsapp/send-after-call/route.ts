@@ -9,6 +9,7 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { isEvolutionConfigured, resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
+import { claimAfterCallOnce } from "@/lib/whatsapp-after-call-once";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +59,22 @@ export async function POST(req: Request) {
       if (!rate.allowed && rate.reason === "daily_cap") {
         return NextResponse.json({ ok: false, error: "daily cap reached", reason: "daily_cap" }, { status: 429 });
       }
+
+      // Sanad: send the auto after-call message only ONCE per number (first call).
+      // Repeat calls to the same number are skipped to avoid messaging non-WhatsApp
+      // numbers over and over (anti-ban / anti-flood).
+      if (workspaceBrand === "sanad") {
+        const claim = await claimAfterCallOnce(normalizedPhone, "sanad");
+        if (claim.status === "already_sent") {
+          return NextResponse.json({
+            ok: true,
+            skipped: true,
+            reason: "already_sent_once",
+            brand: workspaceBrand,
+          });
+        }
+      }
+
       const evo = await sendEvolutionText(evoInstance, normalizedPhone, sentMessage);
       if (!evo.ok) {
         return NextResponse.json({ ok: false, error: evo.error || "send failed", via: "evolution" }, { status: evo.status || 502 });
