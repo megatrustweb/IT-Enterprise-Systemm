@@ -9,6 +9,7 @@ import {
   FileText,
   Headphones,
   KeyRound,
+  MessagesSquare,
   Package,
   PhoneCall,
   Settings,
@@ -29,6 +30,7 @@ type IconKey =
   | "file"
   | "headphones"
   | "key"
+  | "messages"
   | "monitoring"
   | "phone"
   | "shield"
@@ -59,6 +61,7 @@ const iconMap = {
   file: FileText,
   headphones: Headphones,
   key: KeyRound,
+  messages: MessagesSquare,
   monitoring: Activity,
   phone: PhoneCall,
   shield: ShieldCheck,

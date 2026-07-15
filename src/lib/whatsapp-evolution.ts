@@ -1,0 +1,122 @@
+/**
+ * Evolution API integration (the "new" WhatsApp system, one instance per number).
+ * Instances are named by brand: sanad / birdie / uae.
+ */
+
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
+
+const BRAND_INSTANCE: Record<string, string> = {
+  sanad: "sanad",
+  birdie: "birdie",
+  uae: "uae",
+};
+
+export function brandToInstance(brand?: CallCenterBrand | string | null): string | null {
+  const key = String(brand || "").trim().toLowerCase();
+  return BRAND_INSTANCE[key] || null;
+}
+
+function evoConfig() {
+  const base = (process.env.EVOLUTION_API_BASE || "").replace(/\/+$/, "");
+  const key = process.env.EVOLUTION_API_KEY || "";
+  return { base, key };
+}
+
+export function isEvolutionConfigured() {
+  const { base, key } = evoConfig();
+  return Boolean(base && key);
+}
+
+async function evoFetch(path: string, init?: RequestInit) {
+  const { base, key } = evoConfig();
+  if (!base || !key) return { ok: false, status: 500, json: null as Record<string, unknown> | null };
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { apikey: key, "Content-Type": "application/json", ...(init?.headers || {}) },
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => null);
+  return { ok: res.ok, status: res.status, json: json as Record<string, unknown> | null };
+}
+
+/** True when the brand's Evolution instance exists and is connected. */
+export async function isInstanceOpen(instance: string): Promise<boolean> {
+  const res = await evoFetch(`/instance/connectionState/${instance}`);
+  const state = (res.json as { instance?: { state?: string } } | null)?.instance?.state;
+  return state === "open";
+}
+
+export type EvolutionSendResult = {
+  ok: boolean;
+  wa_message_id: string | null;
+  error?: string;
+  status?: number;
+};
+
+function extractMessageId(json: Record<string, unknown> | null): string | null {
+  const key = (json?.key as { id?: string } | undefined) || undefined;
+  return key?.id || (json?.id as string) || null;
+}
+
+/** Send a text message through Evolution. `number` = digits with country code. */
+export async function sendEvolutionText(
+  instance: string,
+  number: string,
+  text: string,
+): Promise<EvolutionSendResult> {
+  const digits = String(number || "").replace(/\D/g, "");
+  if (!digits) return { ok: false, wa_message_id: null, error: "Invalid number" };
+
+  const res = await evoFetch(`/message/sendText/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({ number: digits, text }),
+  });
+
+  if (!res.ok) {
+    const msg =
+      (res.json?.message as string) ||
+      (res.json?.error as string) ||
+      `Evolution send failed (${res.status})`;
+    return { ok: false, wa_message_id: null, error: msg, status: res.status };
+  }
+  return { ok: true, wa_message_id: extractMessageId(res.json) };
+}
+
+/** Send media (base64) through Evolution. */
+export async function sendEvolutionMedia(
+  instance: string,
+  number: string,
+  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string },
+): Promise<EvolutionSendResult> {
+  const digits = String(number || "").replace(/\D/g, "");
+  if (!digits) return { ok: false, wa_message_id: null, error: "Invalid number" };
+
+  const mediatype = params.mimeType.startsWith("image/")
+    ? "image"
+    : params.mimeType.startsWith("video/")
+      ? "video"
+      : params.mimeType.startsWith("audio/")
+        ? "audio"
+        : "document";
+
+  const res = await evoFetch(`/message/sendMedia/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({
+      number: digits,
+      mediatype,
+      mimetype: params.mimeType,
+      media: params.mediaBase64,
+      fileName: params.filename || "attachment",
+      caption: params.caption || undefined,
+    }),
+  });
+
+  if (!res.ok) {
+    const msg =
+      (res.json?.message as string) ||
+      (res.json?.error as string) ||
+      `Evolution media send failed (${res.status})`;
+    return { ok: false, wa_message_id: null, error: msg, status: res.status };
+  }
+  return { ok: true, wa_message_id: extractMessageId(res.json) };
+}

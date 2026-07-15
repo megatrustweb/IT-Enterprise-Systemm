@@ -1,0 +1,157 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { normalizeAgentUsername } from "@/lib/agent-username";
+
+export type AgentBrand = "sanad" | "birdie" | "uae";
+export type AgentRegion = "egypt" | "ksa" | "uae";
+export type AgentRole = "agent" | "supervisor" | "manager";
+export type AgentStatus = "active" | "paused";
+
+export type CallCenterAgentRecord = {
+  username: string;
+  display_name: string;
+  email: string | null;
+  employee_id: string | null;
+  region: AgentRegion | null;
+  brand: AgentBrand | null;
+  sip_extension: string | null;
+  suitecrm_user_id: string | null;
+  suitecrm_aliases: string[];
+  role: AgentRole;
+  allowed_paths: string[];
+  status: AgentStatus;
+  notes: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+const AGENT_COLUMNS =
+  "username, display_name, email, employee_id, region, brand, sip_extension, suitecrm_user_id, suitecrm_aliases, role, allowed_paths, status, notes, created_at, updated_at";
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+/** Default dashboard paths granted to a call-center agent by role. */
+export function defaultAllowedPathsForRole(role: AgentRole): string[] {
+  const agentPaths = ["/dashboard/agent", "/dashboard/crm/omnichannel-inbox"];
+  if (role === "manager") {
+    return [
+      "/dashboard/call-center",
+      "/dashboard/agent",
+      "/dashboard/crm",
+      "/dashboard/crm/manage",
+      "/dashboard/crm/call-center-sim",
+      "/dashboard/crm/call-center-egy-users",
+      "/dashboard/crm/call-center-ksa-users",
+      "/dashboard/crm/omnichannel-inbox",
+    ];
+  }
+  if (role === "supervisor") {
+    return [...agentPaths, "/dashboard/call-center"];
+  }
+  return agentPaths;
+}
+
+function normalizeRecord(row: Record<string, unknown>): CallCenterAgentRecord {
+  return {
+    username: String(row.username || ""),
+    display_name: String(row.display_name || ""),
+    email: (row.email as string) ?? null,
+    employee_id: (row.employee_id as string) ?? null,
+    region: (row.region as AgentRegion) ?? null,
+    brand: (row.brand as AgentBrand) ?? null,
+    sip_extension: (row.sip_extension as string) ?? null,
+    suitecrm_user_id: (row.suitecrm_user_id as string) ?? null,
+    suitecrm_aliases: Array.isArray(row.suitecrm_aliases) ? (row.suitecrm_aliases as string[]) : [],
+    role: (row.role as AgentRole) ?? "agent",
+    allowed_paths: Array.isArray(row.allowed_paths) ? (row.allowed_paths as string[]) : [],
+    status: (row.status as AgentStatus) ?? "active",
+    notes: (row.notes as string) ?? null,
+    created_at: row.created_at as string | undefined,
+    updated_at: row.updated_at as string | undefined,
+  };
+}
+
+export async function listAgents(params?: { brand?: AgentBrand | null; activeOnly?: boolean }) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured" } };
+
+  let query = supabase.from("call_center_agents").select(AGENT_COLUMNS).order("display_name");
+  if (params?.brand) query = query.eq("brand", params.brand);
+  if (params?.activeOnly) query = query.eq("status", "active");
+
+  const { data, error } = await query;
+  if (error) return { data: null, error };
+  return { data: (data || []).map(normalizeRecord), error: null };
+}
+
+export async function getAgentByUsername(username: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured" } };
+
+  const { data, error } = await supabase
+    .from("call_center_agents")
+    .select(AGENT_COLUMNS)
+    .eq("username", normalizeAgentUsername(username))
+    .maybeSingle();
+
+  if (error) return { data: null, error };
+  return { data: data ? normalizeRecord(data) : null, error: null };
+}
+
+export type UpsertAgentInput = {
+  username: string;
+  display_name: string;
+  email?: string | null;
+  employee_id?: string | null;
+  region?: AgentRegion | null;
+  brand?: AgentBrand | null;
+  sip_extension?: string | null;
+  suitecrm_user_id?: string | null;
+  suitecrm_aliases?: string[];
+  role?: AgentRole;
+  allowed_paths?: string[];
+  status?: AgentStatus;
+  notes?: string | null;
+};
+
+export async function upsertAgent(input: UpsertAgentInput) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured" } };
+
+  const username = normalizeAgentUsername(input.username);
+  if (!username) return { data: null, error: { message: "username is required" } };
+
+  const role: AgentRole = input.role ?? "agent";
+  const row = {
+    username,
+    display_name: input.display_name?.trim() || username,
+    email: input.email ?? null,
+    employee_id: input.employee_id ?? null,
+    region: input.region ?? null,
+    brand: input.brand ?? null,
+    sip_extension: input.sip_extension?.trim() || null,
+    suitecrm_user_id: input.suitecrm_user_id ?? null,
+    suitecrm_aliases: input.suitecrm_aliases ?? [],
+    role,
+    allowed_paths: input.allowed_paths ?? defaultAllowedPathsForRole(role),
+    status: input.status ?? "active",
+    notes: input.notes ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase
+    .from("call_center_agents")
+    .upsert(row, { onConflict: "username" })
+    .select(AGENT_COLUMNS)
+    .single();
+
+  if (error) return { data: null, error };
+  return { data: normalizeRecord(data), error: null };
+}

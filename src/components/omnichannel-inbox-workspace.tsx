@@ -1,0 +1,591 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AtSign,
+  CheckCheck,
+  Facebook,
+  Filter,
+  Globe,
+  Inbox,
+  Instagram,
+  Loader2,
+  MessageCircle,
+  MessagesSquare,
+  Paperclip,
+  Phone,
+  RefreshCw,
+  Search,
+  Send,
+  Send as TelegramIcon,
+  Sparkles,
+  StickyNote,
+  User2,
+  UserCheck,
+  Users2,
+} from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
+
+/* -------------------------------------------------------------------------- */
+/*  Types                                                                     */
+/* -------------------------------------------------------------------------- */
+
+type Channel = "whatsapp" | "messenger" | "instagram" | "telegram" | "webchat" | "email";
+
+type InboxConversation = {
+  phone: string;
+  customer_name: string | null;
+  last_message: string;
+  last_message_at: string | null;
+  unread_count: number;
+  status: string;
+  owner_username: string | null;
+  owner_name: string | null;
+  line_brand: string | null;
+};
+
+type ThreadMessage = {
+  id: string;
+  body: string;
+  created_at: string;
+  direction: string;
+  status?: string | null;
+};
+
+type LocalNote = { id: string; body: string; at: string; author: string };
+
+type SessionUser = { username: string; displayName: string; seeAll: boolean };
+
+/* -------------------------------------------------------------------------- */
+/*  Channel metadata (WhatsApp live; others are placeholders)                 */
+/* -------------------------------------------------------------------------- */
+
+const channelMeta: Record<Channel, { label: string; icon: React.ComponentType<{ className?: string }>; dot: string; badge: string }> = {
+  whatsapp: { label: "WhatsApp", icon: MessageCircle, dot: "bg-emerald-500", badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  messenger: { label: "Messenger", icon: Facebook, dot: "bg-blue-500", badge: "border-blue-200 bg-blue-50 text-blue-700" },
+  instagram: { label: "Instagram", icon: Instagram, dot: "bg-pink-500", badge: "border-pink-200 bg-pink-50 text-pink-700" },
+  telegram: { label: "Telegram", icon: TelegramIcon, dot: "bg-sky-500", badge: "border-sky-200 bg-sky-50 text-sky-700" },
+  webchat: { label: "Web Chat", icon: Globe, dot: "bg-violet-500", badge: "border-violet-200 bg-violet-50 text-violet-700" },
+  email: { label: "Email", icon: AtSign, dot: "bg-amber-500", badge: "border-amber-200 bg-amber-50 text-amber-700" },
+};
+
+function avatarTone(seed: string) {
+  const tones = [
+    "from-emerald-400 to-teal-500",
+    "from-sky-400 to-blue-500",
+    "from-violet-400 to-purple-500",
+    "from-amber-400 to-orange-500",
+    "from-rose-400 to-pink-500",
+  ];
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return tones[h % tones.length];
+}
+
+function timeLabel(iso: string | null | undefined, locale: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(locale, { day: "2-digit", month: "short" });
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Component                                                                 */
+/* -------------------------------------------------------------------------- */
+
+type FilterTab = "all" | "unassigned" | "mine";
+
+type OmnichannelInboxWorkspaceProps = {
+  /** Restrict this inbox to a single agent's owned conversations (agent page). */
+  scopedAgentUsername?: string;
+  /** Default brand to send from when a conversation has no line yet. */
+  defaultBrand?: "sanad" | "birdie" | "uae";
+  /** Hide the big page header (when embedded inside another page). */
+  embedded?: boolean;
+};
+
+export function OmnichannelInboxWorkspace({
+  scopedAgentUsername,
+  defaultBrand,
+  embedded = false,
+}: OmnichannelInboxWorkspaceProps) {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const locale = isAr ? "ar-EG" : "en-US";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+
+  const [me, setMe] = useState<SessionUser | null>(null);
+  const [conversations, setConversations] = useState<InboxConversation[]>([]);
+  const [activePhone, setActivePhone] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const [localNotes, setLocalNotes] = useState<Record<string, LocalNote[]>>({});
+  const [loadingList, setLoadingList] = useState(true);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+
+  const [tab, setTab] = useState<FilterTab>("all");
+  const [search, setSearch] = useState("");
+  const [composer, setComposer] = useState("");
+  const [mode, setMode] = useState<"reply" | "note">("reply");
+
+  const threadRef = useRef<HTMLDivElement>(null);
+  const activePhoneRef = useRef<string | null>(null);
+  activePhoneRef.current = activePhone;
+
+  // Resolve the session user from localStorage.
+  useEffect(() => {
+    const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
+    const displayName = localStorage.getItem("ops_matrix_display_name") || username;
+    const role = localStorage.getItem("user_role") || "";
+    const seeAll = !scopedAgentUsername && (role === "admin" || username === "m_518");
+    setMe({
+      username: scopedAgentUsername || username,
+      displayName,
+      seeAll,
+    });
+  }, [scopedAgentUsername]);
+
+  const active = conversations.find((c) => c.phone === activePhone) ?? null;
+
+  /* ---------------------------- data loading ---------------------------- */
+
+  const loadConversations = useCallback(async () => {
+    if (!me) return;
+    const params = new URLSearchParams();
+    if (me.seeAll) params.set("all", "1");
+    else params.set("agent", me.username);
+    if (search.trim()) params.set("search", search.trim());
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`);
+      const json = await res.json();
+      if (json.ok) setConversations(json.conversations || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingList(false);
+    }
+  }, [me, search]);
+
+  const loadThread = useCallback(async (phone: string, background = false) => {
+    if (!background) setLoadingThread(true);
+    try {
+      const res = await fetch(`/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`);
+      const json = await res.json();
+      if (json.ok && activePhoneRef.current === phone) {
+        setMessages(json.messages || []);
+        requestAnimationFrame(() => {
+          threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
+        });
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      if (!background) setLoadingThread(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (me) loadConversations();
+  }, [me, loadConversations]);
+
+  // Poll every 12s for new conversations + refresh the open thread.
+  useEffect(() => {
+    if (!me) return;
+    const timer = window.setInterval(() => {
+      loadConversations();
+      if (activePhoneRef.current) loadThread(activePhoneRef.current, true);
+    }, 12_000);
+    return () => window.clearInterval(timer);
+  }, [me, loadConversations, loadThread]);
+
+  function openConversation(phone: string) {
+    setActivePhone(phone);
+    setMessages([]);
+    setSendError("");
+    loadThread(phone);
+    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+  }
+
+  /* ------------------------------- sending ------------------------------ */
+
+  async function handleSend() {
+    const text = composer.trim();
+    if (!text || !active || !me) return;
+
+    if (mode === "note") {
+      const note: LocalNote = {
+        id: `n-${Date.now()}`,
+        body: text,
+        at: new Date().toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
+        author: me.displayName,
+      };
+      setLocalNotes((prev) => ({ ...prev, [active.phone]: [...(prev[active.phone] || []), note] }));
+      setComposer("");
+      return;
+    }
+
+    setSending(true);
+    setSendError("");
+    // optimistic bubble
+    const optimistic: ThreadMessage = {
+      id: `tmp-${Date.now()}`,
+      body: text,
+      created_at: new Date().toISOString(),
+      direction: "outbound",
+      status: "sending",
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setComposer("");
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
+
+    try {
+      const res = await fetch("/api/whatsapp/manual-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          message: text,
+          agentId: me.username,
+          agentName: me.displayName,
+          customerName: active.customer_name || undefined,
+          brand: active.line_brand || defaultBrand || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.ok === false) {
+        setSendError(json.error || t("فشل الإرسال — تأكد إن رقم الواتساب متصل", "Send failed — check the WhatsApp number is connected"));
+        setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+      } else {
+        await loadThread(active.phone, true);
+        await loadConversations();
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : t("خطأ في الإرسال", "Send error"));
+      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /* ------------------------------ filtering ----------------------------- */
+
+  const filtered = conversations.filter((c) => {
+    if (tab === "unassigned" && c.owner_username) return false;
+    if (tab === "mine" && (c.owner_username || "").toLowerCase() !== me?.username) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      if (
+        !c.phone.toLowerCase().includes(q) &&
+        !(c.customer_name || "").toLowerCase().includes(q) &&
+        !(c.last_message || "").toLowerCase().includes(q)
+      )
+        return false;
+    }
+    return true;
+  });
+
+  const counts = {
+    all: conversations.length,
+    unassigned: conversations.filter((c) => !c.owner_username).length,
+    mine: conversations.filter((c) => (c.owner_username || "").toLowerCase() === me?.username).length,
+  };
+
+  const filterTabs: { key: FilterTab; label: string; count: number }[] = [
+    { key: "all", label: t("الكل", "All"), count: counts.all },
+    { key: "unassigned", label: t("غير مُعيّنة", "Unassigned"), count: counts.unassigned },
+    { key: "mine", label: t("محادثاتي", "Mine"), count: counts.mine },
+  ];
+
+  const activeNotes = active ? localNotes[active.phone] || [] : [];
+
+  /* -------------------------------- render ------------------------------ */
+
+  return (
+    <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
+      {!embedded && (
+        <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
+                <Sparkles className="h-3.5 w-3.5" />
+                OMNICHANNEL
+              </p>
+              <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
+                {t("صندوق الرسائل الموحّد", "Omnichannel Inbox")}
+              </h1>
+              <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
+                {t(
+                  "كل محادثات العملاء من واتساب في مكان واحد — ردّ مباشرة، بأسلوب respond.io.",
+                  "Every customer conversation from WhatsApp in one place — reply directly, respond.io style.",
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(channelMeta) as Channel[]).map((ch) => {
+                const M = channelMeta[ch];
+                const Icon = M.icon;
+                const connected = ch === "whatsapp";
+                return (
+                  <span
+                    key={ch}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${connected ? M.badge : "border-slate-200 bg-white/70 text-slate-400"}`}
+                    title={connected ? t("متصل", "Connected") : t("قريباً", "Coming soon")}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {M.label}
+                    <span className={`h-1.5 w-1.5 rounded-full ${connected ? M.dot : "bg-slate-300"}`} />
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px]">
+        {/* -------- LEFT: conversation list -------- */}
+        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <div className="border-b border-slate-100 p-3">
+            <div className="relative">
+              <Search className={`pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 ${isAr ? "right-3" : "left-3"}`} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("بحث برقم أو اسم...", "Search by number or name...")}
+                className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white ${isAr ? "pr-9 pl-3" : "pl-9 pr-3"}`}
+              />
+            </div>
+            <div className="mt-3 flex items-center gap-1.5">
+              {filterTabs.map((f) => {
+                const activeTab = tab === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    onClick={() => setTab(f.key)}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition ${activeTab ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  >
+                    {f.label}
+                    <span className={`rounded-full px-1.5 text-[10px] ${activeTab ? "bg-white/25" : "bg-white text-slate-500"}`}>{f.count}</span>
+                  </button>
+                );
+              })}
+              <button onClick={() => loadConversations()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
+                <RefreshCw className={`h-4 w-4 ${loadingList ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {loadingList && conversations.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+            ) : filtered.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-400">
+                <Inbox className="h-8 w-8" />
+                <p className="text-sm font-semibold">{t("لا توجد محادثات", "No conversations")}</p>
+              </div>
+            ) : (
+              filtered.map((c) => {
+                const activeRow = c.phone === activePhone;
+                const title = c.customer_name || c.phone;
+                return (
+                  <button
+                    key={c.phone}
+                    onClick={() => openConversation(c.phone)}
+                    className={`flex w-full items-start gap-3 border-b border-slate-50 p-3 text-start transition ${activeRow ? "bg-violet-50" : "hover:bg-slate-50"}`}
+                  >
+                    <div className="relative shrink-0">
+                      <div className={`flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(c.phone)} text-sm font-black text-white`}>
+                        {title.slice(0, 1).toUpperCase()}
+                      </div>
+                      <span className={`absolute -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-emerald-500 ${isAr ? "-left-0.5" : "-right-0.5"}`}>
+                        <MessageCircle className="h-2.5 w-2.5 text-white" />
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-black text-slate-900" dir="ltr">{title}</p>
+                        <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at, locale)}</span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-slate-500">{c.last_message}</p>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        {c.owner_name ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                            <User2 className="h-2.5 w-2.5" />{c.owner_name.split(" ")[0]}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">{t("غير مُعيّنة", "Unassigned")}</span>
+                        )}
+                        {c.unread_count > 0 && (
+                          <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-black text-white">{c.unread_count}</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* -------- MIDDLE: thread -------- */}
+        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          {active ? (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(active.phone)} text-sm font-black text-white`}>
+                    {(active.customer_name || active.phone).slice(0, 1).toUpperCase()}
+                  </div>
+                  <div>
+                    <p className="text-sm font-black text-slate-900" dir="ltr">{active.customer_name || active.phone}</p>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-500" dir="ltr">
+                      <MessageCircle className="h-3 w-3" />{active.phone}
+                    </p>
+                  </div>
+                </div>
+                {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+              </div>
+
+              <div ref={threadRef} className="flex-1 space-y-3 overflow-y-auto p-4">
+                {loadingThread && messages.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+                ) : messages.length === 0 && activeNotes.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+                    <MessageCircle className="h-8 w-8" />
+                    <p className="text-sm font-semibold">{t("لا توجد رسائل بعد", "No messages yet")}</p>
+                  </div>
+                ) : (
+                  messages.map((m) => {
+                    const out = String(m.direction || "").toLowerCase() !== "inbound";
+                    return (
+                      <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
+                        <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${out ? "rounded-br-md bg-violet-600 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>
+                          <p className="whitespace-pre-wrap text-sm font-medium leading-6">{m.body}</p>
+                          <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? "justify-end text-violet-200" : "text-slate-400"}`}>
+                            {timeLabel(m.created_at, locale)}
+                            {out && m.status === "sending" && <Loader2 className="h-3 w-3 animate-spin" />}
+                            {out && m.status === "failed" && <span className="text-rose-200">✕</span>}
+                            {out && (m.status === "sent" || m.status === "delivered" || m.status === "read") && (
+                              <CheckCheck className={`h-3 w-3 ${m.status === "read" ? "text-sky-300" : "text-violet-200"}`} />
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                {activeNotes.map((n) => (
+                  <div key={n.id} className="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center">
+                    <p className="flex items-center justify-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-amber-700">
+                      <StickyNote className="h-3 w-3" />{t("ملاحظة داخلية (محلية)", "Internal note (local)")}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold text-amber-900">{n.body}</p>
+                    <p className="mt-1 text-[10px] font-medium text-amber-500">{n.author} · {n.at}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-slate-200 bg-white p-3">
+                {sendError && (
+                  <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{sendError}</p>
+                )}
+                <div className="mb-2 flex items-center gap-1">
+                  <button onClick={() => setMode("reply")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "reply" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-100"}`}>
+                    <MessageCircle className="h-3.5 w-3.5" />{t("رد", "Reply")}
+                  </button>
+                  <button onClick={() => setMode("note")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "note" ? "bg-amber-100 text-amber-700" : "text-slate-500 hover:bg-slate-100"}`}>
+                    <StickyNote className="h-3.5 w-3.5" />{t("ملاحظة", "Note")}
+                  </button>
+                </div>
+                <div className={`flex items-end gap-2 rounded-2xl border p-2 ${mode === "note" ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+                  <button className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-slate-600" title={t("مرفق (قريباً)", "Attach (soon)")}>
+                    <Paperclip className="h-4.5 w-4.5" />
+                  </button>
+                  <textarea
+                    value={composer}
+                    onChange={(e) => setComposer(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    rows={1}
+                    placeholder={mode === "note" ? t("ملاحظة داخلية للفريق...", "Internal note...") : t("اكتب رسالتك...", "Type your message...")}
+                    className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none"
+                  />
+                  <button
+                    onClick={handleSend}
+                    disabled={!composer.trim() || sending}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
+                  >
+                    {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {t("إرسال", "Send")}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
+              <MessagesSquare className="h-12 w-12" />
+              <p className="text-sm font-semibold">{t("اختر محادثة", "Select a conversation")}</p>
+            </div>
+          )}
+        </div>
+
+        {/* -------- RIGHT: contact panel -------- */}
+        <div className="flex h-[72vh] flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          {active ? (
+            <>
+              <div className="flex flex-col items-center border-b border-slate-100 pb-4 text-center">
+                <div className={`flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(active.phone)} text-xl font-black text-white`}>
+                  {(active.customer_name || active.phone).slice(0, 1).toUpperCase()}
+                </div>
+                <p className="mt-2 text-base font-black text-slate-900" dir="ltr">{active.customer_name || active.phone}</p>
+                <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                  <MessageCircle className="h-3 w-3" />WhatsApp
+                </span>
+              </div>
+
+              <div className="space-y-3 border-b border-slate-100 py-4">
+                <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{t("بيانات الاتصال", "Contact info")}</p>
+                <div className="flex items-center gap-2 text-sm" dir="ltr">
+                  <Phone className="h-4 w-4 text-slate-400" />
+                  <span className="font-semibold text-slate-700">{active.phone}</span>
+                </div>
+                {active.line_brand && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Filter className="h-4 w-4 text-slate-400" />
+                    <span className="font-semibold text-slate-700">{t("الخط", "Line")}: {active.line_brand}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 py-4">
+                <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{t("الموظف المسؤول", "Assignee")}</p>
+                {active.owner_name ? (
+                  <span className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">
+                    <User2 className="h-4 w-4" />{active.owner_name}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-700">
+                    <UserCheck className="h-4 w-4" />{t("غير مُعيّنة — التعيين في الخطوة الجاية", "Unassigned — assignment coming next")}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+              <Users2 className="h-8 w-8" />
+              <p className="text-sm font-semibold">{t("لا يوجد عميل محدد", "No contact selected")}</p>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

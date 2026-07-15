@@ -1,0 +1,540 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BadgeCheck,
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  UserCheck,
+  UserPlus,
+  Users2,
+  X,
+} from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { deriveUsernameFromEmail } from "@/lib/agent-username";
+import { useLanguage } from "@/context/LanguageContext";
+
+type Brand = "sanad" | "birdie" | "uae";
+type Role = "agent" | "supervisor" | "manager";
+
+type AgentRecord = {
+  username: string;
+  display_name: string;
+  email: string | null;
+  brand: Brand | null;
+  region: string | null;
+  sip_extension: string | null;
+  role: Role;
+  status: "active" | "paused";
+};
+
+type DepartmentRow = { id: number; name: string };
+
+type EmployeeMatch = {
+  id: number | string;
+  full_name: string;
+  username: string;
+  email: string;
+};
+
+type Credentials = { username: string; password: string; sip_extension: string | null };
+
+function pickCompanyEmail(emails: unknown): string {
+  if (!Array.isArray(emails)) return "";
+  const rows = emails as Array<{ type?: string; value?: string }>;
+  const company = rows.find((row) => row?.type === "company");
+  return String((company || rows[0])?.value || "");
+}
+
+const brandMeta: Record<Brand, { ar: string; en: string; flag: string; badge: string }> = {
+  sanad: { ar: "سند - مصر", en: "Sanad - Egypt", flag: "🇪🇬", badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  birdie: { ar: "بيردي - السعودية", en: "Birdie - KSA", flag: "🇸🇦", badge: "border-sky-200 bg-sky-50 text-sky-700" },
+  uae: { ar: "الإمارات", en: "UAE", flag: "🇦🇪", badge: "border-amber-200 bg-amber-50 text-amber-700" },
+};
+
+export function CallCenterAgentsManager() {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+
+  const [agents, setAgents] = useState<AgentRecord[]>([]);
+  const [departments, setDepartments] = useState<DepartmentRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Credentials | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [brand, setBrand] = useState<Brand>("sanad");
+  const [sipExtension, setSipExtension] = useState("");
+  const [role, setRole] = useState<Role>("agent");
+  const [departmentId, setDepartmentId] = useState<string>("");
+
+  // DEDUP: live lookup against the employees table.
+  const [selectedEmployee, setSelectedEmployee] = useState<EmployeeMatch | null>(null);
+  const [nameMatches, setNameMatches] = useState<EmployeeMatch[]>([]);
+  const [showNameMatches, setShowNameMatches] = useState(false);
+  const [emailMatch, setEmailMatch] = useState<EmployeeMatch | null>(null);
+
+  const previewUsername = useMemo(() => deriveUsernameFromEmail(email), [email]);
+
+  const mapEmployeeRow = useCallback(
+    (row: { id: number | string; full_name?: string | null; username?: string | null; emails?: unknown }): EmployeeMatch => ({
+      id: row.id,
+      full_name: String(row.full_name || "").trim(),
+      username: String(row.username || "").trim(),
+      email: pickCompanyEmail(row.emails),
+    }),
+    [],
+  );
+
+  // Search employees by name/username as the admin types.
+  useEffect(() => {
+    if (selectedEmployee) return;
+    const q = fullName.trim();
+    if (q.length < 2) {
+      setNameMatches([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      const { data } = await supabase
+        .from("employees")
+        .select("id, full_name, username, emails")
+        .or(`full_name.ilike.%${q}%,username.ilike.%${q}%`)
+        .limit(6);
+      setNameMatches((data || []).map(mapEmployeeRow));
+      setShowNameMatches(true);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [fullName, selectedEmployee, mapEmployeeRow]);
+
+  // Detect an already-registered email (exact match inside emails jsonb).
+  useEffect(() => {
+    if (selectedEmployee) return;
+    const value = email.trim();
+    if (!value.includes("@") || !value.includes(".")) {
+      setEmailMatch(null);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      const { data } = await supabase
+        .from("employees")
+        .select("id, full_name, username, emails")
+        .contains("emails", [{ value }])
+        .maybeSingle();
+      setEmailMatch(data ? mapEmployeeRow(data) : null);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [email, selectedEmployee, mapEmployeeRow]);
+
+  function selectEmployee(match: EmployeeMatch) {
+    setSelectedEmployee(match);
+    setFullName(match.full_name);
+    if (match.email) setEmail(match.email);
+    setNameMatches([]);
+    setShowNameMatches(false);
+    setEmailMatch(null);
+    setError("");
+  }
+
+  function clearSelection() {
+    setSelectedEmployee(null);
+  }
+
+  const loadAgents = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/call-center/agents");
+      const json = await res.json();
+      if (json.ok) setAgents(json.agents || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAgents();
+    supabase
+      .from("departments")
+      .select("id, name")
+      .order("name")
+      .then(({ data }) => {
+        if (data) setDepartments(data as DepartmentRow[]);
+      });
+  }, [loadAgents]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setResult(null);
+
+    if (!fullName.trim()) {
+      setError(t("اكتب اسم الموظف", "Enter the employee name"));
+      return;
+    }
+    if (!selectedEmployee && !previewUsername) {
+      setError(t("الإيميل لازم يكون فيه رقم (مثلاً megatrust1234@gmail.com)", "Email must contain a number (e.g. megatrust1234@gmail.com)"));
+      return;
+    }
+    if (!sipExtension.trim()) {
+      setError(t("اكتب رقم الـ extension", "Enter the SIP extension"));
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/call-center/agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          email: email.trim(),
+          username: selectedEmployee?.username || undefined,
+          brand,
+          sip_extension: sipExtension.trim(),
+          role,
+          department_id: departmentId || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(json.message || t("فشل إنشاء الموظف", "Failed to create the agent"));
+        return;
+      }
+      setResult(json.credentials);
+      setFullName("");
+      setEmail("");
+      setSipExtension("");
+      setSelectedEmployee(null);
+      setEmailMatch(null);
+      await loadAgents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("خطأ غير متوقع", "Unexpected error"));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function copy(label: string, value: string) {
+    navigator.clipboard?.writeText(value);
+    setCopied(label);
+    window.setTimeout(() => setCopied(null), 1500);
+  }
+
+  return (
+    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
+      {/* Header */}
+      <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
+        <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
+          <Sparkles className="h-3.5 w-3.5" />
+          AGENTS
+        </p>
+        <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
+          {t("إدارة موظفي الكول سنتر", "Call-Center Agents")}
+        </h1>
+        <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
+          {t(
+            "أضف موظف جديد بالاسم والإيميل والرقم — والنظام يولّد اليوزر والباسورد تلقائياً ويربطه فوراً بالكول سنتر وصندوق الواتساب.",
+            "Add an agent by name, email and extension — the system auto-generates the username & password and wires them instantly into the call center and the inbox.",
+          )}
+        </p>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        {/* -------- Add form -------- */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <h2 className="mb-4 flex items-center gap-2 text-lg font-black text-slate-900">
+            <UserPlus className="h-5 w-5 text-violet-600" />
+            {t("إضافة موظف جديد", "Add new agent")}
+          </h2>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Existing-employee banner */}
+            {selectedEmployee && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+                <span className="flex items-center gap-2 text-sm font-bold text-emerald-800">
+                  <UserCheck className="h-4 w-4" />
+                  {t("موظف مسجّل بالفعل:", "Already registered:")} {selectedEmployee.full_name}
+                  <span className="font-mono text-xs text-emerald-600">({selectedEmployee.username})</span>
+                </span>
+                <button type="button" onClick={clearSelection} className="rounded-lg p-1 text-emerald-600 hover:bg-emerald-100" title={t("إلغاء واستخدام موظف جديد", "Clear / new employee")}>
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            <Field label={t("اسم الموظف", "Full name")}>
+              <div className="relative">
+                <input
+                  value={fullName}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (selectedEmployee) setSelectedEmployee(null);
+                  }}
+                  onFocus={() => setShowNameMatches(true)}
+                  placeholder={t("ابحث أو اكتب اسم جديد...", "Search or type a new name...")}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                />
+                {!selectedEmployee && showNameMatches && nameMatches.length > 0 && (
+                  <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                    <p className="flex items-center gap-1.5 border-b border-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-400">
+                      <Search className="h-3 w-3" />
+                      {t("موظفون مسجّلون — اختر لتفادي التكرار", "Registered employees — pick to avoid duplicates")}
+                    </p>
+                    {nameMatches.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => selectEmployee(m)}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-start hover:bg-violet-50"
+                      >
+                        <span className="text-sm font-bold text-slate-800">{m.full_name || m.username}</span>
+                        <span className="font-mono text-xs text-slate-400">{m.username}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Field>
+
+            <Field label={t("إيميل الجيميل", "Gmail address")}>
+              <input
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (selectedEmployee) setSelectedEmployee(null);
+                }}
+                placeholder="megatrust1234@gmail.com"
+                dir="ltr"
+                autoComplete="off"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+              />
+              {!selectedEmployee && emailMatch && (
+                <button
+                  type="button"
+                  onClick={() => selectEmployee(emailMatch)}
+                  className="mt-1.5 flex w-full items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-start text-xs font-bold text-amber-800 hover:bg-amber-100"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  {t("الإيميل مسجّل لـ", "Email registered to")} {emailMatch.full_name} — {t("اضغط للاستخدام", "click to use")}
+                </button>
+              )}
+              {!selectedEmployee && email && (
+                <p className="mt-1.5 text-xs font-bold text-slate-500">
+                  {t("اليوزر المتوقّع:", "Username will be:")}{" "}
+                  <span className={previewUsername ? "text-violet-700" : "text-rose-500"}>
+                    {previewUsername || t("محتاج رقم في الإيميل", "needs a number in the email")}
+                  </span>
+                </p>
+              )}
+            </Field>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("الدولة / الخط", "Country / Line")}>
+                <select
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value as Brand)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                >
+                  {(Object.keys(brandMeta) as Brand[]).map((b) => (
+                    <option key={b} value={b}>
+                      {brandMeta[b].flag} {t(brandMeta[b].ar, brandMeta[b].en)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label={t("رقم الـ Extension", "SIP extension")}>
+                <input
+                  value={sipExtension}
+                  onChange={(e) => setSipExtension(e.target.value.replace(/[^\d*#]/g, ""))}
+                  placeholder="1015"
+                  dir="ltr"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("الدور", "Role")}>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as Role)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                >
+                  <option value="agent">{t("موظف", "Agent")}</option>
+                  <option value="supervisor">{t("مشرف", "Supervisor")}</option>
+                  <option value="manager">{t("مدير", "Manager")}</option>
+                </select>
+              </Field>
+
+              <Field label={t("القسم", "Department")}>
+                <select
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                >
+                  <option value="">{t("— اختر —", "— select —")}</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <p className="text-xs font-medium text-slate-400">
+              {selectedEmployee
+                ? t(
+                    "موظف مسجّل — هيتم إعادة استخدام حسابه بدون تكرار. الباسورد الحالي بدون تغيير.",
+                    "Registered employee — its login will be reused (no duplicate). Existing password unchanged.",
+                  )
+                : t(
+                    "القسم مطلوب لإنشاء حساب دخول لموظف جديد. الباسورد الافتراضي: megatrust2026",
+                    "Department is required to create a new employee login. Default password: megatrust2026",
+                  )}
+            </p>
+
+            {error && (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {t("إنشاء الموظف تلقائياً", "Create agent automatically")}
+            </button>
+          </form>
+
+          {/* credentials result */}
+          {result && (
+            <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="mb-3 flex items-center gap-2 text-sm font-black text-emerald-800">
+                <BadgeCheck className="h-4.5 w-4.5" />
+                {t("تم الإنشاء! سلّم البيانات دي للموظف", "Created! Hand these over to the agent")}
+              </p>
+              <CredRow icon={<Users2 className="h-4 w-4" />} label={t("اليوزر", "Username")} value={result.username} onCopy={() => copy("u", result.username)} copied={copied === "u"} />
+              <CredRow icon={<KeyRound className="h-4 w-4" />} label={t("الباسورد", "Password")} value={result.password} onCopy={() => copy("p", result.password)} copied={copied === "p"} />
+              {result.sip_extension && (
+                <CredRow icon={<Phone className="h-4 w-4" />} label="Extension" value={result.sip_extension} onCopy={() => copy("e", result.sip_extension!)} copied={copied === "e"} />
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* -------- Agents list -------- */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
+              <Users2 className="h-5 w-5 text-violet-600" />
+              {t("الموظفون الحاليون", "Current agents")}
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500">{agents.length}</span>
+            </h2>
+            <button onClick={loadAgents} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="flex justify-center py-12 text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : agents.length === 0 ? (
+            <p className="py-12 text-center text-sm font-semibold text-slate-400">
+              {t("لا يوجد موظفون بعد", "No agents yet")}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-start text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 text-[11px] font-black uppercase tracking-wide text-slate-400">
+                    <th className="py-2 text-start">{t("الموظف", "Agent")}</th>
+                    <th className="py-2 text-start">{t("اليوزر", "User")}</th>
+                    <th className="py-2 text-start">{t("الخط", "Line")}</th>
+                    <th className="py-2 text-start">Ext</th>
+                    <th className="py-2 text-start">{t("الحالة", "Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agents.map((a) => (
+                    <tr key={a.username} className="border-b border-slate-50">
+                      <td className="py-2.5 font-bold text-slate-800">{a.display_name}</td>
+                      <td className="py-2.5 font-mono text-xs text-slate-500">{a.username}</td>
+                      <td className="py-2.5">
+                        {a.brand ? (
+                          <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${brandMeta[a.brand].badge}`}>
+                            {brandMeta[a.brand].flag} {t(brandMeta[a.brand].ar, brandMeta[a.brand].en)}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 font-mono text-xs text-slate-600">{a.sip_extension || "—"}</td>
+                      <td className="py-2.5">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${a.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                          {a.status === "active" ? t("نشط", "Active") : t("موقوف", "Paused")}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function CredRow({
+  icon,
+  label,
+  value,
+  onCopy,
+  copied,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  onCopy: () => void;
+  copied: boolean;
+}) {
+  return (
+    <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-3 py-2">
+      <span className="flex items-center gap-2 text-xs font-bold text-slate-500">{icon}{label}</span>
+      <div className="flex items-center gap-2">
+        <span dir="ltr" className="font-mono text-sm font-black text-slate-800">{value}</span>
+        <button onClick={onCopy} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-violet-600">
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    </div>
+  );
+}
