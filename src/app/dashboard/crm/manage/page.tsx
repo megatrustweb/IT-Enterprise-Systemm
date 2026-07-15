@@ -205,6 +205,14 @@ const REVENUE_PERIODS: Array<{ key: "today" | "month" | "all"; label: string }> 
   { key: "all", label: "الكل" },
 ];
 
+type CrmUser = {
+  id: string;
+  user_name: string;
+  full_name: string;
+  status: string;
+  is_admin: number;
+};
+
 function formatMoney(value: number, currency: "EGP" | "SAR") {
   const symbol = currency === "SAR" ? "ر.س" : "ج.م";
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)} ${symbol}`;
@@ -283,6 +291,16 @@ export default function CrmManagePage() {
   const [revenuePeriod, setRevenuePeriod] = useState<"today" | "month" | "all">("month");
   const [revenue, setRevenue] = useState<RevenueData | null>(null);
   const [isRevenueLoading, setIsRevenueLoading] = useState(false);
+
+  // ── CRM users (SuiteCRM users table) ──
+  const [crmUsers, setCrmUsers] = useState<CrmUser[]>([]);
+  const [isUsersLoading, setIsUsersLoading] = useState(false);
+  const [isUserCreateOpen, setIsUserCreateOpen] = useState(false);
+  const [userForm, setUserForm] = useState({ userName: "", firstName: "", lastName: "", isAdmin: false });
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [userCreateError, setUserCreateError] = useState("");
+  const [newUserId, setNewUserId] = useState("");
+  const [copiedId, setCopiedId] = useState("");
 
   const activeConfig =
     moduleConfigs.find((config) => config.key === activeModule) || moduleConfigs[0];
@@ -376,9 +394,62 @@ export default function CrmManagePage() {
     }
   }
 
+  async function fetchCrmUsers() {
+    setIsUsersLoading(true);
+    try {
+      const response = await fetch("/api/crm/users", { cache: "no-store" });
+      const payload = (await response.json()) as { ok: boolean; users?: CrmUser[] };
+      if (response.ok && payload.ok) setCrmUsers(payload.users || []);
+    } catch {
+      // non-blocking
+    } finally {
+      setIsUsersLoading(false);
+    }
+  }
+
+  async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!userForm.userName.trim()) {
+      setUserCreateError("اسم المستخدم مطلوب.");
+      return;
+    }
+    setIsCreatingUser(true);
+    setUserCreateError("");
+    setNewUserId("");
+    try {
+      const response = await fetch("/api/crm/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userForm),
+      });
+      const payload = (await response.json()) as { ok: boolean; id?: string; message?: string };
+      if (!response.ok || !payload.ok || !payload.id) {
+        throw new Error(payload.message || "تعذّر إنشاء اليوزر");
+      }
+      setNewUserId(payload.id);
+      setStatusMessage(`تم إنشاء يوزر CRM: ${userForm.userName} — ID: ${payload.id}`);
+      setUserForm({ userName: "", firstName: "", lastName: "", isAdmin: false });
+      void fetchCrmUsers();
+    } catch (error) {
+      setUserCreateError(error instanceof Error ? error.message : "تعذّر إنشاء اليوزر");
+    } finally {
+      setIsCreatingUser(false);
+    }
+  }
+
+  function copyUserId(id: string) {
+    void navigator.clipboard?.writeText(id);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(""), 1500);
+  }
+
   useEffect(() => {
     void fetchRevenue(revenuePeriod);
   }, [revenuePeriod]);
+
+  useEffect(() => {
+    void fetchCrmUsers();
+  }, []);
 
   useEffect(() => {
     void fetchModule(activeModule);
@@ -810,6 +881,92 @@ export default function CrmManagePage() {
           {statusMessage}
         </div>
       )}
+
+      <section
+        dir="rtl"
+        className="rounded-3xl border border-sky-300/20 bg-slate-950/70 p-5 backdrop-blur-2xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-sky-300">CRM Users</p>
+            <h2 className="mt-1 text-xl font-black text-white">👤 مستخدمو الـ CRM</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              أنشئ مستخدم SuiteCRM جديد، وانسخ الـ User ID لربطه بأجنت الكول سنتر.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {isUsersLoading && <Loader2 className="h-4 w-4 animate-spin text-sky-200" />}
+            <button
+              type="button"
+              onClick={() => {
+                setUserForm({ userName: "", firstName: "", lastName: "", isAdmin: false });
+                setUserCreateError("");
+                setNewUserId("");
+                setIsUserCreateOpen(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-2xl border border-sky-300/30 bg-sky-500/15 px-4 py-2.5 text-sm font-black text-sky-100 transition hover:bg-sky-500/25"
+            >
+              <Plus className="h-4 w-4" />
+              إنشاء يوزر CRM
+            </button>
+          </div>
+        </div>
+
+        {crmUsers.length > 0 ? (
+          <div className="mt-4 max-h-[320px] overflow-y-auto rounded-2xl border border-white/10">
+            <table className="w-full min-w-[520px] text-right text-sm">
+              <thead className="sticky top-0 bg-slate-950 text-xs uppercase tracking-[0.12em] text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-bold">الاسم</th>
+                  <th className="px-4 py-3 font-bold">اسم المستخدم</th>
+                  <th className="px-4 py-3 font-bold">User ID</th>
+                  <th className="px-4 py-3 font-bold">الحالة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {crmUsers.map((user) => (
+                  <tr key={user.id} className="border-t border-white/10 text-slate-200">
+                    <td className="px-4 py-3 font-bold text-white">
+                      {user.full_name}
+                      {user.is_admin ? (
+                        <span className="ms-2 rounded-full border border-amber-300/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                          admin
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-400" dir="ltr">
+                      {user.user_name}
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => copyUserId(user.id)}
+                        title="نسخ الـ ID"
+                        className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-sky-200 transition hover:bg-white/[0.08]"
+                        dir="ltr"
+                      >
+                        {copiedId === user.id ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        ) : null}
+                        {user.id}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full border border-emerald-300/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-100">
+                        {user.status || "—"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          !isUsersLoading && (
+            <p className="mt-4 text-center text-xs text-slate-500">لا يوجد مستخدمون بعد.</p>
+          )
+        )}
+      </section>
 
       <section className="rounded-3xl border border-white/10 bg-slate-950/65 p-4 backdrop-blur-2xl">
         <div className="mb-5 grid gap-3 md:grid-cols-4">
@@ -1258,6 +1415,129 @@ export default function CrmManagePage() {
               )}
             </div>
           </div>
+        </motion.div>
+      )}
+
+      {isUserCreateOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          dir="rtl"
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isCreatingUser) setIsUserCreateOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleCreateUser}
+            className="w-full max-w-lg rounded-3xl border border-sky-300/20 bg-slate-950/95 p-6 shadow-[0_0_80px_rgba(56,189,248,0.18)]"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-sky-300">New CRM User</p>
+                <h3 className="mt-2 text-2xl font-black text-white">إنشاء مستخدم SuiteCRM</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isCreatingUser && setIsUserCreateOpen(false)}
+                className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {newUserId ? (
+              <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4 text-sm text-emerald-100">
+                <p className="font-black">تم إنشاء اليوزر ✅</p>
+                <p className="mt-2">انسخ الـ User ID والصقه في صفحة إدارة الأجنتس لربطه بأجنت:</p>
+                <button
+                  type="button"
+                  onClick={() => copyUserId(newUserId)}
+                  className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-3 py-1.5 font-mono text-xs text-sky-100"
+                  dir="ltr"
+                >
+                  {copiedId === newUserId ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : null}
+                  {newUserId}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsUserCreateOpen(false)}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-5 py-3 font-black text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> تم
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-bold text-slate-200 sm:col-span-2">
+                    اسم المستخدم (user_name) *
+                    <input
+                      value={userForm.userName}
+                      onChange={(e) => setUserForm((f) => ({ ...f, userName: e.target.value }))}
+                      placeholder="noura.raafat"
+                      dir="ltr"
+                      className="mt-2 w-full rounded-2xl border border-sky-300/20 bg-slate-950/80 px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/60"
+                    />
+                  </label>
+                  <label className="text-sm font-bold text-slate-200">
+                    الاسم الأول
+                    <input
+                      value={userForm.firstName}
+                      onChange={(e) => setUserForm((f) => ({ ...f, firstName: e.target.value }))}
+                      placeholder="Noura"
+                      className="mt-2 w-full rounded-2xl border border-sky-300/20 bg-slate-950/80 px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/60"
+                    />
+                  </label>
+                  <label className="text-sm font-bold text-slate-200">
+                    الاسم الأخير
+                    <input
+                      value={userForm.lastName}
+                      onChange={(e) => setUserForm((f) => ({ ...f, lastName: e.target.value }))}
+                      placeholder="Raafat"
+                      className="mt-2 w-full rounded-2xl border border-sky-300/20 bg-slate-950/80 px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/60"
+                    />
+                  </label>
+                </div>
+
+                <label className="mt-4 flex items-center gap-2 text-sm font-bold text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={userForm.isAdmin}
+                    onChange={(e) => setUserForm((f) => ({ ...f, isAdmin: e.target.checked }))}
+                    className="h-4 w-4"
+                  />
+                  مستخدم أدمن (is_admin)
+                </label>
+
+                {userCreateError && (
+                  <div className="mt-4 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-100">
+                    {userCreateError}
+                  </div>
+                )}
+
+                <p className="mt-3 text-xs text-slate-500">
+                  ملاحظة: يُنشأ اليوزر في SuiteCRM ويمكن إسناد السجلات له فوراً. كلمة مرور الدخول تُضبط من داخل SuiteCRM (Admin ← User Management).
+                </p>
+
+                <button
+                  type="submit"
+                  disabled={isCreatingUser || !userForm.userName.trim()}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-sky-300/35 bg-sky-500/15 px-5 py-3 font-black text-sky-100 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isCreatingUser ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> جارٍ الإنشاء...
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" /> إنشاء اليوزر في SuiteCRM
+                    </>
+                  )}
+                </button>
+              </>
+            )}
+          </form>
         </motion.div>
       )}
     </div>
