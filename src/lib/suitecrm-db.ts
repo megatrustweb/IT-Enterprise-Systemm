@@ -152,6 +152,8 @@ const moduleConfig: Record<CrmModuleKey, DbModuleConfig> = {
       "date_closed",
       "assigned_user_id",
       "description",
+      "lead_source",
+      "opportunity_type",
     ],
   },
 };
@@ -384,6 +386,55 @@ export async function fetchCrmDbModule(module: CrmModuleKey, limit = 100, option
     fetchedAt: new Date().toISOString(),
     source: "suitecrm-mariadb-direct",
   };
+}
+
+export type CallCenterRevenueRow = {
+  assignedUserId: string;
+  total: number;
+  deals: number;
+};
+
+/**
+ * Sum of Closed-Won opportunity amounts grouped by assigned agent —
+ * the real money the call center brought in. period: today | month | all.
+ */
+export async function fetchCallCenterRevenue(
+  period: "today" | "month" | "all" = "month",
+): Promise<CallCenterRevenueRow[]> {
+  const columns = await getTableColumns("opportunities");
+  if (!columns.has("sales_stage") || !columns.has("amount") || !columns.has("assigned_user_id")) {
+    return [];
+  }
+
+  const whereParts = [`${quoteIdentifier("sales_stage")} = 'Closed Won'`];
+  if (columns.has("deleted")) whereParts.push(`${quoteIdentifier("deleted")} = 0`);
+
+  if (period !== "all" && columns.has("date_closed")) {
+    if (period === "today") {
+      whereParts.push(`${quoteIdentifier("date_closed")} = CURDATE()`);
+    } else {
+      whereParts.push(
+        `${quoteIdentifier("date_closed")} >= DATE_FORMAT(CURDATE(), '%Y-%m-01')`,
+      );
+    }
+  }
+
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `
+      select ${quoteIdentifier("assigned_user_id")} as assigned_user_id,
+             sum(${quoteIdentifier("amount")}) as total,
+             count(*) as deals
+      from ${quoteIdentifier("opportunities")}
+      where ${whereParts.join(" and ")}
+      group by ${quoteIdentifier("assigned_user_id")}
+    `,
+  );
+
+  return rows.map((row) => ({
+    assignedUserId: String(row.assigned_user_id || ""),
+    total: Number(row.total || 0),
+    deals: Number(row.deals || 0),
+  }));
 }
 
 export async function createCrmDbRecord(

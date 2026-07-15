@@ -179,6 +179,30 @@ type ImportResult = {
   errors?: Array<{ row: number; message: string }>;
 };
 
+type RevenueAgent = {
+  username: string;
+  displayName: string;
+  brand: string | null;
+  currency: "EGP" | "SAR";
+  total: number;
+  deals: number;
+};
+type RevenueData = {
+  agents: RevenueAgent[];
+  totals: { EGP: number; SAR: number };
+};
+
+const REVENUE_PERIODS: Array<{ key: "today" | "month" | "all"; label: string }> = [
+  { key: "today", label: "اليوم" },
+  { key: "month", label: "هذا الشهر" },
+  { key: "all", label: "الكل" },
+];
+
+function formatMoney(value: number, currency: "EGP" | "SAR") {
+  const symbol = currency === "SAR" ? "ر.س" : "ج.م";
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)} ${symbol}`;
+}
+
 const accentClasses: Record<string, string> = {
   cyan: "border-cyan-300/30 bg-cyan-500/10 text-cyan-100",
   emerald: "border-emerald-300/30 bg-emerald-500/10 text-emerald-100",
@@ -245,6 +269,11 @@ export default function CrmManagePage() {
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+
+  // ── Call-center revenue (Closed Won opportunities) ──
+  const [revenuePeriod, setRevenuePeriod] = useState<"today" | "month" | "all">("month");
+  const [revenue, setRevenue] = useState<RevenueData | null>(null);
+  const [isRevenueLoading, setIsRevenueLoading] = useState(false);
 
   const activeConfig =
     moduleConfigs.find((config) => config.key === activeModule) || moduleConfigs[0];
@@ -315,6 +344,32 @@ export default function CrmManagePage() {
       setIsLoading(false);
     }
   }
+
+  async function fetchRevenue(period: "today" | "month" | "all") {
+    setIsRevenueLoading(true);
+    try {
+      const response = await fetch(`/api/crm/revenue?period=${period}`, { cache: "no-store" });
+      const payload = (await response.json()) as {
+        ok: boolean;
+        agents?: RevenueAgent[];
+        totals?: { EGP: number; SAR: number };
+      };
+      if (response.ok && payload.ok) {
+        setRevenue({
+          agents: payload.agents || [],
+          totals: payload.totals || { EGP: 0, SAR: 0 },
+        });
+      }
+    } catch {
+      // silent — revenue panel is non-blocking
+    } finally {
+      setIsRevenueLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void fetchRevenue(revenuePeriod);
+  }, [revenuePeriod]);
 
   useEffect(() => {
     void fetchModule(activeModule);
@@ -590,6 +645,90 @@ export default function CrmManagePage() {
             </div>
           );
         })}
+      </section>
+
+      <section
+        dir="rtl"
+        className="rounded-3xl border border-emerald-300/20 bg-slate-950/70 p-5 backdrop-blur-2xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-300">
+              Call Center Revenue
+            </p>
+            <h2 className="mt-1 text-xl font-black text-white">💰 إيرادات الكول سنتر (صفقات مغلقة)</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              مجموع الصفقات الرابحة (Closed Won) المسجّلة من مكالمات الأجنتس.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {isRevenueLoading && <Loader2 className="h-4 w-4 animate-spin text-emerald-200" />}
+            <div className="flex rounded-2xl border border-white/10 bg-white/[0.03] p-1">
+              {REVENUE_PERIODS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setRevenuePeriod(item.key)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    revenuePeriod === item.key
+                      ? "bg-emerald-500/20 text-emerald-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4">
+            <p className="text-xs font-bold text-emerald-200/80">سند مصر (بالجنيه)</p>
+            <p className="mt-2 text-3xl font-black text-white">
+              {formatMoney(revenue?.totals.EGP || 0, "EGP")}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-sky-300/25 bg-sky-500/10 p-4">
+            <p className="text-xs font-bold text-sky-200/80">بيردي السعودية (بالريال)</p>
+            <p className="mt-2 text-3xl font-black text-white">
+              {formatMoney(revenue?.totals.SAR || 0, "SAR")}
+            </p>
+          </div>
+        </div>
+
+        {revenue && revenue.agents.length > 0 ? (
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10">
+            <table className="w-full min-w-[420px] text-right text-sm">
+              <thead className="bg-white/[0.035] text-xs uppercase tracking-[0.12em] text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-bold">الأجنت</th>
+                  <th className="px-4 py-3 font-bold">المنتج</th>
+                  <th className="px-4 py-3 font-bold">عدد الصفقات</th>
+                  <th className="px-4 py-3 font-bold">الإجمالي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {revenue.agents.map((agent) => (
+                  <tr key={agent.username} className="border-t border-white/10 text-slate-200">
+                    <td className="px-4 py-3 font-bold text-white">{agent.displayName}</td>
+                    <td className="px-4 py-3">{agent.brand === "birdie" ? "بيردي" : "سند"}</td>
+                    <td className="px-4 py-3">{agent.deals}</td>
+                    <td className="px-4 py-3 font-black text-emerald-200">
+                      {formatMoney(agent.total, agent.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          !isRevenueLoading && (
+            <p className="mt-4 text-center text-xs text-slate-500">
+              لا توجد صفقات مغلقة في هذه الفترة بعد.
+            </p>
+          )
+        )}
       </section>
 
       {statusMessage && (
