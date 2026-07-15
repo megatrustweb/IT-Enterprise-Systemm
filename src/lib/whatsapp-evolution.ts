@@ -97,6 +97,37 @@ export async function reconnectInstance(instance: string): Promise<boolean> {
   return res.ok;
 }
 
+export async function deleteInstance(instance: string): Promise<void> {
+  await evoFetch(`/instance/logout/${instance}`, { method: "DELETE" }).catch(() => null);
+  await evoFetch(`/instance/delete/${instance}`, { method: "DELETE" }).catch(() => null);
+}
+
+export async function createInstance(instance: string): Promise<boolean> {
+  const res = await evoFetch(`/instance/create`, {
+    method: "POST",
+    body: JSON.stringify({ instanceName: instance, integration: "WHATSAPP-BAILEYS", qrcode: true }),
+  });
+  return res.ok || res.status === 403 || res.status === 409;
+}
+
+export async function setInstanceWebhook(instance: string, url: string): Promise<boolean> {
+  const res = await evoFetch(`/webhook/set/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({
+      webhook: { enabled: true, url, webhookByEvents: false, webhookBase64: false, events: ["MESSAGES_UPSERT"] },
+    }),
+  });
+  return res.ok;
+}
+
+export async function setInstanceSettings(instance: string): Promise<boolean> {
+  const res = await evoFetch(`/settings/set/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({ rejectCall: false, groupsIgnore: true, alwaysOnline: true, readMessages: false }),
+  });
+  return res.ok;
+}
+
 /**
  * Resolve which Evolution instance to send from.
  * Prefer the brand's instance; otherwise fall back to the first connected one
