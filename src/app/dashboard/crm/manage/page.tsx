@@ -407,8 +407,8 @@ export default function CrmManagePage() {
 
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      // Manual leads: assign to the chosen agent (persists as assigned_user_id in SuiteCRM).
-      if (activeModule === "leads") headers["x-ops-username"] = createAgent;
+      // Assign the new record to the chosen agent (persists as assigned_user_id in SuiteCRM).
+      headers["x-ops-username"] = createAgent;
 
       const response = await fetch(`/api/crm/${activeModule}`, {
         method: "POST",
@@ -470,24 +470,25 @@ export default function CrmManagePage() {
     }
   }
 
-  async function handleAssignLead(record: CrmRecord, agentUsername: string) {
+  async function handleAssignRecord(record: CrmRecord, agentUsername: string) {
     if (!agentUsername) return;
     setBusyLeadId(record.id);
     setStatusMessage("");
+    const module = activeModule;
     const agent = LEAD_ASSIGN_AGENTS.find((a) => a.username === agentUsername);
 
     try {
-      const response = await fetch(`/api/crm/leads/${record.id}`, {
+      const response = await fetch(`/api/crm/${module}/${record.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ agentUsername }),
       });
       const payload = (await response.json()) as { ok: boolean; message?: string };
-      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر تعيين الليد");
+      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر التعيين");
 
       setRecordsByModule((current) => ({
         ...current,
-        leads: current.leads.map((item) =>
+        [module]: current[module].map((item) =>
           item.id === record.id
             ? {
                 ...item,
@@ -496,33 +497,34 @@ export default function CrmManagePage() {
             : item,
         ),
       }));
-      setStatusMessage(`تم تعيين الليد إلى ${agent?.label || agentUsername} في الـ CRM.`);
+      setStatusMessage(`تم التعيين إلى ${agent?.label || agentUsername} في الـ CRM.`);
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "تعذّر تعيين الليد");
-      void fetchModule("leads");
+      setStatusMessage(error instanceof Error ? error.message : "تعذّر التعيين");
+      void fetchModule(module);
     } finally {
       setBusyLeadId(null);
     }
   }
 
-  async function handleDeleteLead(record: CrmRecord) {
+  async function handleDeleteRecord(record: CrmRecord) {
     const label = getDisplayName(record);
-    if (!window.confirm(`متأكد من حذف الليد "${label}" نهائياً من الـ CRM؟`)) return;
+    const module = activeModule;
+    if (!window.confirm(`متأكد من حذف "${label}" نهائياً من الـ CRM؟`)) return;
 
     setBusyLeadId(record.id);
     setStatusMessage("");
     try {
-      const response = await fetch(`/api/crm/leads/${record.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/crm/${module}/${record.id}`, { method: "DELETE" });
       const payload = (await response.json()) as { ok: boolean; message?: string };
-      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر حذف الليد");
+      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر الحذف");
 
       setRecordsByModule((current) => ({
         ...current,
-        leads: current.leads.filter((item) => item.id !== record.id),
+        [module]: current[module].filter((item) => item.id !== record.id),
       }));
-      setStatusMessage(`تم حذف الليد "${label}" من الـ CRM.`);
+      setStatusMessage(`تم حذف "${label}" من الـ CRM.`);
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "تعذّر حذف الليد");
+      setStatusMessage(error instanceof Error ? error.message : "تعذّر الحذف");
     } finally {
       setBusyLeadId(null);
     }
@@ -920,37 +922,33 @@ export default function CrmManagePage() {
                           ))}
                         </select>
 
-                        {activeModule === "leads" && (
-                          <>
-                            <select
-                              value={agentUsernameForRecord(record)}
-                              disabled={busyLeadId === record.id}
-                              onChange={(event) => void handleAssignLead(record, event.target.value)}
-                              title="تعيين الليد إلى يوزر"
-                              className="rounded-xl border border-emerald-300/25 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-emerald-100 outline-none transition focus:border-emerald-300/50 disabled:opacity-40"
-                            >
-                              <option value="">تعيين إلى…</option>
-                              {LEAD_ASSIGN_AGENTS.map((agent) => (
-                                <option key={agent.username} value={agent.username}>
-                                  {agent.label}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteLead(record)}
-                              disabled={busyLeadId === record.id}
-                              title="حذف الليد من الـ CRM"
-                              className="inline-flex items-center gap-1 rounded-xl border border-rose-300/25 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              {busyLeadId === record.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-4 w-4" />
-                              )}
-                            </button>
-                          </>
-                        )}
+                        <select
+                          value={agentUsernameForRecord(record)}
+                          disabled={busyLeadId === record.id}
+                          onChange={(event) => void handleAssignRecord(record, event.target.value)}
+                          title="تعيين إلى يوزر"
+                          className="rounded-xl border border-emerald-300/25 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-emerald-100 outline-none transition focus:border-emerald-300/50 disabled:opacity-40"
+                        >
+                          <option value="">تعيين إلى…</option>
+                          {LEAD_ASSIGN_AGENTS.map((agent) => (
+                            <option key={agent.username} value={agent.username}>
+                              {agent.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteRecord(record)}
+                          disabled={busyLeadId === record.id}
+                          title="حذف من الـ CRM"
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-300/25 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {busyLeadId === record.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -1018,11 +1016,11 @@ export default function CrmManagePage() {
               ))}
             </div>
 
-            {activeModule === "leads" && (
+            {(
               <label className="mt-4 block text-sm font-bold text-slate-200" dir="rtl">
                 <span className="inline-flex items-center gap-2">
                   <UserRoundCheck className="h-4 w-4 text-emerald-300" />
-                  تعيين الليد إلى (اليوزر المسؤول)
+                  تعيين إلى (اليوزر المسؤول)
                 </span>
                 <select
                   value={createAgent}

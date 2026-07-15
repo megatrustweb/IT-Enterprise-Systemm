@@ -162,3 +162,25 @@ export async function upsertAgent(input: UpsertAgentInput) {
   if (error) return { data: null, error };
   return { data: normalizeRecord(data), error: null };
 }
+
+/** Targeted update of an agent's SuiteCRM user id (used from the agents manager UI). */
+export async function updateAgentSuiteCrmId(username: string, suitecrmUserId: string | null) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured" } };
+
+  const u = normalizeAgentUsername(username);
+  if (!u) return { data: null, error: { message: "username is required" } };
+
+  const { data, error } = await supabase
+    .from("call_center_agents")
+    .update({
+      suitecrm_user_id: String(suitecrmUserId || "").trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("username", u)
+    .select(AGENT_COLUMNS)
+    .single();
+
+  if (error) return { data: null, error };
+  return { data: normalizeRecord(data), error: null };
+}

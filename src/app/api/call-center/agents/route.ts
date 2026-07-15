@@ -8,6 +8,7 @@ import {
 import {
   defaultAllowedPathsForRole,
   listAgents,
+  updateAgentSuiteCrmId,
   upsertAgent,
   type AgentBrand,
   type AgentRegion,
@@ -45,6 +46,28 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json({ ok: false, message, agents: [] }, { status: 500 });
+  }
+}
+
+/** PATCH /api/call-center/agents — update an existing agent's SuiteCRM user id. */
+export async function PATCH(request: NextRequest) {
+  try {
+    const body = (await request.json()) as {
+      username?: string;
+      suitecrm_user_id?: string | null;
+    };
+    const username = normalizeAgentUsername(body.username || "");
+    if (!username) {
+      return NextResponse.json({ ok: false, message: "username is required" }, { status: 400 });
+    }
+    const { data, error } = await updateAgentSuiteCrmId(username, body.suitecrm_user_id ?? null);
+    if (error) {
+      return NextResponse.json({ ok: false, message: error.message }, { status: 502 });
+    }
+    return NextResponse.json({ ok: true, agent: data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return NextResponse.json({ ok: false, message }, { status: 500 });
   }
 }
 

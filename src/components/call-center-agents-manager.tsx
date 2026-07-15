@@ -31,6 +31,7 @@ type AgentRecord = {
   brand: Brand | null;
   region: string | null;
   sip_extension: string | null;
+  suitecrm_user_id: string | null;
   role: Role;
   status: "active" | "paused";
 };
@@ -71,6 +72,10 @@ export function CallCenterAgentsManager() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<Credentials | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+
+  // Inline editing of each agent's SuiteCRM user id.
+  const [crmIdDrafts, setCrmIdDrafts] = useState<Record<string, string>>({});
+  const [savingCrmId, setSavingCrmId] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -162,6 +167,33 @@ export function CallCenterAgentsManager() {
       setLoading(false);
     }
   }, []);
+
+  async function handleSaveCrmId(username: string) {
+    const value = (crmIdDrafts[username] ?? "").trim();
+    setSavingCrmId(username);
+    setError("");
+    try {
+      const res = await fetch("/api/call-center/agents", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, suitecrm_user_id: value || null }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.message || "Update failed");
+      setAgents((prev) =>
+        prev.map((a) => (a.username === username ? { ...a, suitecrm_user_id: value || null } : a)),
+      );
+      setCrmIdDrafts((prev) => {
+        const next = { ...prev };
+        delete next[username];
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setSavingCrmId(null);
+    }
+  }
 
   useEffect(() => {
     loadAgents();
@@ -469,6 +501,7 @@ export function CallCenterAgentsManager() {
                     <th className="py-2 text-start">{t("اليوزر", "User")}</th>
                     <th className="py-2 text-start">{t("الخط", "Line")}</th>
                     <th className="py-2 text-start">Ext</th>
+                    <th className="py-2 text-start">SuiteCRM ID</th>
                     <th className="py-2 text-start">{t("الحالة", "Status")}</th>
                   </tr>
                 </thead>
@@ -487,6 +520,33 @@ export function CallCenterAgentsManager() {
                         )}
                       </td>
                       <td className="py-2.5 font-mono text-xs text-slate-600">{a.sip_extension || "—"}</td>
+                      <td className="py-2.5">
+                        {(() => {
+                          const draft = crmIdDrafts[a.username] ?? (a.suitecrm_user_id || "");
+                          const dirty = draft.trim() !== (a.suitecrm_user_id || "");
+                          return (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                value={draft}
+                                onChange={(e) =>
+                                  setCrmIdDrafts((prev) => ({ ...prev, [a.username]: e.target.value }))
+                                }
+                                placeholder={t("SuiteCRM user id", "SuiteCRM user id")}
+                                dir="ltr"
+                                className="w-44 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-700 outline-none transition focus:border-emerald-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveCrmId(a.username)}
+                                disabled={!dirty || savingCrmId === a.username}
+                                className="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                {savingCrmId === a.username ? "..." : t("حفظ", "Save")}
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td className="py-2.5">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${a.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                           {a.status === "active" ? t("نشط", "Active") : t("موقوف", "Paused")}
