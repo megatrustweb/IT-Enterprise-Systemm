@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   normalizeCrmModule,
   resolveSuiteCrmAssignedUserId,
+  softDeleteCrmDbRecord,
   updateCrmDbRecord,
 } from "@/lib/suitecrm-db";
 
@@ -15,34 +16,65 @@ type RouteContext = {
   }>;
 };
 
+/**
+ * Admin CRM-hub record operations (any module) — NOT owner-scoped, so a manager
+ * can reassign, edit (e.g. status), or delete ANY record.
+ */
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const startedAt = Date.now();
 
   try {
     const { module: moduleParam, id } = await context.params;
     const module = normalizeCrmModule(moduleParam);
-    const assignedUserId = resolveSuiteCrmAssignedUserId(
-      request.headers.get("x-ops-username") || "m_5000",
-      request.headers.get("x-suitecrm-user-id"),
-    );
-    const body = (await request.json()) as { attributes?: Record<string, unknown> };
-    const record = await updateCrmDbRecord(module, id, body.attributes || {}, { assignedUserId });
+    const body = (await request.json()) as {
+      agentUsername?: string | null;
+      attributes?: Record<string, unknown>;
+    };
 
-    return NextResponse.json({
-      ok: true,
-      record,
-      durationMs: Date.now() - startedAt,
-    });
+    const attributes: Record<string, unknown> = { ...(body.attributes || {}) };
+
+    if (body.agentUsername) {
+      const newAssigned = resolveSuiteCrmAssignedUserId(body.agentUsername, null);
+      if (!newAssigned) {
+        return NextResponse.json(
+          {
+            ok: false,
+            message: "هذا اليوزر غير مرتبط بـ SuiteCRM، لا يمكن التعيين له.",
+            durationMs: Date.now() - startedAt,
+          },
+          { status: 400 },
+        );
+      }
+      attributes.assigned_user_id = newAssigned;
+    }
+
+    // Empty options => update by id only (admin, no owner scoping).
+    const record = await updateCrmDbRecord(module, id, attributes, {});
+
+    return NextResponse.json({ ok: true, record, durationMs: Date.now() - startedAt });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown CRM update error";
     console.error("[API /api/crm/[module]/[id] PATCH]", message);
-
     return NextResponse.json(
-      {
-        ok: false,
-        message,
-        durationMs: Date.now() - startedAt,
-      },
+      { ok: false, message, durationMs: Date.now() - startedAt },
+      { status: 502 },
+    );
+  }
+}
+
+export async function DELETE(_request: NextRequest, context: RouteContext) {
+  const startedAt = Date.now();
+
+  try {
+    const { module: moduleParam, id } = await context.params;
+    const module = normalizeCrmModule(moduleParam);
+    const result = await softDeleteCrmDbRecord(module, id);
+    return NextResponse.json({ ok: true, ...result, durationMs: Date.now() - startedAt });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown CRM delete error";
+    console.error("[API /api/crm/[module]/[id] DELETE]", message);
+    return NextResponse.json(
+      { ok: false, message, durationMs: Date.now() - startedAt },
       { status: 502 },
     );
   }
