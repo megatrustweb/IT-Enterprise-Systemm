@@ -4,6 +4,7 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
 import { checkSendAllowed, randomSendDelayMs } from "@/lib/whatsapp-rate-limit";
+import { getOptInStatus } from "@/lib/whatsapp-optin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +36,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { ok: false, error: "No connected WhatsApp number for this brand. Reconnect it first.", reason: "no_connected_instance" },
         { status: 503 },
+      );
+    }
+
+    // Opt-in gate: never cold-message someone who never contacted us.
+    const optIn = await getOptInStatus(phone);
+    if (!optIn.allowedForCampaign) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `الرقم ${phone} لم يراسلنا من قبل — ممنوع الإرسال البارد (حماية من البلوك). / ${phone} never messaged us — cold sending blocked.`,
+          reason: "not_opted_in",
+          optIn,
+        },
+        { status: 403 },
       );
     }
 
