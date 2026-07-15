@@ -455,6 +455,8 @@ export async function listSuiteCrmUsers(): Promise<SuiteCrmUser[]> {
       select id, user_name, first_name, last_name, status, is_admin, date_entered
       from ${quoteIdentifier("users")}
       where ${quoteIdentifier("deleted")} = 0
+        and coalesce(${quoteIdentifier("is_admin")}, 0) = 0
+        and ${quoteIdentifier("user_name")} <> 'admin'
       order by ${quoteIdentifier("date_entered")} desc
       limit 500
     `,
