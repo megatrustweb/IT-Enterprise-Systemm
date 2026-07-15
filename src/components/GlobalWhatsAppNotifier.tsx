@@ -142,6 +142,9 @@ function saveShownIds(brand: CallCenterBrand | null, ids: Record<string, boolean
 
 export function GlobalWhatsAppNotifier() {
   const pathname = usePathname();
+  // The Omnichannel Inbox already shows every conversation, so the floating
+  // popup is redundant (and distracting) there — suppress it on that page only.
+  const onInboxPage = (pathname || "").startsWith("/dashboard/crm/omnichannel-inbox");
   const brand = getCallCenterBrandFromPathname(pathname || "");
   const { language } = useLanguage();
   const t = copy[language];
@@ -471,6 +474,10 @@ export function GlobalWhatsAppNotifier() {
 
   const showEnableNotificationsButton =
     notificationPermission === "default" || notificationPermission === "denied";
+
+  // On the Omnichannel Inbox page, hide the notifier entirely (all hooks above
+  // still run — this only skips rendering the popup/center).
+  if (onInboxPage) return null;
 
   return (
     <>
