@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  BadgeDollarSign,
   BellRing,
   CalendarDays,
   CircleDot,
@@ -297,6 +298,12 @@ const pageCopy = {
     extLabel: (ext: string) => `الداخلي ${ext}`,
     callNotes: "ملاحظات المكالمة",
     notesPlaceholder: "اكتب ملاحظات قصيرة عن المكالمة...",
+    recordSaleTitle: "تم البيع؟ سجّل المبلغ",
+    saleAmountPlaceholder: "قيمة البيع",
+    recordSaleButton: "💰 تسجيل البيع في الـ CRM",
+    recordingSale: "جاري تسجيل البيع",
+    saleInvalidAmount: "اكتب مبلغ صحيح أكبر من صفر.",
+    saleFailed: "تعذّر تسجيل البيع في الـ CRM",
     endReset: "إنهاء / إعادة ضبط",
     savingDisposition: "جاري الحفظ",
     hangUp: "إنهاء المكالمة",
@@ -421,6 +428,12 @@ const pageCopy = {
     extLabel: (ext: string) => `Extension ${ext}`,
     callNotes: "Call Notes",
     notesPlaceholder: "Write short notes about the call...",
+    recordSaleTitle: "Made a sale? Record the amount",
+    saleAmountPlaceholder: "Sale amount",
+    recordSaleButton: "💰 Record sale in CRM",
+    recordingSale: "Recording sale",
+    saleInvalidAmount: "Enter a valid amount greater than zero.",
+    saleFailed: "Could not record the sale in CRM",
     endReset: "End / Reset",
     savingDisposition: "Saving",
     hangUp: "Hang Up",
@@ -570,6 +583,8 @@ const PRODUCT_THEME: Record<
     orgBadge: { ar: string; en: string };
     pageTitle: { ar: string; en: string };
     subtitle: { ar: string; en: string };
+    currencyCode: string;
+    currencySymbol: { ar: string; en: string };
   }
 > = {
   sanad: {
@@ -581,6 +596,8 @@ const PRODUCT_THEME: Record<
       ar: "مساحة واضحة لموظفي سند لتسجيل مكالمات التبرعات ومتابعة السجل اليومي.",
       en: "A clear workspace for Sanad agents to register donation calls and track daily history.",
     },
+    currencyCode: "EGP",
+    currencySymbol: { ar: "ج.م", en: "EGP" },
   },
   birdie: {
     logo: "/Logos/Birdie.jpg",
@@ -591,6 +608,8 @@ const PRODUCT_THEME: Record<
       ar: "عين من السماء 🦅 — مبيعات ومتابعة كاميرات بيردي للسيارات.",
       en: "An eye from the sky 🦅 — Birdie dash-cam sales & follow-up.",
     },
+    currencyCode: "SAR",
+    currencySymbol: { ar: "ر.س", en: "SAR" },
   },
   melsya: {
     logo: "/Logos/Melsya.jpg",
@@ -601,6 +620,8 @@ const PRODUCT_THEME: Record<
       ar: "سرّ جمالك في بيتك 💜 — مبيعات وخدمة عملاء ميلسيا.",
       en: "Your beauty secret at home 💜 — Melsya sales & customer care.",
     },
+    currencyCode: "EGP",
+    currencySymbol: { ar: "ج.م", en: "EGP" },
   },
 };
 
@@ -632,6 +653,9 @@ export function CallCenterWorkspace({
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callNotes, setCallNotes] = useState("");
+  const [saleAmount, setSaleAmount] = useState("");
+  const [isRecordingSale, setIsRecordingSale] = useState(false);
+  const [saleError, setSaleError] = useState("");
   const [callsMadeToday, setCallsMadeToday] = useState(0);
   const [connectedCalls, setConnectedCalls] = useState(0);
   const [isSavingDisposition, setIsSavingDisposition] = useState<string | null>(null);
@@ -1378,6 +1402,8 @@ export function CallCenterWorkspace({
     setSipPhase("idle");
     setWrapUpSecondsLeft(0);
     setCallNotes("");
+    setSaleAmount("");
+    setSaleError("");
   };
 
   const persistNotes = async () => {
@@ -1505,6 +1531,44 @@ export function CallCenterWorkspace({
 
     setIsSavingManualCall(false);
     setRedialingLogId(null);
+  };
+
+  const recordSale = async () => {
+    if (!activeCall || !canSaveToActiveCall || isRecordingSale) return;
+    const amount = Number(String(saleAmount).replace(/[^\d.]/g, ""));
+    if (!amount || amount <= 0) {
+      setSaleError(t.saleInvalidAmount);
+      return;
+    }
+
+    setIsRecordingSale(true);
+    setSaleError("");
+    try {
+      const response = await fetch("/api/crm/opportunities/from-call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          currency: product.currencyCode,
+          customerName: activeCall.lead.name || "",
+          phone: activeCall.lead.phone || "",
+          agentUsername: agentProfile.username,
+          notes: callNotes.trim() || null,
+        }),
+      });
+      const payload = (await response.json()) as { ok: boolean; message?: string };
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.message || t.saleFailed);
+      }
+      // Mark the call as a successful outcome and close the wrap-up.
+      setSaleAmount("");
+      await saveDisposition("Interested");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : t.saleFailed;
+      setSaleError(message);
+    } finally {
+      setIsRecordingSale(false);
+    }
   };
 
   const saveDisposition = async (disposition: string) => {
@@ -2067,6 +2131,50 @@ export function CallCenterWorkspace({
               className="mobile-input min-h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[var(--b-400)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28 sm:p-4"
             />
           </label>
+
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+            <span className="mb-2 inline-flex items-center gap-2 text-sm font-bold text-emerald-800">
+              <BadgeDollarSign className="h-4 w-4" />
+              {t.recordSaleTitle}
+            </span>
+            <div className="flex items-stretch gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={saleAmount}
+                  onChange={(event) => {
+                    setSaleAmount(event.target.value);
+                    if (saleError) setSaleError("");
+                  }}
+                  disabled={!canSaveToActiveCall || isRecordingSale}
+                  placeholder={t.saleAmountPlaceholder}
+                  className="mobile-input w-full rounded-xl border border-emerald-200 bg-white py-3 pe-14 ps-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
+                />
+                <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs font-black text-emerald-700">
+                  {product.currencySymbol[language]}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void recordSale()}
+                disabled={!canSaveToActiveCall || isRecordingSale}
+                className="mobile-touch inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-600 px-4 py-3 text-sm font-black text-white transition active:scale-[0.98] hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {isRecordingSale ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t.recordingSale}
+                  </>
+                ) : (
+                  t.recordSaleButton
+                )}
+              </button>
+            </div>
+            {saleError && (
+              <p className="mt-2 text-xs font-semibold text-rose-600">{saleError}</p>
+            )}
+          </div>
 
           <div className="mt-4 grid grid-cols-2 gap-2">
             {dispositions.map((disposition) => (
