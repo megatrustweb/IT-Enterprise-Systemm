@@ -121,6 +121,24 @@ export async function seedAssignedLeadIntoWhatsApp(input: {
 }
 
 /**
+ * Remove a customer's phone from WhatsApp entirely: delete its conversation row
+ * and its ownership. Used when a lead is deleted so it disappears from the
+ * agent's WhatsApp inbox too (not just the call log). Best-effort.
+ */
+export async function purgeCustomerFromWhatsApp(phoneInput: string): Promise<void> {
+  try {
+    const phone = normalizeWhatsAppPhone(String(phoneInput || ""));
+    if (!phone) return;
+    const supabase = admin();
+    if (!supabase) return;
+    await supabase.from("whatsapp_conversations").delete().eq("customer_phone", phone);
+    await supabase.from("customer_owners").delete().eq("customer_phone", phone);
+  } catch (error) {
+    console.warn("[purgeCustomerFromWhatsApp] failed:", error);
+  }
+}
+
+/**
  * Given a batch of phones, return only those OWNED (assigned) by this agent.
  * Used to scope the WhatsApp popup/notifications to the agent's own numbers.
  */
