@@ -5,6 +5,7 @@ import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
 import { checkSendAllowed, randomSendDelayMs } from "@/lib/whatsapp-rate-limit";
 import { getOptInStatus } from "@/lib/whatsapp-optin";
+import { renderTemplate, type TemplateVars } from "@/lib/whatsapp-template";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,16 +21,22 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       phone?: string;
       message?: string;
+      template?: string;
+      variables?: TemplateVars;
       brand?: string;
       agentId?: string;
     };
 
     const phone = normalizeWhatsAppPhone(String(body.phone || ""));
-    const message = String(body.message || "").trim();
+    // A `template` (spintax + variables) renders a unique message per recipient;
+    // otherwise fall back to a plain `message`.
+    const message = body.template
+      ? renderTemplate(body.template, body.variables || {})
+      : String(body.message || "").trim();
     const workspaceBrand = body.brand ? normalizeCallCenterBrand(body.brand) : null;
 
     if (!phone) return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
-    if (!message) return NextResponse.json({ ok: false, error: "message is required" }, { status: 400 });
+    if (!message) return NextResponse.json({ ok: false, error: "message or template is required" }, { status: 400 });
 
     const instance = await resolveSendInstance(workspaceBrand);
     if (!instance) {
