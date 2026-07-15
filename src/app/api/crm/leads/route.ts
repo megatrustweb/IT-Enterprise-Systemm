@@ -6,6 +6,7 @@ import {
   resolveSuiteCrmAssignedUserIds,
 } from "@/lib/suitecrm-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -127,8 +128,9 @@ export async function POST(request: NextRequest) {
   const startedAt = Date.now();
 
   try {
+    const opsUsername = request.headers.get("x-ops-username") || "m_5000";
     const assignedUserId = resolveSuiteCrmAssignedUserId(
-      request.headers.get("x-ops-username") || "m_5000",
+      opsUsername,
       request.headers.get("x-suitecrm-user-id"),
     );
     if (!assignedUserId) {
@@ -144,6 +146,13 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as { attributes?: Record<string, unknown> };
     const record = await createCrmDbRecord("leads", body.attributes || {}, { assignedUserId });
+
+    // Surface the new lead in the assigned agent's WhatsApp inbox.
+    await seedAssignedLeadIntoWhatsApp({
+      phone: String(record.attributes?.phone || ""),
+      name: String(record.attributes?.name || ""),
+      agentUsername: opsUsername,
+    });
 
     return NextResponse.json({
       ok: true,

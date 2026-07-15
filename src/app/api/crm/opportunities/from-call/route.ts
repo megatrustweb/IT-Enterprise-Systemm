@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createCrmDbRecord, resolveSuiteCrmAssignedUserId } from "@/lib/suitecrm-db";
+import { getAgentByUsername } from "@/lib/call-center-agents-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,10 +31,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const assignedUserId = resolveSuiteCrmAssignedUserId(
+    const agentUsername = String(
       body.agentUsername || request.headers.get("x-ops-username") || "m_5000",
+    );
+    let assignedUserId = resolveSuiteCrmAssignedUserId(
+      agentUsername,
       body.suiteCrmUserId || request.headers.get("x-suitecrm-user-id"),
     );
+    // Any agent (incl. newly added ones) — resolve SuiteCRM id from the DB when
+    // the static registry doesn't map them.
+    if (!assignedUserId) {
+      const { data: agent } = await getAgentByUsername(agentUsername.trim().toLowerCase());
+      if (agent?.suitecrm_user_id) assignedUserId = agent.suitecrm_user_id;
+    }
     if (!assignedUserId) {
       return NextResponse.json(
         {

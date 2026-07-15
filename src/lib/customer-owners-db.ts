@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
 
 function admin(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -56,6 +57,67 @@ export async function autoCatchOwner(
   );
 
   return { caught: true, owner: agent.username };
+}
+
+/**
+ * Force-assign a customer phone to an agent (admin action — overrides any current
+ * owner). Used when a lead is assigned to an agent so it surfaces in their inbox.
+ */
+export async function setOwner(
+  phoneInput: string,
+  agentUsername: string | null | undefined,
+  customerName?: string | null,
+): Promise<{ ok: boolean; owner: string | null }> {
+  const username = String(agentUsername || "").trim().toLowerCase();
+  const phone = normalizeWhatsAppPhone(String(phoneInput || ""));
+  if (!username || !phone) return { ok: false, owner: null };
+
+  const { data: agent } = await getAgentByUsername(username);
+  const supabase = admin();
+  if (!supabase) return { ok: false, owner: null };
+
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from("customer_owners").upsert(
+    {
+      customer_phone: phone,
+      owner_username: agent?.username || username,
+      owner_name: agent?.display_name || username,
+      line_brand: agent?.brand ?? null,
+      customer_name: customerName || null,
+      assigned_by: agent?.username || username,
+      updated_at: nowIso,
+    },
+    { onConflict: "customer_phone" },
+  );
+
+  if (error) return { ok: false, owner: null };
+  return { ok: true, owner: agent?.username || username };
+}
+
+/**
+ * Surface an assigned lead in the agent's WhatsApp inbox: set the agent as owner
+ * of the phone and seed a conversation row, so the lead shows up in MegaChat and
+ * the agent can message the customer after the call. Best-effort (never throws).
+ */
+export async function seedAssignedLeadIntoWhatsApp(input: {
+  phone: string;
+  name?: string | null;
+  agentUsername: string;
+}): Promise<void> {
+  try {
+    const phone = normalizeWhatsAppPhone(String(input.phone || ""));
+    if (!phone || !String(input.agentUsername || "").trim()) return;
+    const name = String(input.name || "").trim() || phone;
+
+    await setOwner(phone, input.agentUsername, name);
+    await upsertWhatsAppConversation({
+      customer_phone: phone,
+      last_message: `📋 Lead assigned: ${name}`,
+      last_message_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.warn("[seedAssignedLeadIntoWhatsApp] failed:", error);
+  }
 }
 
 /**

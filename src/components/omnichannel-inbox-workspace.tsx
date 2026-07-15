@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AtSign,
+  BadgeDollarSign,
   CheckCheck,
   Facebook,
   Filter,
@@ -148,6 +149,12 @@ export function OmnichannelInboxWorkspace({
   const [calling, setCalling] = useState(false);
   const [callMsg, setCallMsg] = useState("");
 
+  // Record-a-sale (most deals close over WhatsApp) → creates a Closed-Won opportunity.
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [saleAmount, setSaleAmount] = useState("");
+  const [savingSale, setSavingSale] = useState(false);
+  const [saleMsg, setSaleMsg] = useState("");
+
   // Resolve the session user from localStorage.
   useEffect(() => {
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
@@ -194,6 +201,43 @@ export function OmnichannelInboxWorkspace({
   }
 
   const active = conversations.find((c) => c.phone === activePhone) ?? null;
+
+  const saleCurrency: "EGP" | "SAR" = active?.line_brand === "sanad" ? "EGP" : "SAR";
+  const saleSymbol = saleCurrency === "SAR" ? (isAr ? "ر.س" : "SAR") : isAr ? "ج.م" : "EGP";
+
+  async function recordSale() {
+    if (!active) return;
+    const amount = Number(String(saleAmount).replace(/[^\d.]/g, ""));
+    if (!amount || amount <= 0) {
+      setSaleMsg(t("اكتب مبلغ صحيح", "Enter a valid amount"));
+      return;
+    }
+    setSavingSale(true);
+    setSaleMsg("");
+    try {
+      const res = await fetch("/api/crm/opportunities/from-call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          currency: saleCurrency,
+          customerName: active.customer_name || "",
+          phone: active.phone,
+          agentUsername: me?.username,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.message || t("تعذّر تسجيل البيع", "Could not record the sale"));
+      setSaleMsg(t("💰 تم تسجيل البيع في الـ CRM", "💰 Sale recorded in the CRM"));
+      setSaleAmount("");
+      setSaleOpen(false);
+      window.setTimeout(() => setSaleMsg(""), 6000);
+    } catch (e) {
+      setSaleMsg(e instanceof Error ? e.message : t("تعذّر تسجيل البيع", "Could not record the sale"));
+    } finally {
+      setSavingSale(false);
+    }
+  }
 
   /* ---------------------------- data loading ---------------------------- */
 
@@ -550,6 +594,17 @@ export function OmnichannelInboxWorkspace({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSaleOpen((v) => !v);
+                      setSaleMsg("");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                    title={t("تسجيل بيع تم عبر الواتساب", "Record a sale made over WhatsApp")}
+                  >
+                    <BadgeDollarSign className="h-3.5 w-3.5" />
+                    {t("بيع", "Sale")}
+                  </button>
                   {enableCalling && (
                     <button
                       onClick={callCustomer}
@@ -564,6 +619,46 @@ export function OmnichannelInboxWorkspace({
                   {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
                 </div>
               </div>
+
+              {saleOpen && (
+                <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
+                      <BadgeDollarSign className="h-3.5 w-3.5" />
+                      {t("تم البيع؟ سجّل المبلغ", "Made a sale? Record the amount")}
+                    </span>
+                    <div className="relative ms-auto">
+                      <input
+                        value={saleAmount}
+                        onChange={(e) => {
+                          setSaleAmount(e.target.value);
+                          if (saleMsg) setSaleMsg("");
+                        }}
+                        inputMode="decimal"
+                        placeholder={t("المبلغ", "Amount")}
+                        className="w-32 rounded-lg border border-emerald-200 bg-white py-1.5 pe-10 ps-2 text-sm text-slate-800 outline-none focus:border-emerald-400"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[11px] font-black text-emerald-700">
+                        {saleSymbol}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => void recordSale()}
+                      disabled={savingSale}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {savingSale ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BadgeDollarSign className="h-3.5 w-3.5" />}
+                      {t("تسجيل", "Record")}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {saleMsg && (
+                <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-center text-xs font-bold text-emerald-800">
+                  {saleMsg}
+                </div>
+              )}
               {enableCalling && callMsg && (
                 <div className="border-b border-slate-100 bg-emerald-50 px-4 py-2 text-center text-xs font-bold text-emerald-800">
                   {callMsg}
