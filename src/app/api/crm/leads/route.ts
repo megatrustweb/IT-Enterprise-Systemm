@@ -5,6 +5,7 @@ import {
   resolveSuiteCrmAssignedUserId,
   resolveSuiteCrmAssignedUserIds,
 } from "@/lib/suitecrm-db";
+import { getAgentByUsername } from "@/lib/call-center-agents-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,16 +18,28 @@ export async function GET(request: NextRequest) {
   const showAll = searchParams.get("all") === "true";
   const sessionUsername = request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000";
   const explicitSuiteCrmUserId = request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId");
-  const assignedUserId = resolveSuiteCrmAssignedUserId(
+  let assignedUserId = resolveSuiteCrmAssignedUserId(
     sessionUsername,
     explicitSuiteCrmUserId,
   );
-  const assignedUserIds = resolveSuiteCrmAssignedUserIds(
+  let assignedUserIds = resolveSuiteCrmAssignedUserIds(
     sessionUsername,
     explicitSuiteCrmUserId,
   );
 
   try {
+    // Any agent (incl. newly added ones) — resolve their SuiteCRM id from the DB
+    // when the static registry doesn't map them.
+    if (!showAll && !assignedUserIds.length) {
+      const { data: agent } = await getAgentByUsername(
+        String(sessionUsername).trim().toLowerCase(),
+      );
+      if (agent?.suitecrm_user_id) {
+        assignedUserId = agent.suitecrm_user_id;
+        assignedUserIds = [agent.suitecrm_user_id, ...(agent.suitecrm_aliases || [])].filter(Boolean);
+      }
+    }
+
     if (!showAll && !assignedUserIds.length) {
       return NextResponse.json(
         {
