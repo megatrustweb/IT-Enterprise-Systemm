@@ -14,6 +14,7 @@ import {
   MessagesSquare,
   Paperclip,
   Phone,
+  PhoneCall,
   RefreshCw,
   Search,
   Send,
@@ -54,7 +55,7 @@ type ThreadMessage = {
 
 type LocalNote = { id: string; body: string; at: string; author: string };
 
-type SessionUser = { username: string; displayName: string; seeAll: boolean };
+type SessionUser = { username: string; displayName: string; seeAll: boolean; extension: string };
 
 type AgentOption = { username: string; display_name: string; brand: string | null };
 
@@ -107,12 +108,15 @@ type OmnichannelInboxWorkspaceProps = {
   defaultBrand?: "sanad" | "birdie" | "uae";
   /** Hide the big page header (when embedded inside another page). */
   embedded?: boolean;
+  /** Show a click-to-call button (agent workspace). */
+  enableCalling?: boolean;
 };
 
 export function OmnichannelInboxWorkspace({
   scopedAgentUsername,
   defaultBrand,
   embedded = false,
+  enableCalling = false,
 }: OmnichannelInboxWorkspaceProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -140,18 +144,53 @@ export function OmnichannelInboxWorkspace({
   const activePhoneRef = useRef<string | null>(null);
   activePhoneRef.current = activePhone;
 
+  const [calling, setCalling] = useState(false);
+  const [callMsg, setCallMsg] = useState("");
+
   // Resolve the session user from localStorage.
   useEffect(() => {
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
     const displayName = localStorage.getItem("ops_matrix_display_name") || username;
     const role = localStorage.getItem("user_role") || "";
+    const extension =
+      localStorage.getItem("ops_matrix_sip_extension") ||
+      localStorage.getItem("ops_matrix_cloud_extension") ||
+      "";
     const seeAll = !scopedAgentUsername && (role === "admin" || username === "m_518");
     setMe({
       username: scopedAgentUsername || username,
       displayName,
       seeAll,
+      extension,
     });
   }, [scopedAgentUsername]);
+
+  async function callCustomer() {
+    if (!active || !me?.extension) {
+      setCallMsg(t("لا يوجد امتداد لهذا الموظف", "No SIP extension for this agent"));
+      return;
+    }
+    setCalling(true);
+    setCallMsg("");
+    try {
+      const res = await fetch("/api/voip/click2call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentExtension: me.extension, customerPhone: active.phone }),
+      });
+      const json = await res.json();
+      setCallMsg(
+        res.ok && json.ok
+          ? t("📞 جاري الاتصال — هيرن على موبايلك الأول", "📞 Calling — your phone will ring first")
+          : json.message || t("فشل بدء المكالمة", "Failed to start the call"),
+      );
+    } catch {
+      setCallMsg(t("خطأ في الاتصال", "Call error"));
+    } finally {
+      setCalling(false);
+      window.setTimeout(() => setCallMsg(""), 6000);
+    }
+  }
 
   const active = conversations.find((c) => c.phone === activePhone) ?? null;
 
@@ -508,8 +547,26 @@ export function OmnichannelInboxWorkspace({
                     </p>
                   </div>
                 </div>
-                {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                <div className="flex items-center gap-2">
+                  {enableCalling && (
+                    <button
+                      onClick={callCustomer}
+                      disabled={calling}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      title={t("اتصال بالعميل", "Call customer")}
+                    >
+                      {calling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneCall className="h-3.5 w-3.5" />}
+                      {t("اتصال", "Call")}
+                    </button>
+                  )}
+                  {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                </div>
               </div>
+              {enableCalling && callMsg && (
+                <div className="border-b border-slate-100 bg-emerald-50 px-4 py-2 text-center text-xs font-bold text-emerald-800">
+                  {callMsg}
+                </div>
+              )}
 
               <div ref={threadRef} className="flex-1 space-y-3 overflow-y-auto p-4">
                 {loadingThread && messages.length === 0 ? (

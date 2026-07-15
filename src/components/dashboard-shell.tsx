@@ -100,9 +100,9 @@ const m2031AllowedPaths = [
   "/dashboard/employees",
 ];
 
-const m5000AllowedPaths = ["/dashboard/agent"];
+const m5000AllowedPaths = ["/dashboard/agent", "/dashboard/agent-desk"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
-const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy"];
+const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk"];
 const callCenterCrmManagerUsernames = ["m_518"];
 const callCenterCrmManagerAllowedPaths = [
   "/dashboard/call-center",
@@ -134,6 +134,7 @@ const adminAllowedPaths = [
   "/dashboard/crm/call-center-egy-users",
   "/dashboard/crm/call-center-ksa-users",
   "/dashboard/agent",
+  "/dashboard/agent-desk",
   "/dashboard/call-center-egy",
   "/dashboard/support",
   "/dashboard/subscriptions",
