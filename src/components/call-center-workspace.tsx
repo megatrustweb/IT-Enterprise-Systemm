@@ -559,18 +559,66 @@ function isEgyptianMobileNumber(value: string) {
   return /^01\d{8,9}$/.test(digits);
 }
 
+type ProductTheme = "sanad" | "birdie" | "melsya";
+
+// Per-product visual identity (colours come from --b/--c CSS vars via data-brand).
+const PRODUCT_THEME: Record<
+  ProductTheme,
+  {
+    logo: string;
+    logoAlt: string;
+    orgBadge: { ar: string; en: string };
+    pageTitle: { ar: string; en: string };
+    subtitle: { ar: string; en: string };
+  }
+> = {
+  sanad: {
+    logo: "/Logos/Sanad.jpg",
+    logoAlt: "Sanad Application Foundation",
+    orgBadge: { ar: "مؤسسة سند التطبيقية — كول سنتر", en: "Sanad Application Foundation — Call Center" },
+    pageTitle: { ar: "لوحة تسجيل المكالمات", en: "Call Registration Console" },
+    subtitle: {
+      ar: "مساحة واضحة لموظفي سند لتسجيل مكالمات التبرعات ومتابعة السجل اليومي.",
+      en: "A clear workspace for Sanad agents to register donation calls and track daily history.",
+    },
+  },
+  birdie: {
+    logo: "/Logos/Birdie.jpg",
+    logoAlt: "Birdie 4G",
+    orgBadge: { ar: "بيردي 4G — كول سنتر المبيعات", en: "Birdie 4G — Sales Call Center" },
+    pageTitle: { ar: "مركز مكالمات بيردي", en: "Birdie Call Center" },
+    subtitle: {
+      ar: "عين من السماء 🦅 — مبيعات ومتابعة كاميرات بيردي للسيارات.",
+      en: "An eye from the sky 🦅 — Birdie dash-cam sales & follow-up.",
+    },
+  },
+  melsya: {
+    logo: "/Logos/Melsya.jpg",
+    logoAlt: "Melsya",
+    orgBadge: { ar: "ميلسيا — مركز خدمة العملاء", en: "Melsya — Customer Care" },
+    pageTitle: { ar: "مركز مكالمات ميلسيا", en: "Melsya Call Center" },
+    subtitle: {
+      ar: "سرّ جمالك في بيتك 💜 — مبيعات وخدمة عملاء ميلسيا.",
+      en: "Your beauty secret at home 💜 — Melsya sales & customer care.",
+    },
+  },
+};
+
 type CallCenterWorkspaceProps = {
   brand?: CallCenterBrand;
   dialPrefix?: string;
   callsPath?: string;
+  theme?: ProductTheme;
 };
 
 export function CallCenterWorkspace({
   brand = "sanad",
   dialPrefix = "8",
   callsPath = "/dashboard/call-center-egy",
+  theme = "sanad",
 }: CallCenterWorkspaceProps = {}) {
   const CALL_CENTER_BRAND = brand;
+  const product = PRODUCT_THEME[theme];
   const { language } = useLanguage();
   const isAr = language === "ar";
   const t = pageCopy[language];
@@ -1563,7 +1611,7 @@ export function CallCenterWorkspace({
 
   const statusTone =
     agentStatus === "Available"
-      ? "border-teal-200 bg-teal-50 text-teal-800"
+      ? "border-[var(--b-200)] bg-[var(--b-50)] text-[var(--b-800)]"
       : agentStatus === "Busy"
         ? "border-rose-200 bg-rose-50 text-rose-800"
         : "border-amber-200 bg-amber-50 text-amber-800";
@@ -1577,8 +1625,8 @@ export function CallCenterWorkspace({
       hint: t.callsTodayHint,
       value: callsMadeToday,
       icon: PhoneCall,
-      accent: "from-teal-500 to-cyan-500",
-      glow: "shadow-teal-200/60",
+      accent: "from-[var(--b-500)] to-[var(--c-500)]",
+      glow: "shadow-[color:var(--b-200)]/60",
     },
     {
       label: t.registeredToday,
@@ -1637,10 +1685,10 @@ export function CallCenterWorkspace({
   );
 
   return (
-    <div className="relative box-border w-full max-w-full space-y-3 overflow-x-hidden pb-20 text-slate-800 sm:space-y-5 xl:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
+    <div data-brand={theme} className="relative box-border w-full max-w-full space-y-3 overflow-x-hidden pb-20 text-slate-800 sm:space-y-5 xl:space-y-6 xl:pb-6" dir={isAr ? "rtl" : "ltr"}>
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <motion.div
-          className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-teal-300/40 to-cyan-200/20 blur-3xl"
+          className="absolute -left-20 top-10 h-72 w-72 rounded-full bg-gradient-to-br from-[var(--b-300)]/40 to-[var(--c-200)]/20 blur-3xl"
           animate={{ y: [0, -28, 0], rotateZ: [0, 8, 0] }}
           transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
         />
@@ -1729,7 +1777,7 @@ export function CallCenterWorkspace({
                 type="button"
                 onClick={() => void handleRedialDuplicate()}
                 disabled={isSavingManualCall}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--b-600)] to-[var(--c-600)] px-4 py-3 text-sm font-black text-white shadow-lg shadow-[color:var(--b-200)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingManualCall ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1769,7 +1817,7 @@ export function CallCenterWorkspace({
 
             <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
               <p className="text-sm leading-7 text-slate-600">{t.callMeBackBody}</p>
-              <p className="mt-3 font-mono text-2xl font-black text-teal-700" dir="ltr">
+              <p className="mt-3 font-mono text-2xl font-black text-[var(--b-700)]" dir="ltr">
                 {activeCallMeBackReminder.phoneNumber}
               </p>
               {activeCallMeBackReminder.notes && (
@@ -1784,7 +1832,7 @@ export function CallCenterWorkspace({
                 type="button"
                 onClick={() => void handleCallMeBackNow()}
                 disabled={isCallMeBackDialing || isLiveCallBlocking}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-teal-200 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[var(--b-600)] to-[var(--c-600)] px-4 py-3 text-sm font-black text-white shadow-lg shadow-[color:var(--b-200)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isCallMeBackDialing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1823,22 +1871,22 @@ export function CallCenterWorkspace({
         <div className="relative flex flex-col gap-4 sm:gap-6 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-3 sm:gap-4">
             <motion.div
-              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-teal-100 bg-white shadow-lg shadow-teal-100/80 sm:h-20 sm:w-20 sm:rounded-2xl"
+              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[var(--b-100)] bg-white shadow-lg shadow-[color:var(--b-100)]/80 sm:h-20 sm:w-20 sm:rounded-2xl"
               whileHover={{ rotateY: 12, scale: 1.03 }}
               transition={{ type: "spring", stiffness: 180, damping: 16 }}
             >
-              <Image src="/Logos/Sanad.jpg" alt={t.logoAlt} fill className="object-cover" priority />
+              <Image src={product.logo} alt={product.logoAlt} fill className="object-cover" priority />
             </motion.div>
             <div className="min-w-0">
-              <p className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-teal-100 bg-teal-50 px-2.5 py-0.5 text-[10px] font-semibold text-teal-700 sm:mb-2 sm:gap-2 sm:px-3 sm:py-1 sm:text-xs">
-                <Heart className="h-3 w-3 fill-teal-500 text-teal-500 sm:h-3.5 sm:w-3.5" />
-                <span className="truncate">{t.orgBadge}</span>
+              <p className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--b-100)] bg-[var(--b-50)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--b-700)] sm:mb-2 sm:gap-2 sm:px-3 sm:py-1 sm:text-xs">
+                <Heart className="h-3 w-3 fill-[var(--b-500)] text-[var(--b-500)] sm:h-3.5 sm:w-3.5" />
+                <span className="truncate">{product.orgBadge[language]}</span>
               </p>
               <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-4xl">
-                {t.pageTitle}
+                {product.pageTitle[language]}
               </h1>
               <p className="mt-2 hidden max-w-2xl text-sm leading-7 text-slate-600 sm:mt-3 sm:block">
-                {t.pageDesc}
+                {product.subtitle[language]}
               </p>
             </div>
           </div>
@@ -1878,8 +1926,8 @@ export function CallCenterWorkspace({
               </div>
               <p className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:mt-4 sm:text-4xl">{metric.value}</p>
               <p className="mt-1 hidden text-xs leading-5 text-slate-500 sm:mt-2 sm:block">{metric.hint}</p>
-              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-teal-100 bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 sm:mt-3 sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
-                <CircleDot className="h-2.5 w-2.5 fill-teal-500 sm:h-3 sm:w-3" />
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--b-100)] bg-[var(--b-50)] px-2 py-0.5 text-[10px] font-semibold text-[var(--b-700)] sm:mt-3 sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
+                <CircleDot className="h-2.5 w-2.5 fill-[var(--b-500)] sm:h-3 sm:w-3" />
                 {t.live}
               </span>
             </motion.div>
@@ -1916,8 +1964,8 @@ export function CallCenterWorkspace({
             </div>
           </div>
 
-          <label className="mb-3 block rounded-xl border border-teal-100 bg-teal-50/60 p-3 sm:mb-4 sm:rounded-2xl sm:p-4">
-            <span className="text-xs font-semibold text-teal-800">{t.directDial}</span>
+          <label className="mb-3 block rounded-xl border border-[var(--b-100)] bg-[var(--b-50)]/60 p-3 sm:mb-4 sm:rounded-2xl sm:p-4">
+            <span className="text-xs font-semibold text-[var(--b-800)]">{t.directDial}</span>
             <div className="mt-2 flex gap-2">
               <input
                 value={manualDialNumber}
@@ -1931,7 +1979,7 @@ export function CallCenterWorkspace({
                 placeholder={t.phonePlaceholder}
                 inputMode="tel"
                 disabled={isLiveCallBlocking}
-                className="mobile-input mobile-touch min-w-0 flex-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 font-mono text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:opacity-50"
+                className="mobile-input mobile-touch min-w-0 flex-1 rounded-xl border border-[var(--b-200)] bg-white px-3 py-2.5 font-mono text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[var(--b-400)] disabled:opacity-50"
               />
               <button
                 type="button"
@@ -1939,7 +1987,7 @@ export function CallCenterWorkspace({
                 disabled={
                   !manualDialNumber.replace(/\D/g, "") || isSavingManualCall || isLiveCallBlocking
                 }
-                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                className="mobile-touch inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--b-600)] to-[var(--c-600)] px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isSavingManualCall ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1962,7 +2010,7 @@ export function CallCenterWorkspace({
               </p>
             )}
             {activeCall?.lead.phone && activeCall.source !== "inbound" && (
-              <p className="mt-1 font-mono text-sm text-teal-700" dir="ltr">
+              <p className="mt-1 font-mono text-sm text-[var(--b-700)]" dir="ltr">
                 {activeCall.lead.phone}
               </p>
             )}
@@ -1973,7 +2021,7 @@ export function CallCenterWorkspace({
               </p>
             )}
             {sipPhase === "active" && (
-              <p className="mt-3 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">
+              <p className="mt-3 rounded-xl border border-[var(--b-200)] bg-[var(--b-50)] px-3 py-2 text-xs font-bold text-[var(--b-800)]">
                 {t.connected}
               </p>
             )}
@@ -1983,9 +2031,9 @@ export function CallCenterWorkspace({
               </p>
             )}
 
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-inner">
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-[var(--b-100)] bg-white px-4 py-3 shadow-inner">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-                <Clock3 className="h-4 w-4 text-teal-600" />
+                <Clock3 className="h-4 w-4 text-[var(--b-600)]" />
                 {t.duration}
               </span>
               <span className="font-mono text-xl font-black text-slate-900 sm:text-2xl" dir="ltr">
@@ -2016,7 +2064,7 @@ export function CallCenterWorkspace({
               onBlur={() => void persistNotes()}
               disabled={!canSaveToActiveCall}
               placeholder={t.notesPlaceholder}
-              className="mobile-input min-h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal-400 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28 sm:p-4"
+              className="mobile-input min-h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[var(--b-400)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-28 sm:p-4"
             />
           </label>
 
@@ -2027,7 +2075,7 @@ export function CallCenterWorkspace({
                 type="button"
                 onClick={() => void saveDisposition(disposition.key)}
                 disabled={!canSaveToActiveCall || Boolean(isSavingDisposition)}
-                className="mobile-touch rounded-xl border border-slate-200 bg-white px-2 py-3.5 text-xs font-bold leading-5 text-slate-700 transition active:scale-[0.98] hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
+                className="mobile-touch rounded-xl border border-slate-200 bg-white px-2 py-3.5 text-xs font-bold leading-5 text-slate-700 transition active:scale-[0.98] hover:border-[var(--b-300)] hover:bg-[var(--b-50)] hover:text-[var(--b-800)] disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
               >
                 {isSavingDisposition === disposition.key ? (
                   <span className="inline-flex items-center gap-2">
@@ -2059,7 +2107,7 @@ export function CallCenterWorkspace({
           <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 sm:rounded-[1.35rem] sm:p-4">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-teal-700">
+                <p className="text-xs font-semibold text-[var(--b-700)]">
                   {isWhatsAppLogView ? t.whatsAppHistoryTitle : t.callLog}
                 </p>
                 <h3 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
@@ -2081,13 +2129,13 @@ export function CallCenterWorkspace({
                 )}
               </div>
               {!isWhatsAppLogView && isLoadingManualLogs ? (
-                <Loader2 className="h-5 w-5 shrink-0 animate-spin text-teal-600" />
+                <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--b-600)]" />
               ) : (
                 <span
                   className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${
                     isWhatsAppLogView
                       ? "border-emerald-100 bg-emerald-50 text-emerald-700"
-                      : "border-teal-100 bg-teal-50 text-teal-700"
+                      : "border-[var(--b-100)] bg-[var(--b-50)] text-[var(--b-700)]"
                   }`}
                 >
                   {isWhatsAppLogView ? whatsAppConversationCount : visibleManualCallLogs.length}
@@ -2113,7 +2161,7 @@ export function CallCenterWorkspace({
                       ? value === "inbound"
                         ? "border-violet-300 bg-violet-100 text-violet-900"
                         : value === "outbound"
-                          ? "border-teal-300 bg-teal-100 text-teal-900"
+                          ? "border-[var(--b-300)] bg-[var(--b-100)] text-[var(--b-900)]"
                           : value === "whatsapp"
                             ? "border-emerald-300 bg-emerald-100 text-emerald-900"
                             : "border-slate-300 bg-slate-100 text-slate-900"
@@ -2128,14 +2176,14 @@ export function CallCenterWorkspace({
             <div className="mb-4 grid gap-3 xl:grid-cols-[1fr_1.2fr]">
               <label className="block">
                 <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
-                  <CalendarDays className="h-3.5 w-3.5 text-teal-600" />
+                  <CalendarDays className="h-3.5 w-3.5 text-[var(--b-600)]" />
                   {t.historyDate}
                 </span>
                 <input
                   type="date"
                   value={manualLogDate}
                   onChange={(event) => setManualLogDate(event.target.value || getDateInputValue())}
-                  className="mobile-input mobile-touch h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold text-slate-800 outline-none transition focus:border-teal-400"
+                  className="mobile-input mobile-touch h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-bold text-slate-800 outline-none transition focus:border-[var(--b-400)]"
                 />
               </label>
               <label className="block">
@@ -2194,7 +2242,7 @@ export function CallCenterWorkspace({
                     className={`max-w-full rounded-xl border p-3 shadow-sm sm:rounded-2xl sm:p-4 ${
                       inboundLog
                         ? "border-violet-200 bg-violet-50/70 hover:border-violet-300 hover:shadow-md"
-                        : "border-slate-200 bg-white hover:border-teal-200 hover:shadow-md"
+                        : "border-slate-200 bg-white hover:border-[var(--b-200)] hover:shadow-md"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -2204,7 +2252,7 @@ export function CallCenterWorkspace({
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${
                               inboundLog
                                 ? "border-violet-200 bg-violet-100 text-violet-800"
-                                : "border-teal-200 bg-teal-50 text-teal-800"
+                                : "border-[var(--b-200)] bg-[var(--b-50)] text-[var(--b-800)]"
                             }`}
                           >
                             {inboundLog ? t.inboundBadge : t.outboundBadge}
@@ -2252,7 +2300,7 @@ export function CallCenterWorkspace({
                         className={`inline-flex min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-mono text-sm font-bold ${
                           inboundLog
                             ? "border-violet-200 bg-violet-100 text-violet-800"
-                            : "border-teal-100 bg-teal-50 text-teal-800"
+                            : "border-[var(--b-100)] bg-[var(--b-50)] text-[var(--b-800)]"
                         }`}
                         dir="ltr"
                         title={t.duration}
@@ -2267,7 +2315,7 @@ export function CallCenterWorkspace({
                         type="button"
                         onClick={() => void handleRedialFromLog(log)}
                         disabled={isLiveCallBlocking || isSavingManualCall}
-                        className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3 py-3 text-xs font-black text-white shadow-md shadow-teal-200 transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="mobile-touch mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--b-600)] to-[var(--c-600)] px-3 py-3 text-xs font-black text-white shadow-md shadow-[color:var(--b-200)] transition active:scale-[0.98] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {isRedialingThis ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -2310,7 +2358,7 @@ export function CallCenterWorkspace({
       </section>
 
       {(canHangUp || (activeCall?.endedAt && wrapUpSecondsLeft > 0)) && (
-        <div className="fixed inset-x-0 bottom-0 z-[99990] border-t border-teal-200 bg-white/95 px-4 py-3 shadow-[0_-10px_40px_rgba(15,23,42,0.12)] backdrop-blur-md pb-safe xl:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-[99990] border-t border-[var(--b-200)] bg-white/95 px-4 py-3 shadow-[0_-10px_40px_rgba(15,23,42,0.12)] backdrop-blur-md pb-safe xl:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-slate-500">
