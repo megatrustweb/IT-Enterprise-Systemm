@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Hash, Loader2, QrCode, RefreshCw, RotateCcw, Smartphone, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, Globe, Hash, Loader2, QrCode, RefreshCw, RotateCcw, Smartphone, Sparkles, XCircle } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
 type Brand = "sanad" | "birdie" | "uae";
@@ -35,6 +35,72 @@ export function WhatsAppNumbersManager() {
   const [codeBusy, setCodeBusy] = useState(false);
   const pollRef = useRef<number | null>(null);
 
+  // Static proxy per number (anti-ban).
+  type ProxyForm = { host: string; port: string; protocol: string; username: string; password: string };
+  const emptyProxy: ProxyForm = { host: "", port: "", protocol: "http", username: "", password: "" };
+  const [proxyOpen, setProxyOpen] = useState<Record<string, boolean>>({});
+  const [proxyForm, setProxyForm] = useState<Record<string, ProxyForm>>({});
+  const [proxyEnabled, setProxyEnabled] = useState<Record<string, boolean>>({});
+  const [proxyBusy, setProxyBusy] = useState<Record<string, boolean>>({});
+  const [proxyMsg, setProxyMsg] = useState<Record<string, string>>({});
+
+  const fetchProxy = useCallback(async (brand: Brand) => {
+    try {
+      const res = await fetch(`/api/whatsapp/evolution/proxy?instance=${brand}`);
+      const json = await res.json();
+      if (json.ok) {
+        setProxyEnabled((p) => ({ ...p, [brand]: Boolean(json.enabled) }));
+        setProxyForm((p) => ({
+          ...p,
+          [brand]: {
+            host: json.host || "",
+            port: json.port || "",
+            protocol: json.protocol || "http",
+            username: json.username || "",
+            password: "",
+          },
+        }));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  async function saveProxy(brand: Brand) {
+    const f = proxyForm[brand] || emptyProxy;
+    setProxyBusy((p) => ({ ...p, [brand]: true }));
+    setProxyMsg((p) => ({ ...p, [brand]: "" }));
+    try {
+      const res = await fetch("/api/whatsapp/evolution/proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instance: brand, enabled: true, ...f }),
+      });
+      const json = await res.json();
+      setProxyMsg((p) => ({ ...p, [brand]: json.ok ? t("✅ اتحفظ — الرقم بيعيد الاتصال عبر البروكسي", "✅ Saved — reconnecting via proxy") : json.error || t("فشل", "Failed") }));
+      if (json.ok) setProxyEnabled((p) => ({ ...p, [brand]: true }));
+    } catch {
+      setProxyMsg((p) => ({ ...p, [brand]: t("خطأ", "Error") }));
+    } finally {
+      setProxyBusy((p) => ({ ...p, [brand]: false }));
+    }
+  }
+
+  async function disableProxy(brand: Brand) {
+    setProxyBusy((p) => ({ ...p, [brand]: true }));
+    try {
+      await fetch("/api/whatsapp/evolution/proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instance: brand, enabled: false }),
+      });
+      setProxyEnabled((p) => ({ ...p, [brand]: false }));
+      setProxyMsg((p) => ({ ...p, [brand]: t("اتوقف", "Disabled") }));
+    } finally {
+      setProxyBusy((p) => ({ ...p, [brand]: false }));
+    }
+  }
+
   // Poll connection state (no number -> also returns the QR image).
   const fetchState = useCallback(async (brand: Brand) => {
     setLoading((p) => ({ ...p, [brand]: true }));
@@ -62,8 +128,11 @@ export function WhatsAppNumbersManager() {
   }, []);
 
   useEffect(() => {
-    brands.forEach((b) => fetchState(b.key));
-  }, [fetchState]);
+    brands.forEach((b) => {
+      fetchState(b.key);
+      fetchProxy(b.key);
+    });
+  }, [fetchState, fetchProxy]);
 
   useEffect(() => {
     if (pollRef.current) window.clearInterval(pollRef.current);
@@ -163,6 +232,9 @@ export function WhatsAppNumbersManager() {
           const connected = st?.connected;
           const isActive = active === b.key;
           const code = pairingCodes[b.key];
+          const pf = proxyForm[b.key] || emptyProxy;
+          const setPf = (patch: Partial<ProxyForm>) =>
+            setProxyForm((p) => ({ ...p, [b.key]: { ...(p[b.key] || emptyProxy), ...patch } }));
           return (
             <div key={b.key} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
               <div className="flex items-center justify-between">
@@ -279,6 +351,54 @@ export function WhatsAppNumbersManager() {
                   )}
                 </>
               )}
+
+              {/* Static proxy (anti-ban) */}
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <button
+                  onClick={() => setProxyOpen((p) => ({ ...p, [b.key]: !p[b.key] }))}
+                  className="flex w-full items-center justify-between text-xs font-bold text-slate-500 hover:text-slate-700"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Globe className="h-3.5 w-3.5" />
+                    {t("بروكسي ثابت", "Static proxy")}
+                  </span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${proxyEnabled[b.key] ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
+                    {proxyEnabled[b.key] ? t("مفعّل", "On") : t("متوقف", "Off")}
+                  </span>
+                </button>
+
+                {proxyOpen[b.key] && (
+                  <div className="mt-2 space-y-2">
+                    <div className="grid grid-cols-[1fr_5rem] gap-2">
+                      <input value={pf.host} onChange={(e) => setPf({ host: e.target.value })} placeholder={t("host (بروكسي مصري)", "host (EG proxy)")} dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
+                      <input value={pf.port} onChange={(e) => setPf({ port: e.target.value.replace(/\D/g, "") })} placeholder="port" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input value={pf.username} onChange={(e) => setPf({ username: e.target.value })} placeholder="username" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
+                      <input value={pf.password} onChange={(e) => setPf({ password: e.target.value })} placeholder="password" type="password" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
+                    </div>
+                    <select value={pf.protocol} onChange={(e) => setPf({ protocol: e.target.value })} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold outline-none focus:border-violet-300">
+                      <option value="http">HTTP</option>
+                      <option value="socks5">SOCKS5</option>
+                    </select>
+                    <div className="flex gap-2">
+                      <button onClick={() => saveProxy(b.key)} disabled={proxyBusy[b.key]} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 py-2 text-xs font-black text-white hover:bg-violet-700 disabled:opacity-50">
+                        {proxyBusy[b.key] ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                        {t("حفظ البروكسي", "Save proxy")}
+                      </button>
+                      {proxyEnabled[b.key] && (
+                        <button onClick={() => disableProxy(b.key)} disabled={proxyBusy[b.key]} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-500 hover:bg-slate-50">
+                          {t("إيقاف", "Off")}
+                        </button>
+                      )}
+                    </div>
+                    {proxyMsg[b.key] && <p className="text-[11px] font-bold text-slate-500">{proxyMsg[b.key]}</p>}
+                    <p className="text-[10px] text-slate-400">
+                      {t("استخدم بروكسي Residential/Mobile مصري ثابت (Sticky) — مش Datacenter.", "Use a STATIC Egyptian residential/mobile proxy (sticky) — not datacenter.")}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
