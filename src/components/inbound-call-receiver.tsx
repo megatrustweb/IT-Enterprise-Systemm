@@ -1823,6 +1823,21 @@ export function InboundCallReceiver({
         </div>
       </div>
 
+      {!isRegistered && !isRegistering && (
+        <div className="mt-3 rounded-2xl border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+          <p className="font-bold">
+            {language === "ar"
+              ? "⚠️ الخط غير متصل بالسنترال المحلي"
+              : "⚠️ Line is not connected to the local PBX"}
+          </p>
+          <p className="mt-1 leading-5 text-amber-200/80">
+            {language === "ar"
+              ? "لو إنت بره الشركة: شغّل الـ VPN (بروفايل ERP-SYS) الأول، وبعدين اضغط زر إعادة الاتصال 🔄. جوه الشركة بيتصل مباشرة بدون VPN. (أول مرة: افتح رابط السنترال في تبويب واقبل الشهادة.)"
+              : "If you are outside the office: connect the VPN (ERP-SYS profile) first, then press Reconnect 🔄. Inside the office it connects directly. (First time: open the PBX URL in a tab and accept the certificate.)"}
+          </p>
+        </div>
+      )}
+
       {false && (incomingCall || hasActiveSession) && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xl">
           <div className="flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 border-emerald-400 bg-slate-950/95 p-6 text-center text-slate-100 shadow-[0_0_80px_rgba(16,185,129,0.35)]">
