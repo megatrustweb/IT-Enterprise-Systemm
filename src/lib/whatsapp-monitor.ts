@@ -9,6 +9,7 @@ import {
   reconnectInstance,
   type InstanceStatus,
 } from "@/lib/whatsapp-evolution";
+import { ensureWarmupStarted } from "@/lib/whatsapp-warmup";
 
 const STATE_FILE = path.join(os.tmpdir(), "wa-monitor-state.json");
 
@@ -102,6 +103,9 @@ export async function runWhatsAppMonitor(nowIso: string): Promise<MonitorResult[
   for (const status of statuses) {
     // Don't monitor instances that were never created.
     if (!status.exists && !prev[status.instance]) continue;
+
+    // Begin the warm-up clock the first time a number is seen connected.
+    if (status.connected) await ensureWarmupStarted(status.instance, nowIso);
 
     const before = prev[status.instance];
     const wasConnected = before?.connected ?? false;

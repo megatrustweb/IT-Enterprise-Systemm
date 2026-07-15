@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getWarmupInfo, type WarmupInfo } from "@/lib/whatsapp-warmup";
 
 /**
  * Anti-ban rate limiting for WhatsApp sends (per instance/brand).
@@ -76,14 +77,26 @@ export type RateCheck = {
   allowed: boolean;
   reason: string | null;
   usage: SendUsage;
-  limits: RateLimitConfig;
+  limits: RateLimitConfig; // effective (warm-up adjusted)
   remaining: { hour: number; day: number };
+  warmup: WarmupInfo;
 };
 
-/** Is another send allowed right now for this instance? */
+/** Is another send allowed right now for this instance? (warm-up aware) */
 export async function checkSendAllowed(instance: string): Promise<RateCheck> {
-  const limits = getRateLimitConfig(instance);
+  const base = getRateLimitConfig(instance);
+  const warmup = await getWarmupInfo(instance);
   const usage = await getSendUsage(instance);
+
+  // Warm-up caps the daily volume while the number is young; hourly is spread
+  // so a small daily allowance isn't burned in one hour.
+  const effectiveMaxPerDay = warmup.dailyCap ?? base.maxPerDay;
+  const effectiveMaxPerHour = Math.min(base.maxPerHour, Math.max(5, Math.ceil(effectiveMaxPerDay / 4)));
+  const limits: RateLimitConfig = {
+    ...base,
+    maxPerDay: effectiveMaxPerDay,
+    maxPerHour: effectiveMaxPerHour,
+  };
 
   let allowed = true;
   let reason: string | null = null;
@@ -104,5 +117,6 @@ export async function checkSendAllowed(instance: string): Promise<RateCheck> {
       hour: Math.max(0, limits.maxPerHour - usage.hour),
       day: Math.max(0, limits.maxPerDay - usage.day),
     },
+    warmup,
   };
 }
