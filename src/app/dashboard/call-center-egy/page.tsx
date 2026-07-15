@@ -41,6 +41,7 @@ import {
 import { canSendWhatsAppToPhone } from "@/lib/whatsappPhoneUtils";
 import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
+import { AgentViewSwitcher } from "@/components/agent-view-switcher";
 import { scopedCallCenterStorageKey } from "@/lib/call-center-workspaces";
 
 type SipPhase = "idle" | "ringing" | "active";
@@ -1644,6 +1645,8 @@ export default function CallCenterEgyPage() {
           transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
         />
       </div>
+
+      <AgentViewSwitcher current="calls" />
 
       {dbSaveError && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold leading-6 text-rose-900 shadow-sm">
