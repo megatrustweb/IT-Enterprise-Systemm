@@ -138,18 +138,20 @@ const regionCopy = {
   },
   ksa: {
     ar: {
-      title: "تحكم يوزرات كول سنتر السعودية - بيردي",
-      subtitle: "إدارة وعرض بيانات وكلاء بيردي السعودية حسب اليوزرنيم والداخلي وربط SuiteCRM.",
-      badge: "BIRDIE KSA USERS",
-      teamName: "Birdie KSA",
+      title: "متابعة يوزرات كول سنتر بيردي وميليسا",
+      subtitle:
+        "اختار اليوزر أو الاسم لمراجعة المكالمات، الردود، الوارد، محادثات الواتساب، وتسجيلات PBX لوكلاء بيردي وميليسا.",
+      badge: "BIRDIE & MELSYA USERS",
+      teamName: "Birdie & Melsya",
       supervisor: "CRM Admin",
       workspace: "فتح صفحة بيردي",
     },
     en: {
-      title: "Birdie KSA Call Center Users",
-      subtitle: "Control and view Birdie KSA agents by username, extension, and SuiteCRM mapping.",
-      badge: "BIRDIE KSA USERS",
-      teamName: "Birdie KSA",
+      title: "Birdie & Melsya Call Center Users",
+      subtitle:
+        "Select an agent to review calls, answered and missed activity, inbound calls, WhatsApp follow-up, and PBX recordings.",
+      badge: "BIRDIE & MELSYA USERS",
+      teamName: "Birdie & Melsya",
       supervisor: "CRM Admin",
       workspace: "Open Birdie Workspace",
     },
@@ -312,13 +314,13 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
         };
 
   const loadSummary = useCallback(async () => {
-    if (region !== "egypt" || !selectedAgent?.username) return;
+    if (!selectedAgent?.username) return;
 
     try {
       setIsLoadingSummary(true);
       setSummaryError(null);
       const params = new URLSearchParams({
-        region: "egypt",
+        region,
         agent_username: selectedAgent.username,
         date: reportDate,
       });
@@ -339,12 +341,12 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
   }, [region, reportDate, selectedAgent?.username]);
 
   const loadPbxRecordings = useCallback(async () => {
-    if (region !== "egypt" || !selectedAgent?.username) return;
+    if (!selectedAgent?.username) return;
 
     try {
       setIsLoadingPbx(true);
       const params = new URLSearchParams({
-        region: "egypt",
+        region,
         agent_username: selectedAgent.username,
         extension: selectedAgent.extension || "",
         date: reportDate,
@@ -416,7 +418,9 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
       setThreadMessages([]);
       setIsLoadingThread(true);
       const response = await fetch(
-        `/api/whatsapp/history/messages?phone=${encodeURIComponent(conversation.phone)}&brand=sanad`,
+        `/api/whatsapp/history/messages?phone=${encodeURIComponent(conversation.phone)}&brand=${
+          region === "ksa" ? "birdie" : "sanad"
+        }`,
         { cache: "no-store" },
       );
       const result = await response.json();
@@ -447,28 +451,17 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
             <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600">{copy.subtitle}</p>
           </div>
 
-          {isEgypt ? (
-            <button
-              type="button"
-              onClick={() => {
-                void loadSummary();
-                void loadPbxRecordings();
-              }}
-              className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black transition hover:-translate-y-0.5 ${accentClasses.solid}`}
-            >
-              <RefreshCw className="h-4 w-4" />
-              {isAr ? "تحديث البيانات" : "Refresh Data"}
-            </button>
-          ) : (
-            <Link
-              href={config.href}
-              className={`inline-flex items-center justify-center gap-2 rounded-2xl border px-5 py-3 text-sm font-black transition hover:-translate-y-0.5 ${accentClasses.button}`}
-            >
-              <Headphones className="h-4 w-4" />
-              {"workspace" in copy ? copy.workspace : "Open Workspace"}
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              void loadSummary();
+              void loadPbxRecordings();
+            }}
+            className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black transition hover:-translate-y-0.5 ${accentClasses.solid}`}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {isAr ? "تحديث البيانات" : "Refresh Data"}
+          </button>
         </div>
       </section>
 
@@ -497,7 +490,7 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
         })}
       </section>
 
-      {isEgypt && (
+      {(
         <>
           <section className="grid overflow-hidden rounded-3xl border border-slate-200 bg-white/95 shadow-[0_22px_60px_rgba(15,23,42,0.07)] lg:grid-cols-[390px_1fr]">
             <div className="space-y-4 border-b border-slate-200 bg-gradient-to-br from-teal-50 via-white to-sky-50 p-5 lg:border-b-0 lg:border-e">
@@ -921,10 +914,10 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
                 {filteredAgents.map((agent) => (
                   <tr
                     key={agent.username}
-                    onClick={() => isEgypt && setSelectedUsername(agent.username)}
-                    className={`border-t border-slate-200 transition hover:bg-slate-50 ${
+                    onClick={() => setSelectedUsername(agent.username)}
+                    className={`cursor-pointer border-t border-slate-200 transition hover:bg-slate-50 ${
                       selectedAgent?.username === agent.username ? "bg-teal-50/70" : ""
-                    } ${isEgypt ? "cursor-pointer" : ""}`}
+                    }`}
                   >
                     <td className="px-5 py-4">
                       <p className="font-black text-slate-950">{agent.displayName}</p>
