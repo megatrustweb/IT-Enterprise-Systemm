@@ -6,6 +6,7 @@ import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import {
+  isEvolutionConfigured,
   resolveSendInstance,
   sendEvolutionMedia,
   sendEvolutionText,
@@ -135,6 +136,20 @@ export async function POST(req: Request) {
         status: saved.message?.status ?? "sent",
         brand: workspaceBrand,
       });
+    }
+
+    // Evolution is the primary system: if it's configured but no number is
+    // connected, say so clearly instead of falling through to the dead gateway.
+    if (isEvolutionConfigured()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "رقم الواتساب غير متصل. أعد ربطه من: لوحة التحكم ← توصيل أرقام الواتساب. / WhatsApp number is disconnected — reconnect it from Dashboard → WhatsApp Numbers.",
+          reason: "no_connected_instance",
+        },
+        { status: 503 },
+      );
     }
 
     // ── Fallback: legacy gateway (whatsapp-web.js) ──
