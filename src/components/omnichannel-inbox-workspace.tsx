@@ -414,10 +414,10 @@ export function OmnichannelInboxWorkspace({
             <div>
               <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
                 <Sparkles className="h-3.5 w-3.5" />
-                OMNICHANNEL
+                MEGACHAT
               </p>
               <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
-                {t("صندوق الرسائل الموحّد", "Omnichannel Inbox")}
+                MegaChat
               </h1>
               <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
                 {t(
