@@ -85,6 +85,9 @@ export function ManualWhatsAppBox({
 
   type ThreadMsg = { id: string; body: string; created_at: string; direction: string; status?: string | null };
   const [thread, setThread] = useState<ThreadMsg[]>([]);
+  const [ownerInfo, setOwnerInfo] = useState<{ owner_username: string | null; owner_name: string | null } | null>(null);
+  const [transferMsg, setTransferMsg] = useState("");
+  const [requesting, setRequesting] = useState(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const locale = language === "ar" ? "ar-EG" : "en-GB";
 
@@ -92,6 +95,7 @@ export function ManualWhatsAppBox({
     const digits = String(rawPhone || "").replace(/\D/g, "");
     if (digits.length < 8) {
       setThread([]);
+      setOwnerInfo(null);
       return;
     }
     try {
@@ -103,7 +107,46 @@ export function ManualWhatsAppBox({
     } catch {
       /* ignore */
     }
+    // Ownership (for the "registered with another agent" banner).
+    try {
+      const ownerRes = await fetch(`/api/whatsapp/inbox/owner?phone=${digits}`);
+      const ownerJson = await ownerRes.json();
+      if (ownerJson.ok) setOwnerInfo({ owner_username: ownerJson.owner_username, owner_name: ownerJson.owner_name });
+    } catch {
+      /* ignore */
+    }
   };
+
+  const ownedByAnother =
+    ownerInfo?.owner_username &&
+    agentId &&
+    ownerInfo.owner_username.toLowerCase() !== String(agentId).toLowerCase();
+
+  async function requestTransfer() {
+    const digits = phone.replace(/\D/g, "");
+    if (!digits || !agentId) return;
+    setRequesting(true);
+    setTransferMsg("");
+    try {
+      const res = await fetch("/api/whatsapp/inbox/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: digits, toUsername: agentId, requestedBy: agentId, customerName }),
+      });
+      const json = await res.json();
+      setTransferMsg(
+        json.ok
+          ? language === "ar"
+            ? "✅ اتبعت طلب النقل — في انتظار موافقة المالك/المدير"
+            : "✅ Transfer requested — awaiting approval"
+          : json.error || (language === "ar" ? "فشل الطلب" : "Request failed"),
+      );
+    } catch {
+      setTransferMsg(language === "ar" ? "خطأ في الطلب" : "Request error");
+    } finally {
+      setRequesting(false);
+    }
+  }
 
   useEffect(() => {
     if (defaultPhone) {
@@ -251,6 +294,32 @@ export function ManualWhatsAppBox({
             className="mobile-input mobile-touch w-full rounded-xl border border-emerald-100 bg-white px-3 py-3 font-mono text-slate-900 outline-none transition focus:border-emerald-400"
           />
         </div>
+
+        {ownedByAnother && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5">
+            <p className="flex items-center gap-2 text-sm font-black text-amber-800">
+              ⚠️ {language === "ar" ? "العميل مسجّل عند:" : "Registered with:"} {ownerInfo?.owner_name}
+            </p>
+            <p className="mt-0.5 text-xs font-semibold text-amber-700">
+              {language === "ar"
+                ? "تقدر تبعتله، بس لو عايزه ينتقل ليك اطلب النقل (المالك/المدير يوافق)."
+                : "You can still message, but request a transfer to own this customer (owner/manager approves)."}
+            </p>
+            {transferMsg ? (
+              <p className="mt-2 text-xs font-bold text-emerald-700">{transferMsg}</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void requestTransfer()}
+                disabled={requesting}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-black text-white transition hover:bg-amber-700 disabled:opacity-50"
+              >
+                {requesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {language === "ar" ? "طلب نقل العميل" : "Request transfer"}
+              </button>
+            )}
+          </div>
+        )}
 
         {thread.length > 0 && (
           <div className="rounded-xl border border-emerald-100 bg-white">
