@@ -6,22 +6,25 @@ import { useLanguage } from "@/context/LanguageContext";
 
 type View = "whatsapp" | "calls";
 
-const ROUTES: Record<View, string> = {
-  whatsapp: "/dashboard/agent-desk",
-  calls: "/dashboard/call-center-egy",
-};
-
 /**
  * Lets an agent flip between their two workspaces:
  *   💬 WhatsApp inbox  ⟷  📞 Calls (call-center)
+ * `callsPath` differs per region (Sanad EGY vs Birdie KSA).
  */
-export function AgentViewSwitcher({ current }: { current: View }) {
+export function AgentViewSwitcher({
+  current,
+  callsPath = "/dashboard/call-center-egy",
+}: {
+  current: View;
+  callsPath?: string;
+}) {
   const router = useRouter();
   const { language } = useLanguage();
   const isAr = language === "ar";
 
   function go(view: View) {
-    if (view !== current) router.push(ROUTES[view]);
+    const target = view === "calls" ? callsPath : "/dashboard/agent-desk";
+    if (view !== current) router.push(target);
   }
 
   const items: { key: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
