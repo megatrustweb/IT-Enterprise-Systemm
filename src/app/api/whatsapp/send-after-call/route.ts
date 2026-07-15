@@ -6,6 +6,9 @@ import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { isEvolutionConfigured, resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
+import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
+import { autoCatchOwner } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,34 +40,69 @@ export async function POST(req: Request) {
     }
 
     const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
-    const gatewayBaseUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
-    const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
-
-    if (!gatewayBaseUrl || !gatewayToken) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "WhatsApp gateway environment variables are missing",
-          hasGatewayUrl: Boolean(gatewayBaseUrl),
-          hasGatewayToken: Boolean(gatewayToken),
-        },
-        { status: 500 },
-      );
-    }
 
     const normalizedPhone = normalizePhone(phone);
-
     if (!normalizedPhone) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid phone number" },
-        { status: 400 },
-      );
+      return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
     }
 
     const sentMessage =
       workspaceBrand === "birdie"
         ? getBirdiePostCallWhatsAppMessage(message)
         : getPostCallWhatsAppMessage(message);
+
+    // ── Prefer Evolution (the new system) ──
+    const evoInstance = await resolveSendInstance(workspaceBrand);
+    if (evoInstance) {
+      const rate = await checkSendAllowed(evoInstance);
+      if (!rate.allowed && rate.reason === "daily_cap") {
+        return NextResponse.json({ ok: false, error: "daily cap reached", reason: "daily_cap" }, { status: 429 });
+      }
+      const evo = await sendEvolutionText(evoInstance, normalizedPhone, sentMessage);
+      if (!evo.ok) {
+        return NextResponse.json({ ok: false, error: evo.error || "send failed", via: "evolution" }, { status: evo.status || 502 });
+      }
+      const savedEvo = await saveWhatsAppOutboundEvent({
+        customer_phone: normalizedPhone,
+        body: sentMessage,
+        status: "sent",
+        wa_message_id: evo.wa_message_id,
+        conversation_id: callId || null,
+        call_id: callId || null,
+        lead_id: leadId || null,
+        agent_id: agentId || null,
+        brand: evoInstance as ReturnType<typeof normalizeCallCenterBrand>,
+      });
+      await autoCatchOwner(normalizedPhone, agentId, agentName);
+      return NextResponse.json({
+        ok: true,
+        via: "evolution",
+        wa_message_id: evo.wa_message_id,
+        savedToSupabase: Boolean(savedEvo.message || savedEvo.conversation),
+        status: savedEvo.message?.status ?? "sent",
+        brand: workspaceBrand,
+      });
+    }
+
+    // Evolution configured but no number connected -> clear error, skip dead gateway.
+    if (isEvolutionConfigured()) {
+      return NextResponse.json(
+        { ok: false, error: "WhatsApp number is disconnected — reconnect it.", reason: "no_connected_instance" },
+        { status: 503 },
+      );
+    }
+
+    // ── Fallback: legacy gateway ──
+    const gatewayBaseUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
+    const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
+
+    if (!gatewayBaseUrl || !gatewayToken) {
+      return NextResponse.json(
+        { ok: false, error: "WhatsApp gateway environment variables are missing" },
+        { status: 500 },
+      );
+    }
+
     const inboundWebhookUrl = getWhatsAppInboundWebhookUrl(workspaceBrand);
 
     const payload = {
