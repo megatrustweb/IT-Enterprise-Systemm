@@ -56,6 +56,8 @@ type LocalNote = { id: string; body: string; at: string; author: string };
 
 type SessionUser = { username: string; displayName: string; seeAll: boolean };
 
+type AgentOption = { username: string; display_name: string; brand: string | null };
+
 /* -------------------------------------------------------------------------- */
 /*  Channel metadata (WhatsApp live; others are placeholders)                 */
 /* -------------------------------------------------------------------------- */
@@ -131,6 +133,8 @@ export function OmnichannelInboxWorkspace({
   const [search, setSearch] = useState("");
   const [composer, setComposer] = useState("");
   const [mode, setMode] = useState<"reply" | "note">("reply");
+  const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [assigning, setAssigning] = useState(false);
 
   const threadRef = useRef<HTMLDivElement>(null);
   const activePhoneRef = useRef<string | null>(null);
@@ -191,6 +195,63 @@ export function OmnichannelInboxWorkspace({
   useEffect(() => {
     if (me) loadConversations();
   }, [me, loadConversations]);
+
+  // Registered agents (for the assign dropdown).
+  useEffect(() => {
+    fetch("/api/call-center/agents?activeOnly=1")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) {
+          setAgents(
+            (j.agents || [])
+              .filter((a: { role?: string }) => a.role !== "manager")
+              .map((a: { username: string; display_name: string; brand: string | null }) => ({
+                username: a.username,
+                display_name: a.display_name,
+                brand: a.brand,
+              })),
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function assignTo(username: string | null) {
+    if (!active || !me) return;
+    setAssigning(true);
+    try {
+      const res = await fetch("/api/whatsapp/inbox/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          agentUsername: username,
+          assignedBy: me.username,
+          customerName: active.customer_name || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        const owner = json.owner as { owner_username?: string; owner_name?: string; line_brand?: string } | null;
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.phone === active.phone
+              ? {
+                  ...c,
+                  owner_username: owner?.owner_username ?? null,
+                  owner_name: owner?.owner_name ?? null,
+                  line_brand: owner?.line_brand ?? c.line_brand,
+                }
+              : c,
+          ),
+        );
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setAssigning(false);
+    }
+  }
 
   // Poll every 12s for new conversations + refresh the open thread.
   useEffect(() => {
@@ -567,14 +628,65 @@ export function OmnichannelInboxWorkspace({
 
               <div className="space-y-2 py-4">
                 <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{t("الموظف المسؤول", "Assignee")}</p>
+
                 {active.owner_name ? (
-                  <span className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">
-                    <User2 className="h-4 w-4" />{active.owner_name}
-                  </span>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-800">
+                      <User2 className="h-4 w-4" />{active.owner_name}
+                    </span>
+                    {(me?.seeAll || active.owner_username === me?.username) && (
+                      <button
+                        onClick={() => assignTo(null)}
+                        disabled={assigning}
+                        className="text-xs font-bold text-slate-400 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        {t("إلغاء", "Unassign")}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <span className="inline-flex items-center gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-700">
-                    <UserCheck className="h-4 w-4" />{t("غير مُعيّنة — التعيين في الخطوة الجاية", "Unassigned — assignment coming next")}
+                    <UserCheck className="h-4 w-4" />{t("غير مُعيّنة", "Unassigned")}
                   </span>
+                )}
+
+                {/* Admin / manager: assign to any registered agent */}
+                {me?.seeAll ? (
+                  <div className="pt-1">
+                    <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                      {active.owner_name ? t("إعادة التعيين إلى", "Reassign to") : t("تعيين إلى", "Assign to")}
+                    </label>
+                    <select
+                      value={active.owner_username || ""}
+                      onChange={(e) => assignTo(e.target.value || null)}
+                      disabled={assigning}
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white disabled:opacity-50"
+                    >
+                      <option value="">{t("— اختر موظف —", "— select agent —")}</option>
+                      {agents.map((a) => (
+                        <option key={a.username} value={a.username}>
+                          {a.display_name}
+                          {a.brand ? ` (${a.brand})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    {assigning && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+                        <Loader2 className="h-3 w-3 animate-spin" />{t("جاري الحفظ...", "Saving...")}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  active.owner_username !== me?.username && (
+                    <button
+                      onClick={() => assignTo(me?.username || null)}
+                      disabled={assigning}
+                      className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 py-2 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+                    >
+                      {assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
+                      {t("استلام العميل (كاتش)", "Catch this customer")}
+                    </button>
+                  )
                 )}
               </div>
             </>
