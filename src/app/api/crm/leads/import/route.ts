@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createCrmDbRecord, resolveSuiteCrmAssignedUserId } from "@/lib/suitecrm-db";
+import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,8 +87,11 @@ export async function POST(request: NextRequest) {
       suiteCrmUserId?: string | null;
     };
 
+    const agentUsername = String(
+      body.agentUsername || request.headers.get("x-ops-username") || "",
+    ).trim();
     const assignedUserId = resolveSuiteCrmAssignedUserId(
-      body.agentUsername || request.headers.get("x-ops-username") || "m_5000",
+      agentUsername || "m_5000",
       body.suiteCrmUserId || request.headers.get("x-suitecrm-user-id"),
     );
 
@@ -131,8 +135,16 @@ export async function POST(request: NextRequest) {
         continue;
       }
       try {
-        await createCrmDbRecord("leads", attributes, { assignedUserId });
+        const record = await createCrmDbRecord("leads", attributes, { assignedUserId });
         created += 1;
+        // Surface each imported lead in the assigned agent's WhatsApp inbox.
+        if (agentUsername) {
+          await seedAssignedLeadIntoWhatsApp({
+            phone: String(record.attributes?.phone || attributes.phone_mobile || ""),
+            name: String(record.attributes?.name || ""),
+            agentUsername,
+          });
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "insert failed";
         errors.push({ row: index + 2, message }); // +2: header row + 1-based

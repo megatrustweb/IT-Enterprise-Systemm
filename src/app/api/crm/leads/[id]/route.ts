@@ -4,6 +4,7 @@ import {
   softDeleteCrmDbRecord,
   updateCrmDbRecord,
 } from "@/lib/suitecrm-db";
+import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +44,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     // Empty options => update by id only (admin, no owner scoping).
     const record = await updateCrmDbRecord("leads", id, attributes, {});
+
+    // Assigning to an agent → surface the lead in their WhatsApp inbox.
+    if (body.agentUsername) {
+      await seedAssignedLeadIntoWhatsApp({
+        phone: String(record.attributes?.phone || ""),
+        name: String(record.attributes?.name || ""),
+        agentUsername: String(body.agentUsername),
+      });
+    }
 
     return NextResponse.json({ ok: true, record, durationMs: Date.now() - startedAt });
   } catch (error) {
