@@ -288,7 +288,7 @@ export function WhatsAppNumbersManager() {
                   {/* Mode toggle */}
                   <div className="mt-4 flex gap-1 rounded-xl bg-slate-100 p-1">
                     <button
-                      onClick={() => { setActive(b.key); setMode("qr"); }}
+                      onClick={() => void connectQr(b.key)}
                       className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${isActive && mode === "qr" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
                     >
                       <QrCode className="h-3.5 w-3.5" />QR
