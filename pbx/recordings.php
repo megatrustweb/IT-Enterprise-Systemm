@@ -50,11 +50,12 @@ function freepbx_db() {
         $s = file_get_contents($f);
         // /etc/freepbx.conf  ->  $amp_conf['AMPDBPASS'] = 'xxx';
         // /etc/amportal.conf ->  AMPDBPASS=xxx
-        if (preg_match("/AMPDBUSER[^\n]*?[=]\s*['\"]?([^'\"\s;]+)/i", $s, $m)) $c['user'] = $m[1];
-        if (preg_match("/AMPDBPASS[^\n]*?[=]\s*['\"]?([^'\"\s;]+)/i", $s, $m)) $c['pass'] = $m[1];
-        if (preg_match("/AMPDBHOST[^\n]*?[=]\s*['\"]?([^'\"\s;]+)/i", $s, $m)) $c['host'] = $m[1];
-        if (preg_match("/CDRDBNAME[^\n]*?[=]\s*['\"]?([^'\"\s;]+)/i", $s, $m)) $c['cdr']  = $m[1];
+        if (preg_match("/AMPDBUSER['\"\]\s=]+['\"]?([A-Za-z0-9_.\-]+)/i", $s, $m)) $c['user'] = $m[1];
+        if (preg_match("/AMPDBPASS['\"\]\s=]+['\"]?([^'\"\s;#]+)/i", $s, $m)) $c['pass'] = $m[1];
+        if (preg_match("/AMPDBHOST['\"\]\s=]+['\"]?([A-Za-z0-9_.\-]+)/i", $s, $m)) $c['host'] = $m[1];
     }
+    // The CDR database in FreePBX is always 'asteriskcdrdb' (same MySQL user).
+    $c['cdr'] = 'asteriskcdrdb';
     return $c;
 }
 

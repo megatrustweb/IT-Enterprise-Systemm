@@ -197,6 +197,34 @@ function formatDisposition(value: string | null | undefined) {
   return String(value || "غير محدد");
 }
 
+/** CDR-style bucket for a call: answered / no_answer / busy / other. */
+function callDispositionCategory(call: { disposition: string | null; status: string }) {
+  const d = String(call.disposition || "").toLowerCase();
+  const s = String(call.status || "").toLowerCase();
+  const hay = `${d} ${s}`;
+  if (hay.includes("no answer") || hay.includes("noanswer") || hay.includes("no_answer")) return "no_answer";
+  if (hay.includes("busy")) return "busy";
+  if (
+    hay.includes("interested") ||
+    hay.includes("handled") ||
+    hay.includes("answer") ||
+    hay.includes("completed") ||
+    hay.includes("converted") ||
+    hay.includes("sale") ||
+    hay.includes("received")
+  ) {
+    return "answered";
+  }
+  return "other";
+}
+
+const CALL_FILTERS: Array<{ key: "all" | "answered" | "no_answer" | "busy"; ar: string; en: string }> = [
+  { key: "all", ar: "الكل", en: "All" },
+  { key: "answered", ar: "تم الرد", en: "Answered" },
+  { key: "no_answer", ar: "لا رد", en: "No Answer" },
+  { key: "busy", ar: "مشغول", en: "Busy" },
+];
+
 function formatCallPhoneLabel(phone: string, isAr: boolean) {
   const value = String(phone || "").trim();
   if (value.toLowerCase() === "iax_user") {
@@ -231,6 +259,7 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
   const [selectedUsername, setSelectedUsername] = useState("");
   const [reportDate, setReportDate] = useState(getDateInputValue());
   const [summary, setSummary] = useState<AgentSummary | null>(null);
+  const [callFilter, setCallFilter] = useState<"all" | "answered" | "no_answer" | "busy">("all");
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [pbxResult, setPbxResult] = useState<PbxRecordingsResult | null>(null);
@@ -295,6 +324,24 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
     }),
     [agents],
   );
+
+  const callCounts = useMemo(() => {
+    const calls = summary?.recentCalls || [];
+    const c = { all: calls.length, answered: 0, no_answer: 0, busy: 0 };
+    for (const call of calls) {
+      const cat = callDispositionCategory(call);
+      if (cat === "answered") c.answered += 1;
+      else if (cat === "no_answer") c.no_answer += 1;
+      else if (cat === "busy") c.busy += 1;
+    }
+    return c;
+  }, [summary?.recentCalls]);
+
+  const filteredCalls = useMemo(() => {
+    const calls = summary?.recentCalls || [];
+    if (callFilter === "all") return calls;
+    return calls.filter((call) => callDispositionCategory(call) === callFilter);
+  }, [summary?.recentCalls, callFilter]);
 
   const accentClasses =
     config.accent === "blue"
@@ -655,8 +702,37 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
                 <PhoneCall className="h-5 w-5 text-teal-700" />
               </div>
 
+              {/* CDR-style disposition filter */}
+              <div className="mb-4 flex flex-wrap gap-2">
+                {CALL_FILTERS.map((f) => {
+                  const count = callCounts[f.key];
+                  const isActive = callFilter === f.key;
+                  return (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setCallFilter(f.key)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                        isActive
+                          ? f.key === "answered"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                            : f.key === "no_answer"
+                              ? "border-amber-300 bg-amber-50 text-amber-800"
+                              : f.key === "busy"
+                                ? "border-rose-300 bg-rose-50 text-rose-800"
+                                : "border-slate-300 bg-slate-100 text-slate-800"
+                          : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
+                      }`}
+                    >
+                      {isAr ? f.ar : f.en}
+                      <span className="rounded-full bg-black/5 px-1.5 py-0.5 text-[10px] font-black">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="max-h-[520px] overflow-y-auto rounded-2xl border border-slate-200">
-                {(summary?.recentCalls || []).length === 0 ? (
+                {filteredCalls.length === 0 ? (
                   <div className="p-8 text-center text-sm font-semibold text-slate-500">
                     {isLoadingSummary ? (isAr ? "جاري التحميل..." : "Loading...") : isAr ? "لا توجد مكالمات" : "No calls found"}
                   </div>
@@ -673,7 +749,7 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
                       </tr>
                     </thead>
                     <tbody>
-                      {(summary?.recentCalls || []).map((call) => {
+                      {filteredCalls.map((call) => {
                         const inboundCall = isInboundCallLog(call);
                         const DirectionIcon = inboundCall ? PhoneIncoming : ArrowUpRight;
 
