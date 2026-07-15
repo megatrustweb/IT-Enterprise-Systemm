@@ -13,6 +13,8 @@ export async function GET(request: NextRequest) {
   const startedAt = Date.now();
   const searchParams = request.nextUrl.searchParams;
   const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 2000);
+  // Admin CRM hub passes all=true to see every lead (unscoped). Agents stay scoped.
+  const showAll = searchParams.get("all") === "true";
   const sessionUsername = request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000";
   const explicitSuiteCrmUserId = request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId");
   const assignedUserId = resolveSuiteCrmAssignedUserId(
@@ -25,7 +27,7 @@ export async function GET(request: NextRequest) {
   );
 
   try {
-    if (!assignedUserIds.length) {
+    if (!showAll && !assignedUserIds.length) {
       return NextResponse.json(
         {
           ok: false,
@@ -39,7 +41,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const result = await fetchCrmDbModule("leads", limit, { assignedUserId, assignedUserIds });
+    const result = showAll
+      ? await fetchCrmDbModule("leads", limit, {})
+      : await fetchCrmDbModule("leads", limit, { assignedUserId, assignedUserIds });
     const leads = result.records.map((record) => {
       const attrs = record.attributes;
       const firstName = String(attrs.first_name || "");

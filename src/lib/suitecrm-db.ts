@@ -524,6 +524,29 @@ export async function updateCrmDbRecord(
   return fetchCrmDbRecordById(module, id, options);
 }
 
+/** Soft-delete a CRM record (SuiteCRM convention: deleted = 1). Admin-scoped: by id only. */
+export async function softDeleteCrmDbRecord(module: CrmModuleKey, id: string) {
+  const config = moduleConfig[module];
+  const columns = await getTableColumns(config.table);
+  if (!columns.has("deleted")) {
+    throw new Error(`Table ${config.table} has no 'deleted' column.`);
+  }
+
+  const setParts = [`${quoteIdentifier("deleted")} = 1`];
+  if (columns.has("date_modified")) {
+    setParts.push(
+      `${quoteIdentifier("date_modified")} = '${new Date().toISOString().slice(0, 19).replace("T", " ")}'`,
+    );
+  }
+
+  const [result] = await getPool().execute<ResultSetHeader>(
+    `update ${quoteIdentifier(config.table)} set ${setParts.join(", ")} where ${quoteIdentifier("id")} = ?`,
+    [id],
+  );
+
+  return { ok: true, id, affectedRows: result.affectedRows };
+}
+
 export async function fetchCrmDbRecordById(
   module: CrmModuleKey,
   id: string,
