@@ -343,6 +343,8 @@ export function InboundCallReceiver({
   const [callDuration, setCallDuration] = useState(0);
   const [mediaDiagnostics, setMediaDiagnostics] =
     useState<MediaDiagnostics>(emptyMediaDiagnostics);
+  // Call connected (via tunnel) but no audio arriving = agent is off-VPN.
+  const [noAudioWarning, setNoAudioWarning] = useState(false);
   const [showEnableAudioButton, setShowEnableAudioButton] = useState(false);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [isConnectingCall, setIsConnectingCall] = useState(false);
@@ -785,6 +787,27 @@ export function InboundCallReceiver({
       attachPeerConnectionLifecycle(session, pc);
 
       setMediaFlag("localAudioTrackAttached", true);
+      setNoAudioWarning(false);
+
+      // Media-health check: if no audio is being received a few seconds into an
+      // established call, the RTP path is broken — almost always because the
+      // agent is off-VPN (signaling goes via the tunnel, audio needs the VPN).
+      window.setTimeout(async () => {
+        try {
+          const s = await pc.getStats();
+          let inboundBytes = 0;
+          s.forEach((r) => {
+            if (r.type === "inbound-rtp" && (r as { kind?: string }).kind === "audio") {
+              inboundBytes += Number((r as { bytesReceived?: number }).bytesReceived || 0);
+            }
+          });
+          if (pc.connectionState === "connected" || pc.iceConnectionState === "connected") {
+            setNoAudioWarning(inboundBytes === 0);
+          }
+        } catch {
+          /* ignore */
+        }
+      }, 8000);
 
       console.log("[SIP MEDIA] senders", pc.getSenders().map((sender) => ({
         kind: sender.track?.kind,
@@ -1079,6 +1102,10 @@ export function InboundCallReceiver({
       setIsRegistering(false);
     }
   };
+
+  useEffect(() => {
+    if (!hasActiveSession && callState !== "active") setNoAudioWarning(false);
+  }, [hasActiveSession, callState]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -1744,9 +1771,19 @@ export function InboundCallReceiver({
         )
       : null;
 
+  const noAudioBanner = noAudioWarning ? (
+    <div className="fixed inset-x-0 top-0 z-[2147483000] flex items-center justify-center gap-2 bg-rose-600 px-4 py-2 text-center text-sm font-black text-white shadow-lg">
+      🔇{" "}
+      {language === "ar"
+        ? "المكالمة متوصلة بس مفيش صوت — شغّل الـ VPN (ERP-SYS) عشان الصوت يعدّي"
+        : "Call connected but no audio — turn on the VPN (ERP-SYS) so audio can pass"}
+    </div>
+  ) : null;
+
   if (!showPanel) {
     return (
       <>
+        {noAudioBanner}
         {incomingCallPortal}
         <audio id="remoteAudio" ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       </>
@@ -1755,6 +1792,7 @@ export function InboundCallReceiver({
 
   return (
     <div className="mt-4 rounded-3xl border border-emerald-300/25 bg-slate-950/55 p-4 backdrop-blur-xl">
+      {noAudioBanner}
       {incomingCallPortal}
       <audio id="remoteAudio" ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
