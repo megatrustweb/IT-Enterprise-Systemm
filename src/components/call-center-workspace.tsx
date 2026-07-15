@@ -42,6 +42,7 @@ import {
 import { canSendWhatsAppToPhone } from "@/lib/whatsappPhoneUtils";
 import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
+import { AgentLeadsPanel } from "@/components/AgentLeadsPanel";
 import { AgentViewSwitcher } from "@/components/agent-view-switcher";
 import { scopedCallCenterStorageKey, type CallCenterBrand } from "@/lib/call-center-workspaces";
 
@@ -115,7 +116,7 @@ const CALL_ME_BACK_STORAGE_KEY = "call-center-egy-call-me-back";
 const CALL_BACK_LATER_DISPOSITION = "Call Back Later";
 const INITIAL_CALL_ME_BACK_MINUTES = 10;
 const INBOUND_ROUTE_PREFIX = "IN:";
-type CallLogDirectionFilter = "all" | "inbound" | "outbound" | "whatsapp";
+type CallLogDirectionFilter = "all" | "inbound" | "outbound" | "whatsapp" | "leads";
 
 type SessionCallStats = {
   date: string;
@@ -332,6 +333,7 @@ const pageCopy = {
     whatsAppAutoStatus:
       "سيتم إرسال متابعة الواتساب تلقائياً بعد المكالمات التي تم الرد عليها.",
     filterWhatsApp: "واتساب",
+    filterLeads: "ليدز CRM",
     whatsAppHistoryTitle: "محادثات الواتساب",
     whatsAppHistorySubtitle: "اضغط على الرقم لعرض كل الرسائل المرسلة والمستلمة",
     whatsAppSearchHistory: "بحث في محادثات الواتساب بالرقم",
@@ -462,6 +464,7 @@ const pageCopy = {
     whatsAppAutoStatus:
       "WhatsApp follow-up will be sent automatically after answered calls.",
     filterWhatsApp: "WhatsApp",
+    filterLeads: "CRM Leads",
     whatsAppHistoryTitle: "WhatsApp Conversations",
     whatsAppHistorySubtitle: "Click a number to view all sent and received messages",
     whatsAppSearchHistory: "Searching WhatsApp history by number",
@@ -1423,10 +1426,13 @@ export function CallCenterWorkspace({
     }
   };
 
-  const handleManualDial = async () => {
-    const cleanedNumber = manualDialNumber.replace(/\D/g, "");
+  // Shared dial path: identical treatment whether the agent typed the number or
+  // clicked "call" on a CRM lead (same duplicate check + same startManualCall routing).
+  const dialNumber = async (rawPhone: string) => {
+    const cleanedNumber = String(rawPhone || "").replace(/\D/g, "");
     if (!cleanedNumber || isSavingManualCall) return;
 
+    setManualDialNumber(rawPhone);
     setIsSavingManualCall(true);
 
     try {
@@ -1452,6 +1458,8 @@ export function CallCenterWorkspace({
     await startManualCall(cleanedNumber);
     setIsSavingManualCall(false);
   };
+
+  const handleManualDial = () => dialNumber(manualDialNumber);
 
   const handleRedialDuplicate = async () => {
     if (!duplicateManualCall || isSavingManualCall) return;
@@ -1721,6 +1729,7 @@ export function CallCenterWorkspace({
   });
 
   const isWhatsAppLogView = logDirectionFilter === "whatsapp";
+  const isLeadsView = logDirectionFilter === "leads";
 
   const whatsAppHistoryLabels = useMemo(
     () => ({
@@ -2216,27 +2225,29 @@ export function CallCenterWorkspace({
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[var(--b-700)]">
-                  {isWhatsAppLogView ? t.whatsAppHistoryTitle : t.callLog}
+                  {isLeadsView ? t.filterLeads : isWhatsAppLogView ? t.whatsAppHistoryTitle : t.callLog}
                 </p>
                 <h3 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">
-                  {isWhatsAppLogView ? t.filterWhatsApp : t.savedCalls}
+                  {isLeadsView ? t.filterLeads : isWhatsAppLogView ? t.filterWhatsApp : t.savedCalls}
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  {isWhatsAppLogView
-                    ? manualLogSearch.replace(/\D/g, "")
-                      ? t.whatsAppSearchHistory
-                      : t.whatsAppLogForDay(logDayLabel)
-                    : manualLogSearch.replace(/\D/g, "")
-                      ? t.searchAllHistory
-                      : t.logForDay(logDayLabel)}
-                </p>
+                {!isLeadsView && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {isWhatsAppLogView
+                      ? manualLogSearch.replace(/\D/g, "")
+                        ? t.whatsAppSearchHistory
+                        : t.whatsAppLogForDay(logDayLabel)
+                      : manualLogSearch.replace(/\D/g, "")
+                        ? t.searchAllHistory
+                        : t.logForDay(logDayLabel)}
+                  </p>
+                )}
                 {isWhatsAppLogView && (
                   <p className="mt-1 text-xs font-medium text-emerald-700">
                     {t.whatsAppHistorySubtitle}
                   </p>
                 )}
               </div>
-              {!isWhatsAppLogView && isLoadingManualLogs ? (
+              {isLeadsView ? null : !isWhatsAppLogView && isLoadingManualLogs ? (
                 <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[var(--b-600)]" />
               ) : (
                 <span
@@ -2258,6 +2269,7 @@ export function CallCenterWorkspace({
                   ["inbound", t.filterInboundCalls],
                   ["outbound", t.filterOutboundCalls],
                   ["whatsapp", t.filterWhatsApp],
+                  ["leads", t.filterLeads],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -2272,7 +2284,9 @@ export function CallCenterWorkspace({
                           ? "border-[var(--b-300)] bg-[var(--b-100)] text-[var(--b-900)]"
                           : value === "whatsapp"
                             ? "border-emerald-300 bg-emerald-100 text-emerald-900"
-                            : "border-slate-300 bg-slate-100 text-slate-900"
+                            : value === "leads"
+                              ? "border-amber-300 bg-amber-100 text-amber-900"
+                              : "border-slate-300 bg-slate-100 text-slate-900"
                       : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                   }`}
                 >
@@ -2281,6 +2295,7 @@ export function CallCenterWorkspace({
               ))}
             </div>
 
+            {!isLeadsView && (
             <div className="mb-4 grid gap-3 xl:grid-cols-[1fr_1.2fr]">
               <label className="block">
                 <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-slate-600">
@@ -2320,9 +2335,17 @@ export function CallCenterWorkspace({
                 </div>
               </label>
             </div>
+            )}
 
             <div className="max-h-[28vh] space-y-2 overflow-y-auto sm:max-h-[360px] sm:space-y-3 xl:max-h-[520px]">
-              {isWhatsAppLogView ? (
+              {isLeadsView ? (
+                <AgentLeadsPanel
+                  agentUsername={agentProfile.username}
+                  onCall={(phone) => void dialNumber(phone)}
+                  isCallDisabled={isSavingManualCall || isLiveCallBlocking}
+                  language={language}
+                />
+              ) : isWhatsAppLogView ? (
                 <WhatsAppHistoryPanel
                   date={manualLogDate}
                   search={manualLogSearch}
