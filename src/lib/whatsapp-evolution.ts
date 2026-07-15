@@ -124,6 +124,18 @@ function extractMessageId(json: Record<string, unknown> | null): string | null {
   return key?.id || (json?.id as string) || null;
 }
 
+/** Pull the most specific error message out of an Evolution error body. */
+function extractEvoError(json: Record<string, unknown> | null, status: number): { message: string; closed: boolean } {
+  const nested = (json?.response as { message?: string | string[] } | undefined)?.message;
+  const nestedMsg = Array.isArray(nested) ? nested.join(", ") : nested;
+  const raw = nestedMsg || (json?.message as string) || (json?.error as string) || `Evolution error (${status})`;
+  const closed = /connection closed|closed|not.*(open|ready|connected)|logged out/i.test(raw);
+  return { message: raw, closed };
+}
+
+const NUMBER_UNSTABLE_MSG =
+  "الرقم غير مستقر أو مفصول مؤقتاً (Connection Closed). لو الرقم بيفصل باستمرار غالباً متعلّم من واتساب — استخدم رقم نضيف. / WhatsApp number is unstable/disconnected.";
+
 /** Send a text message through Evolution. `number` = digits with country code. */
 export async function sendEvolutionText(
   instance: string,
@@ -139,11 +151,13 @@ export async function sendEvolutionText(
   });
 
   if (!res.ok) {
-    const msg =
-      (res.json?.message as string) ||
-      (res.json?.error as string) ||
-      `Evolution send failed (${res.status})`;
-    return { ok: false, wa_message_id: null, error: msg, status: res.status };
+    const { message, closed } = extractEvoError(res.json, res.status);
+    if (closed) {
+      // Socket dropped — nudge a reconnect so the monitor/next attempt recovers.
+      void reconnectInstance(instance);
+      return { ok: false, wa_message_id: null, error: NUMBER_UNSTABLE_MSG, status: 503 };
+    }
+    return { ok: false, wa_message_id: null, error: message, status: res.status };
   }
   return { ok: true, wa_message_id: extractMessageId(res.json) };
 }
@@ -178,11 +192,12 @@ export async function sendEvolutionMedia(
   });
 
   if (!res.ok) {
-    const msg =
-      (res.json?.message as string) ||
-      (res.json?.error as string) ||
-      `Evolution media send failed (${res.status})`;
-    return { ok: false, wa_message_id: null, error: msg, status: res.status };
+    const { message, closed } = extractEvoError(res.json, res.status);
+    if (closed) {
+      void reconnectInstance(instance);
+      return { ok: false, wa_message_id: null, error: NUMBER_UNSTABLE_MSG, status: 503 };
+    }
+    return { ok: false, wa_message_id: null, error: message, status: res.status };
   }
   return { ok: true, wa_message_id: extractMessageId(res.json) };
 }
