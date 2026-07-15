@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   ArrowLeft,
   Bot,
@@ -199,10 +200,10 @@ type RevenueData = {
   totals: { EGP: number; SAR: number };
 };
 
-const REVENUE_PERIODS: Array<{ key: "today" | "month" | "all"; label: string }> = [
-  { key: "today", label: "اليوم" },
-  { key: "month", label: "هذا الشهر" },
-  { key: "all", label: "الكل" },
+const REVENUE_PERIODS: Array<{ key: "today" | "month" | "all"; ar: string; en: string }> = [
+  { key: "today", ar: "اليوم", en: "Today" },
+  { key: "month", ar: "هذا الشهر", en: "This month" },
+  { key: "all", ar: "الكل", en: "All" },
 ];
 
 type CrmUser = {
@@ -213,8 +214,8 @@ type CrmUser = {
   is_admin: number;
 };
 
-function formatMoney(value: number, currency: "EGP" | "SAR") {
-  const symbol = currency === "SAR" ? "ر.س" : "ج.م";
+function formatMoney(value: number, currency: "EGP" | "SAR", isAr: boolean) {
+  const symbol = currency === "SAR" ? (isAr ? "ر.س" : "SAR") : isAr ? "ج.م" : "EGP";
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)} ${symbol}`;
 }
 
@@ -261,6 +262,10 @@ function getDisplayName(record: CrmRecord) {
 }
 
 export default function CrmManagePage() {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+
   const [activeModule, setActiveModule] = useState<CrmModule>("accounts");
   const [recordsByModule, setRecordsByModule] = useState<Record<CrmModule, CrmRecord[]>>({
     accounts: [],
@@ -410,7 +415,7 @@ export default function CrmManagePage() {
   async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!userForm.userName.trim()) {
-      setUserCreateError("اسم المستخدم مطلوب.");
+      setUserCreateError(t("اسم المستخدم مطلوب.", "Username is required."));
       return;
     }
     setIsCreatingUser(true);
@@ -424,14 +429,18 @@ export default function CrmManagePage() {
       });
       const payload = (await response.json()) as { ok: boolean; id?: string; message?: string };
       if (!response.ok || !payload.ok || !payload.id) {
-        throw new Error(payload.message || "تعذّر إنشاء اليوزر");
+        throw new Error(payload.message || t("تعذّر إنشاء اليوزر", "Could not create user"));
       }
       setNewUserId(payload.id);
-      setStatusMessage(`تم إنشاء يوزر CRM: ${userForm.userName} — ID: ${payload.id}`);
+      setStatusMessage(
+        isAr
+          ? `تم إنشاء يوزر CRM: ${userForm.userName} — ID: ${payload.id}`
+          : `CRM user created: ${userForm.userName} — ID: ${payload.id}`,
+      );
       setUserForm({ userName: "", firstName: "", lastName: "", isAdmin: false });
       void fetchCrmUsers();
     } catch (error) {
-      setUserCreateError(error instanceof Error ? error.message : "تعذّر إنشاء اليوزر");
+      setUserCreateError(error instanceof Error ? error.message : t("تعذّر إنشاء اليوزر", "Could not create user"));
     } finally {
       setIsCreatingUser(false);
     }
@@ -555,7 +564,7 @@ export default function CrmManagePage() {
         body: JSON.stringify({ agentUsername }),
       });
       const payload = (await response.json()) as { ok: boolean; message?: string };
-      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر التعيين");
+      if (!response.ok || !payload.ok) throw new Error(payload.message || t("تعذّر التعيين", "Assignment failed"));
 
       setRecordsByModule((current) => ({
         ...current,
@@ -568,9 +577,13 @@ export default function CrmManagePage() {
             : item,
         ),
       }));
-      setStatusMessage(`تم التعيين إلى ${agent?.label || agentUsername} في الـ CRM.`);
+      setStatusMessage(
+        isAr
+          ? `تم التعيين إلى ${agent?.label || agentUsername} في الـ CRM.`
+          : `Assigned to ${agent?.label || agentUsername} in the CRM.`,
+      );
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "تعذّر التعيين");
+      setStatusMessage(error instanceof Error ? error.message : t("تعذّر التعيين", "Assignment failed"));
       void fetchModule(module);
     } finally {
       setBusyLeadId(null);
@@ -580,22 +593,25 @@ export default function CrmManagePage() {
   async function handleDeleteRecord(record: CrmRecord) {
     const label = getDisplayName(record);
     const module = activeModule;
-    if (!window.confirm(`متأكد من حذف "${label}" نهائياً من الـ CRM؟`)) return;
+    const confirmMsg = isAr
+      ? `متأكد من حذف "${label}" نهائياً من الـ CRM؟`
+      : `Delete "${label}" permanently from the CRM?`;
+    if (!window.confirm(confirmMsg)) return;
 
     setBusyLeadId(record.id);
     setStatusMessage("");
     try {
       const response = await fetch(`/api/crm/${module}/${record.id}`, { method: "DELETE" });
       const payload = (await response.json()) as { ok: boolean; message?: string };
-      if (!response.ok || !payload.ok) throw new Error(payload.message || "تعذّر الحذف");
+      if (!response.ok || !payload.ok) throw new Error(payload.message || t("تعذّر الحذف", "Delete failed"));
 
       setRecordsByModule((current) => ({
         ...current,
         [module]: current[module].filter((item) => item.id !== record.id),
       }));
-      setStatusMessage(`تم حذف "${label}" من الـ CRM.`);
+      setStatusMessage(isAr ? `تم حذف "${label}" من الـ CRM.` : `Deleted "${label}" from the CRM.`);
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "تعذّر الحذف");
+      setStatusMessage(error instanceof Error ? error.message : t("تعذّر الحذف", "Delete failed"));
     } finally {
       setBusyLeadId(null);
     }
@@ -650,16 +666,16 @@ export default function CrmManagePage() {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
       const firstSheet = workbook.SheetNames[0];
-      if (!firstSheet) throw new Error("الملف لا يحتوي على أي ورقة عمل.");
+      if (!firstSheet) throw new Error(t("الملف لا يحتوي على أي ورقة عمل.", "The file has no worksheet."));
       const sheet = workbook.Sheets[firstSheet];
       const rows = XLSX.utils.sheet_to_json<ImportRow>(sheet, { defval: "", raw: false });
       const cleaned = rows.filter((row) =>
         Object.values(row).some((value) => String(value ?? "").trim() !== ""),
       );
-      if (!cleaned.length) throw new Error("لم يتم العثور على صفوف بيانات في الملف.");
+      if (!cleaned.length) throw new Error(t("لم يتم العثور على صفوف بيانات في الملف.", "No data rows found in the file."));
       setImportRows(cleaned);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "تعذّر قراءة الملف.";
+      const message = error instanceof Error ? error.message : t("تعذّر قراءة الملف.", "Could not read the file.");
       setImportError(message);
     } finally {
       setIsParsing(false);
@@ -681,7 +697,7 @@ export default function CrmManagePage() {
       const payload = (await response.json()) as ImportResult & { ok: boolean; message?: string };
 
       if (!response.ok || !payload.ok) {
-        throw new Error(payload.message || "تعذّر استيراد الليدز.");
+        throw new Error(payload.message || t("تعذّر استيراد الليدز.", "Could not import leads."));
       }
 
       setImportResult({
@@ -691,10 +707,14 @@ export default function CrmManagePage() {
         total: payload.total,
         errors: payload.errors,
       });
-      setStatusMessage(`تم استيراد ${payload.created} ليد بنجاح إلى الـ CRM.`);
+      setStatusMessage(
+        isAr
+          ? `تم استيراد ${payload.created} ليد بنجاح إلى الـ CRM.`
+          : `Imported ${payload.created} leads into the CRM.`,
+      );
       void fetchModule("leads");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "تعذّر استيراد الليدز.";
+      const message = error instanceof Error ? error.message : t("تعذّر استيراد الليدز.", "Could not import leads.");
       setImportError(message);
     } finally {
       setIsImporting(false);
@@ -793,7 +813,7 @@ export default function CrmManagePage() {
       </section>
 
       <section
-        dir="rtl"
+        dir={isAr ? "rtl" : "ltr"}
         className="rounded-3xl border border-emerald-300/20 bg-slate-950/70 p-5 backdrop-blur-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -801,9 +821,14 @@ export default function CrmManagePage() {
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-300">
               Call Center Revenue
             </p>
-            <h2 className="mt-1 text-xl font-black text-white">💰 إيرادات الكول سنتر (صفقات مغلقة)</h2>
+            <h2 className="mt-1 text-xl font-black text-white">
+              {t("💰 إيرادات الكول سنتر (صفقات مغلقة)", "💰 Call center revenue (closed deals)")}
+            </h2>
             <p className="mt-1 text-xs text-slate-400">
-              مجموع الصفقات الرابحة (Closed Won) المسجّلة من مكالمات الأجنتس.
+              {t(
+                "مجموع الصفقات الرابحة (Closed Won) المسجّلة من مكالمات الأجنتس.",
+                "Total of Closed-Won deals recorded from agents' calls.",
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -820,7 +845,7 @@ export default function CrmManagePage() {
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {item.label}
+                  {t(item.ar, item.en)}
                 </button>
               ))}
             </div>
@@ -829,15 +854,15 @@ export default function CrmManagePage() {
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4">
-            <p className="text-xs font-bold text-emerald-200/80">سند مصر (بالجنيه)</p>
+            <p className="text-xs font-bold text-emerald-200/80">{t("سند مصر (بالجنيه)", "Sanad Egypt (EGP)")}</p>
             <p className="mt-2 text-3xl font-black text-white">
-              {formatMoney(revenue?.totals.EGP || 0, "EGP")}
+              {formatMoney(revenue?.totals.EGP || 0, "EGP", isAr)}
             </p>
           </div>
           <div className="rounded-2xl border border-sky-300/25 bg-sky-500/10 p-4">
-            <p className="text-xs font-bold text-sky-200/80">بيردي السعودية (بالريال)</p>
+            <p className="text-xs font-bold text-sky-200/80">{t("بيردي السعودية (بالريال)", "Birdie KSA (SAR)")}</p>
             <p className="mt-2 text-3xl font-black text-white">
-              {formatMoney(revenue?.totals.SAR || 0, "SAR")}
+              {formatMoney(revenue?.totals.SAR || 0, "SAR", isAr)}
             </p>
           </div>
         </div>
@@ -847,20 +872,22 @@ export default function CrmManagePage() {
             <table className="w-full min-w-[420px] text-right text-sm">
               <thead className="bg-white/[0.035] text-xs uppercase tracking-[0.12em] text-slate-400">
                 <tr>
-                  <th className="px-4 py-3 font-bold">الأجنت</th>
-                  <th className="px-4 py-3 font-bold">المنتج</th>
-                  <th className="px-4 py-3 font-bold">عدد الصفقات</th>
-                  <th className="px-4 py-3 font-bold">الإجمالي</th>
+                  <th className="px-4 py-3 font-bold">{t("الأجنت", "Agent")}</th>
+                  <th className="px-4 py-3 font-bold">{t("المنتج", "Product")}</th>
+                  <th className="px-4 py-3 font-bold">{t("عدد الصفقات", "Deals")}</th>
+                  <th className="px-4 py-3 font-bold">{t("الإجمالي", "Total")}</th>
                 </tr>
               </thead>
               <tbody>
                 {revenue.agents.map((agent) => (
                   <tr key={agent.username} className="border-t border-white/10 text-slate-200">
                     <td className="px-4 py-3 font-bold text-white">{agent.displayName}</td>
-                    <td className="px-4 py-3">{agent.brand === "birdie" ? "بيردي" : "سند"}</td>
+                    <td className="px-4 py-3">
+                      {agent.brand === "birdie" ? t("بيردي", "Birdie") : t("سند", "Sanad")}
+                    </td>
                     <td className="px-4 py-3">{agent.deals}</td>
                     <td className="px-4 py-3 font-black text-emerald-200">
-                      {formatMoney(agent.total, agent.currency)}
+                      {formatMoney(agent.total, agent.currency, isAr)}
                     </td>
                   </tr>
                 ))}
@@ -870,7 +897,7 @@ export default function CrmManagePage() {
         ) : (
           !isRevenueLoading && (
             <p className="mt-4 text-center text-xs text-slate-500">
-              لا توجد صفقات مغلقة في هذه الفترة بعد.
+              {t("لا توجد صفقات مغلقة في هذه الفترة بعد.", "No closed deals in this period yet.")}
             </p>
           )
         )}
@@ -883,15 +910,18 @@ export default function CrmManagePage() {
       )}
 
       <section
-        dir="rtl"
+        dir={isAr ? "rtl" : "ltr"}
         className="rounded-3xl border border-sky-300/20 bg-slate-950/70 p-5 backdrop-blur-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-sky-300">CRM Users</p>
-            <h2 className="mt-1 text-xl font-black text-white">👤 مستخدمو الـ CRM</h2>
+            <h2 className="mt-1 text-xl font-black text-white">{t("👤 مستخدمو الـ CRM", "👤 CRM Users")}</h2>
             <p className="mt-1 text-xs text-slate-400">
-              أنشئ مستخدم SuiteCRM جديد، وانسخ الـ User ID لربطه بأجنت الكول سنتر.
+              {t(
+                "أنشئ مستخدم SuiteCRM جديد، وانسخ الـ User ID لربطه بأجنت الكول سنتر.",
+                "Create a new SuiteCRM user and copy its User ID to link it to a call-center agent.",
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -907,20 +937,20 @@ export default function CrmManagePage() {
               className="inline-flex items-center gap-2 rounded-2xl border border-sky-300/30 bg-sky-500/15 px-4 py-2.5 text-sm font-black text-sky-100 transition hover:bg-sky-500/25"
             >
               <Plus className="h-4 w-4" />
-              إنشاء يوزر CRM
+              {t("إنشاء يوزر CRM", "Create CRM user")}
             </button>
           </div>
         </div>
 
         {crmUsers.length > 0 ? (
           <div className="mt-4 max-h-[320px] overflow-y-auto rounded-2xl border border-white/10">
-            <table className="w-full min-w-[520px] text-right text-sm">
+            <table className="w-full min-w-[520px] text-start text-sm">
               <thead className="sticky top-0 bg-slate-950 text-xs uppercase tracking-[0.12em] text-slate-400">
                 <tr>
-                  <th className="px-4 py-3 font-bold">الاسم</th>
-                  <th className="px-4 py-3 font-bold">اسم المستخدم</th>
+                  <th className="px-4 py-3 font-bold">{t("الاسم", "Name")}</th>
+                  <th className="px-4 py-3 font-bold">{t("اسم المستخدم", "Username")}</th>
                   <th className="px-4 py-3 font-bold">User ID</th>
-                  <th className="px-4 py-3 font-bold">الحالة</th>
+                  <th className="px-4 py-3 font-bold">{t("الحالة", "Status")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -941,7 +971,7 @@ export default function CrmManagePage() {
                       <button
                         type="button"
                         onClick={() => copyUserId(user.id)}
-                        title="نسخ الـ ID"
+                        title={t("نسخ الـ ID", "Copy ID")}
                         className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-sky-200 transition hover:bg-white/[0.08]"
                         dir="ltr"
                       >
@@ -963,7 +993,7 @@ export default function CrmManagePage() {
           </div>
         ) : (
           !isUsersLoading && (
-            <p className="mt-4 text-center text-xs text-slate-500">لا يوجد مستخدمون بعد.</p>
+            <p className="mt-4 text-center text-xs text-slate-500">{t("لا يوجد مستخدمون بعد.", "No users yet.")}</p>
           )
         )}
       </section>
@@ -1016,7 +1046,7 @@ export default function CrmManagePage() {
                   className="inline-flex items-center gap-2 rounded-2xl border border-amber-300/35 bg-amber-500/15 px-4 py-2.5 text-sm font-black text-amber-100 transition hover:bg-amber-500/25"
                 >
                   <FileSpreadsheet className="h-4 w-4" />
-                  استيراد ليدز من Excel
+                  {t("استيراد ليدز من Excel", "Import leads from Excel")}
                 </button>
               )}
             </div>
@@ -1083,10 +1113,10 @@ export default function CrmManagePage() {
                           value={agentUsernameForRecord(record)}
                           disabled={busyLeadId === record.id}
                           onChange={(event) => void handleAssignRecord(record, event.target.value)}
-                          title="تعيين إلى يوزر"
+                          title={t("تعيين إلى يوزر", "Assign to user")}
                           className="rounded-xl border border-emerald-300/25 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-emerald-100 outline-none transition focus:border-emerald-300/50 disabled:opacity-40"
                         >
-                          <option value="">تعيين إلى…</option>
+                          <option value="">{t("تعيين إلى…", "Assign to…")}</option>
                           {LEAD_ASSIGN_AGENTS.map((agent) => (
                             <option key={agent.username} value={agent.username}>
                               {agent.label}
@@ -1097,7 +1127,7 @@ export default function CrmManagePage() {
                           type="button"
                           onClick={() => void handleDeleteRecord(record)}
                           disabled={busyLeadId === record.id}
-                          title="حذف من الـ CRM"
+                          title={t("حذف من الـ CRM", "Delete from CRM")}
                           className="inline-flex items-center gap-1 rounded-xl border border-rose-300/25 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {busyLeadId === record.id ? (
@@ -1174,10 +1204,10 @@ export default function CrmManagePage() {
             </div>
 
             {(
-              <label className="mt-4 block text-sm font-bold text-slate-200" dir="rtl">
+              <label className="mt-4 block text-sm font-bold text-slate-200" dir={isAr ? "rtl" : "ltr"}>
                 <span className="inline-flex items-center gap-2">
                   <UserRoundCheck className="h-4 w-4 text-emerald-300" />
-                  تعيين إلى (اليوزر المسؤول)
+                  {t("تعيين إلى (اليوزر المسؤول)", "Assign to (responsible user)")}
                 </span>
                 <select
                   value={createAgent}
@@ -1256,7 +1286,7 @@ export default function CrmManagePage() {
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          dir="rtl"
+          dir={isAr ? "rtl" : "ltr"}
           className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isImporting) setIsImportOpen(false);
@@ -1268,9 +1298,14 @@ export default function CrmManagePage() {
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-300">
                   Bulk Leads Import
                 </p>
-                <h3 className="mt-2 text-2xl font-black text-white">استيراد ليدز من ملف Excel</h3>
+                <h3 className="mt-2 text-2xl font-black text-white">
+                  {t("استيراد ليدز من ملف Excel", "Import leads from Excel")}
+                </h3>
                 <p className="mt-1 text-sm text-slate-400">
-                  ارفع شيت فيه أعمدة زي: الاسم · الرقم · المدينة · المصدر · الحالة · ملاحظات
+                  {t(
+                    "ارفع شيت فيه أعمدة زي: الاسم · الرقم · المدينة · المصدر · الحالة · ملاحظات",
+                    "Upload a sheet with columns like: Name · Phone · City · Source · Status · Notes",
+                  )}
                 </p>
               </div>
               <button
@@ -1289,12 +1324,12 @@ export default function CrmManagePage() {
                 className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/[0.08]"
               >
                 <Download className="h-4 w-4" />
-                تحميل قالب جاهز
+                {t("تحميل قالب جاهز", "Download template")}
               </button>
             </div>
 
             <label className="text-sm font-bold text-slate-200">
-              الأجنت المسؤول عن الليدز
+              {t("الأجنت المسؤول عن الليدز", "Agent responsible for the leads")}
               <select
                 value={importAgent}
                 onChange={(event) => setImportAgent(event.target.value)}
@@ -1312,9 +1347,9 @@ export default function CrmManagePage() {
             <label className="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-300/30 bg-amber-500/[0.05] px-4 py-8 text-center transition hover:bg-amber-500/[0.1]">
               <Upload className="h-7 w-7 text-amber-200" />
               <span className="text-sm font-bold text-amber-100">
-                {importFileName || "اختر ملف Excel (.xlsx / .xls / .csv)"}
+                {importFileName || t("اختر ملف Excel (.xlsx / .xls / .csv)", "Choose an Excel file (.xlsx / .xls / .csv)")}
               </span>
-              <span className="text-xs text-slate-400">اضغط هنا لاختيار الملف</span>
+              <span className="text-xs text-slate-400">{t("اضغط هنا لاختيار الملف", "Click here to choose the file")}</span>
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv"
@@ -1330,7 +1365,7 @@ export default function CrmManagePage() {
 
             {isParsing && (
               <p className="mt-4 inline-flex items-center gap-2 text-sm text-amber-200">
-                <Loader2 className="h-4 w-4 animate-spin" /> جارٍ قراءة الملف...
+                <Loader2 className="h-4 w-4 animate-spin" /> {t("جارٍ قراءة الملف...", "Reading the file...")}
               </p>
             )}
 
@@ -1343,10 +1378,12 @@ export default function CrmManagePage() {
             {importRows.length > 0 && !importResult && (
               <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <p className="text-sm font-black text-white">
-                  تم العثور على {importRows.length} صف — معاينة أول {Math.min(5, importRows.length)}:
+                  {isAr
+                    ? `تم العثور على ${importRows.length} صف — معاينة أول ${Math.min(5, importRows.length)}:`
+                    : `Found ${importRows.length} rows — preview of first ${Math.min(5, importRows.length)}:`}
                 </p>
                 <div className="mt-3 overflow-x-auto">
-                  <table className="w-full min-w-[420px] text-right text-xs">
+                  <table className="w-full min-w-[420px] text-start text-xs">
                     <thead className="text-slate-400">
                       <tr>
                         {Object.keys(importRows[0]).slice(0, 6).map((key) => (
@@ -1370,16 +1407,28 @@ export default function CrmManagePage() {
 
             {importResult && (
               <div className="mt-4 rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4 text-sm text-emerald-100">
-                <p className="font-black">تمّت العملية ✅</p>
+                <p className="font-black">{t("تمّت العملية ✅", "Done ✅")}</p>
                 <p className="mt-1">
-                  تم إضافة <b>{importResult.created}</b> ليد ·
-                  تم تخطي <b>{importResult.skipped}</b> (صفوف فاضية) ·
-                  فشل <b>{importResult.failed}</b> · الإجمالي {importResult.total}
+                  {isAr ? (
+                    <>
+                      تم إضافة <b>{importResult.created}</b> ليد · تم تخطي{" "}
+                      <b>{importResult.skipped}</b> (صفوف فاضية) · فشل <b>{importResult.failed}</b> ·
+                      الإجمالي {importResult.total}
+                    </>
+                  ) : (
+                    <>
+                      Added <b>{importResult.created}</b> leads · skipped{" "}
+                      <b>{importResult.skipped}</b> (empty rows) · failed <b>{importResult.failed}</b> ·
+                      total {importResult.total}
+                    </>
+                  )}
                 </p>
                 {importResult.errors && importResult.errors.length > 0 && (
-                  <ul className="mt-2 list-disc space-y-1 pr-5 text-xs text-rose-200">
+                  <ul className="mt-2 list-disc space-y-1 pe-5 text-xs text-rose-200">
                     {importResult.errors.map((err, index) => (
-                      <li key={index}>صف {err.row}: {err.message}</li>
+                      <li key={index}>
+                        {t("صف", "Row")} {err.row}: {err.message}
+                      </li>
                     ))}
                   </ul>
                 )}
@@ -1396,11 +1445,14 @@ export default function CrmManagePage() {
                 >
                   {isImporting ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> جارٍ الاستيراد...
+                      <Loader2 className="h-4 w-4 animate-spin" /> {t("جارٍ الاستيراد...", "Importing...")}
                     </>
                   ) : (
                     <>
-                      <FileSpreadsheet className="h-4 w-4" /> استيراد {importRows.length || ""} ليد إلى الـ CRM
+                      <FileSpreadsheet className="h-4 w-4" />{" "}
+                      {isAr
+                        ? `استيراد ${importRows.length || ""} ليد إلى الـ CRM`
+                        : `Import ${importRows.length || ""} leads into the CRM`}
                     </>
                   )}
                 </button>
@@ -1410,7 +1462,7 @@ export default function CrmManagePage() {
                   onClick={() => setIsImportOpen(false)}
                   className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-5 py-3 font-black text-emerald-100 transition hover:bg-emerald-500/25"
                 >
-                  <CheckCircle2 className="h-4 w-4" /> تم
+                  <CheckCircle2 className="h-4 w-4" /> {t("تم", "Done")}
                 </button>
               )}
             </div>
@@ -1422,7 +1474,7 @@ export default function CrmManagePage() {
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          dir="rtl"
+          dir={isAr ? "rtl" : "ltr"}
           className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isCreatingUser) setIsUserCreateOpen(false);
@@ -1435,7 +1487,9 @@ export default function CrmManagePage() {
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-sky-300">New CRM User</p>
-                <h3 className="mt-2 text-2xl font-black text-white">إنشاء مستخدم SuiteCRM</h3>
+                <h3 className="mt-2 text-2xl font-black text-white">
+                  {t("إنشاء مستخدم SuiteCRM", "Create SuiteCRM user")}
+                </h3>
               </div>
               <button
                 type="button"
@@ -1448,8 +1502,13 @@ export default function CrmManagePage() {
 
             {newUserId ? (
               <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-4 text-sm text-emerald-100">
-                <p className="font-black">تم إنشاء اليوزر ✅</p>
-                <p className="mt-2">انسخ الـ User ID والصقه في صفحة إدارة الأجنتس لربطه بأجنت:</p>
+                <p className="font-black">{t("تم إنشاء اليوزر ✅", "User created ✅")}</p>
+                <p className="mt-2">
+                  {t(
+                    "انسخ الـ User ID والصقه في صفحة إدارة الأجنتس لربطه بأجنت:",
+                    "Copy the User ID and paste it in the Agents page to link it to an agent:",
+                  )}
+                </p>
                 <button
                   type="button"
                   onClick={() => copyUserId(newUserId)}
@@ -1464,14 +1523,14 @@ export default function CrmManagePage() {
                   onClick={() => setIsUserCreateOpen(false)}
                   className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/35 bg-emerald-500/15 px-5 py-3 font-black text-emerald-100 transition hover:bg-emerald-500/25"
                 >
-                  <CheckCircle2 className="h-4 w-4" /> تم
+                  <CheckCircle2 className="h-4 w-4" /> {t("تم", "Done")}
                 </button>
               </div>
             ) : (
               <>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-bold text-slate-200 sm:col-span-2">
-                    اسم المستخدم (user_name) *
+                    {t("اسم المستخدم (user_name) *", "Username (user_name) *")}
                     <input
                       value={userForm.userName}
                       onChange={(e) => setUserForm((f) => ({ ...f, userName: e.target.value }))}
@@ -1481,7 +1540,7 @@ export default function CrmManagePage() {
                     />
                   </label>
                   <label className="text-sm font-bold text-slate-200">
-                    الاسم الأول
+                    {t("الاسم الأول", "First name")}
                     <input
                       value={userForm.firstName}
                       onChange={(e) => setUserForm((f) => ({ ...f, firstName: e.target.value }))}
@@ -1490,7 +1549,7 @@ export default function CrmManagePage() {
                     />
                   </label>
                   <label className="text-sm font-bold text-slate-200">
-                    الاسم الأخير
+                    {t("الاسم الأخير", "Last name")}
                     <input
                       value={userForm.lastName}
                       onChange={(e) => setUserForm((f) => ({ ...f, lastName: e.target.value }))}
@@ -1507,7 +1566,7 @@ export default function CrmManagePage() {
                     onChange={(e) => setUserForm((f) => ({ ...f, isAdmin: e.target.checked }))}
                     className="h-4 w-4"
                   />
-                  مستخدم أدمن (is_admin)
+                  {t("مستخدم أدمن (is_admin)", "Admin user (is_admin)")}
                 </label>
 
                 {userCreateError && (
@@ -1517,7 +1576,10 @@ export default function CrmManagePage() {
                 )}
 
                 <p className="mt-3 text-xs text-slate-500">
-                  ملاحظة: يُنشأ اليوزر في SuiteCRM ويمكن إسناد السجلات له فوراً. كلمة مرور الدخول تُضبط من داخل SuiteCRM (Admin ← User Management).
+                  {t(
+                    "ملاحظة: يُنشأ اليوزر في SuiteCRM ويمكن إسناد السجلات له فوراً. كلمة مرور الدخول تُضبط من داخل SuiteCRM (Admin ← User Management).",
+                    "Note: the user is created in SuiteCRM and can be assigned records immediately. The login password is set from within SuiteCRM (Admin → User Management).",
+                  )}
                 </p>
 
                 <button
@@ -1527,11 +1589,11 @@ export default function CrmManagePage() {
                 >
                   {isCreatingUser ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> جارٍ الإنشاء...
+                      <Loader2 className="h-4 w-4 animate-spin" /> {t("جارٍ الإنشاء...", "Creating...")}
                     </>
                   ) : (
                     <>
-                      <Plus className="h-4 w-4" /> إنشاء اليوزر في SuiteCRM
+                      <Plus className="h-4 w-4" /> {t("إنشاء اليوزر في SuiteCRM", "Create user in SuiteCRM")}
                     </>
                   )}
                 </button>
