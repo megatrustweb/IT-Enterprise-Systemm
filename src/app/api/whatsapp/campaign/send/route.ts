@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from "next/server";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
+import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
+import { resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
+import { checkSendAllowed, randomSendDelayMs } from "@/lib/whatsapp-rate-limit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * POST /api/whatsapp/campaign/send  { phone, message, brand?, agentId? }
+ * Single campaign send with the STRICT rate limit (hourly + daily). Returns
+ * `suggestedDelayMs` — how long the caller (n8n / a batch loop) should wait
+ * before the next message, to keep sending human-paced and reduce bans.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const body = (await request.json()) as {
+      phone?: string;
+      message?: string;
+      brand?: string;
+      agentId?: string;
+    };
+
+    const phone = normalizeWhatsAppPhone(String(body.phone || ""));
+    const message = String(body.message || "").trim();
+    const workspaceBrand = body.brand ? normalizeCallCenterBrand(body.brand) : null;
+
+    if (!phone) return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
+    if (!message) return NextResponse.json({ ok: false, error: "message is required" }, { status: 400 });
+
+    const instance = await resolveSendInstance(workspaceBrand);
+    if (!instance) {
+      return NextResponse.json(
+        { ok: false, error: "No connected WhatsApp number for this brand. Reconnect it first.", reason: "no_connected_instance" },
+        { status: 503 },
+      );
+    }
+
+    // Strict: enforce BOTH hourly and daily caps for campaigns.
+    const rate = await checkSendAllowed(instance);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Rate limit reached (${rate.reason}) for "${instance}".`,
+          reason: rate.reason,
+          usage: rate.usage,
+          limits: rate.limits,
+          retryAfterMs: rate.reason === "hourly_cap" ? 60_000 : 3_600_000,
+        },
+        { status: 429 },
+      );
+    }
+
+    const evo = await sendEvolutionText(instance, phone, message);
+    if (!evo.ok) {
+      return NextResponse.json(
+        { ok: false, error: evo.error || "send failed", instance },
+        { status: evo.status || 502 },
+      );
+    }
+
+    await saveWhatsAppOutboundEvent({
+      customer_phone: phone,
+      body: message,
+      status: "sent",
+      wa_message_id: evo.wa_message_id,
+      conversation_id: null,
+      lead_id: null,
+      call_id: null,
+      agent_id: body.agentId || "campaign",
+      brand: instance as ReturnType<typeof normalizeCallCenterBrand>,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      instance,
+      wa_message_id: evo.wa_message_id,
+      // Caller should wait this long before the next campaign message.
+      suggestedDelayMs: randomSendDelayMs(rate.limits),
+      remaining: { hour: rate.remaining.hour - 1, day: rate.remaining.day - 1 },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "campaign send failed";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}

@@ -1,0 +1,28 @@
+import { NextRequest, NextResponse } from "next/server";
+import { brandToInstance } from "@/lib/whatsapp-evolution";
+import { checkSendAllowed, randomSendDelayMs } from "@/lib/whatsapp-rate-limit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** GET /api/whatsapp/rate-limit?brand=sanad — usage, caps, remaining. */
+export async function GET(request: NextRequest) {
+  const brand = request.nextUrl.searchParams.get("brand") || "sanad";
+  const instance = brandToInstance(brand) || brand;
+  try {
+    const check = await checkSendAllowed(instance);
+    return NextResponse.json({
+      ok: true,
+      instance,
+      allowed: check.allowed,
+      reason: check.reason,
+      usage: check.usage,
+      limits: check.limits,
+      remaining: check.remaining,
+      suggestedDelayMs: randomSendDelayMs(check.limits),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "rate-limit check failed";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
