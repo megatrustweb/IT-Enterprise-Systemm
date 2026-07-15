@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { buildBirdieOutboundRoute } from "@/lib/birdie-call-center";
 import {
   getCallCenterBrandFromPathname,
   getCallCenterBrandFromUsername,
@@ -169,8 +168,9 @@ function normalizeDialNumberForEgypt(input: string): string {
 }
 
 function normalizeDialNumberForBirdie(input: string): string {
-  const digits = String(input || "").replace(/\D/g, "");
-  return buildBirdieOutboundRoute(digits) || digits;
+  // Birdie/KSA (m_5000) dials the number exactly as entered — NO outbound
+  // route prefix (previously "200"). Send the digits as-is.
+  return String(input || "").replace(/\D/g, "");
 }
 
 function shouldUseBirdieDialNormalization() {
