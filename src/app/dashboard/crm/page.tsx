@@ -62,6 +62,16 @@ const modules: DepartmentModule[] = [
     },
   },
   {
+    href: "/dashboard/crm/campaigns",
+    badge: "CAMPAIGNS",
+    icon: "messages",
+    title: { ar: "حملات الواتساب", en: "WhatsApp Campaigns" },
+    description: {
+      ar: "إرسال حملات مجدولة بحدود آمنة ضد البلوك — فلترة الأرقام الباردة، تنويع النصوص، وتأخير عشوائي.",
+      en: "Paced, anti-ban campaigns — cold-number filtering, message variation, and random delays.",
+    },
+  },
+  {
     href: "/dashboard/crm/omnichannel-inbox",
     badge: "OMNICHANNEL",
     icon: "messages",

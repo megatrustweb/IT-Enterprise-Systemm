@@ -115,6 +115,7 @@ const callCenterCrmManagerAllowedPaths = [
   "/dashboard/crm/omnichannel-inbox",
   "/dashboard/crm/call-center-agents",
   "/dashboard/crm/whatsapp-numbers",
+  "/dashboard/crm/campaigns",
 ];
 
 const adminAllowedPaths = [
