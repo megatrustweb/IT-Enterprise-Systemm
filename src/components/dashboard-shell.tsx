@@ -104,9 +104,9 @@ const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk"
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk"];
 const callCenterCrmManagerUsernames = ["m_518"];
+// m_518 (CRM manager): CRM section only — full admin powers there, but deletes
+// require the admin delete password (enforced on the delete APIs).
 const callCenterCrmManagerAllowedPaths = [
-  "/dashboard/call-center",
-  "/dashboard/agent",
   "/dashboard/crm",
   "/dashboard/crm/manage",
   "/dashboard/crm/call-center-sim",
