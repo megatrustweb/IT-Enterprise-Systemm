@@ -40,6 +40,7 @@ const modules: DepartmentModule[] = [
       ar: "متابعة خطوط الكول سنتر وسيناريوهات الاتصال وطبقة الربط التشغيلية.",
       en: "Track call-center lines, calling scenarios, and the operational integration layer.",
     },
+    hiddenForUsernames: ["m_518"],
   },
   {
     href: "/dashboard/crm/call-center-agents",
