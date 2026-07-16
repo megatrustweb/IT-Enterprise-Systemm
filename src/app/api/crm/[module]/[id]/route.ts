@@ -7,6 +7,7 @@ import {
   updateCrmDbRecord,
 } from "@/lib/suitecrm-db";
 import { purgeCustomerFromWhatsApp, seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
+import { getDeletePasswordFromRequest, verifyAdminDeletePassword } from "@/lib/admin-delete-password";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,6 +78,14 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   const startedAt = Date.now();
 
   try {
+    // Deleting anything requires the admin delete password.
+    if (!verifyAdminDeletePassword(getDeletePasswordFromRequest(_request))) {
+      return NextResponse.json(
+        { ok: false, error: "DELETE_PASSWORD_REQUIRED", message: "باسورد المسح غير صحيح." },
+        { status: 403 },
+      );
+    }
+
     const { module: moduleParam, id } = await context.params;
     const module = normalizeCrmModule(moduleParam);
 

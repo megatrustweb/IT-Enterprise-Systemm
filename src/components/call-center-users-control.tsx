@@ -477,8 +477,6 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
     }
   }
 
-  const isEgypt = region === "egypt";
-
   return (
     <div className="space-y-6 text-slate-900" dir={isAr ? "rtl" : "ltr"}>
       <section
@@ -921,7 +919,8 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
         </>
       )}
 
-      {!isEgypt && (
+      {/* Agent-management table removed — both regions use the monitoring dashboard only. */}
+      {false && (
       <section className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-[0_22px_60px_rgba(15,23,42,0.07)] backdrop-blur-xl">
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <label className="relative block lg:w-[420px]">

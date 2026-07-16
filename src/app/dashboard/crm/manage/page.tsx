@@ -278,6 +278,12 @@ export default function CrmManagePage() {
   const [createForm, setCreateForm] = useState<Record<string, string>>({});
   const [createAgent, setCreateAgent] = useState(LEAD_ASSIGN_AGENTS[0].username);
   const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
+
+  // Delete requires the admin delete password.
+  const [deleteTarget, setDeleteTarget] = useState<CrmRecord | null>(null);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [isDeleting, setIsDeleting] = useState(false);
   const [whatsAppRecord, setWhatsAppRecord] = useState<CrmRecord | null>(null);
   const [whatsAppMessage, setWhatsAppMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -590,19 +596,35 @@ export default function CrmManagePage() {
     }
   }
 
-  async function handleDeleteRecord(record: CrmRecord) {
+  function handleDeleteRecord(record: CrmRecord) {
+    // Open the password modal — deletes require the admin delete password.
+    setDeleteTarget(record);
+    setDeletePassword("");
+    setDeleteError("");
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const record = deleteTarget;
     const label = getDisplayName(record);
     const module = activeModule;
-    const confirmMsg = isAr
-      ? `متأكد من حذف "${label}" نهائياً من الـ CRM؟`
-      : `Delete "${label}" permanently from the CRM?`;
-    if (!window.confirm(confirmMsg)) return;
 
-    setBusyLeadId(record.id);
-    setStatusMessage("");
+    if (!deletePassword.trim()) {
+      setDeleteError(t("اكتب باسورد المسح.", "Enter the delete password."));
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError("");
     try {
-      const response = await fetch(`/api/crm/${module}/${record.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/crm/${module}/${record.id}`, {
+        method: "DELETE",
+        headers: { "x-delete-password": deletePassword },
+      });
       const payload = (await response.json()) as { ok: boolean; message?: string };
+      if (response.status === 403) {
+        throw new Error(payload.message || t("باسورد المسح غير صحيح.", "Wrong delete password."));
+      }
       if (!response.ok || !payload.ok) throw new Error(payload.message || t("تعذّر الحذف", "Delete failed"));
 
       setRecordsByModule((current) => ({
@@ -610,10 +632,12 @@ export default function CrmManagePage() {
         [module]: current[module].filter((item) => item.id !== record.id),
       }));
       setStatusMessage(isAr ? `تم حذف "${label}" من الـ CRM.` : `Deleted "${label}" from the CRM.`);
+      setDeleteTarget(null);
+      setDeletePassword("");
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : t("تعذّر الحذف", "Delete failed"));
+      setDeleteError(error instanceof Error ? error.message : t("تعذّر الحذف", "Delete failed"));
     } finally {
-      setBusyLeadId(null);
+      setIsDeleting(false);
     }
   }
 
@@ -1600,6 +1624,89 @@ export default function CrmManagePage() {
               </>
             )}
           </form>
+        </motion.div>
+      )}
+
+      {deleteTarget && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          dir={isAr ? "rtl" : "ltr"}
+          className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isDeleting) setDeleteTarget(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-3xl border border-rose-300/25 bg-slate-950/95 p-6 shadow-[0_0_80px_rgba(244,63,94,0.18)]">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-rose-300">Delete — Admin password</p>
+                <h3 className="mt-2 text-xl font-black text-white">
+                  {t("تأكيد الحذف بباسورد الأدمن", "Confirm delete with admin password")}
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                  {isAr
+                    ? `حذف "${getDisplayName(deleteTarget)}" نهائياً — اكتب باسورد المسح المسجّل للأدمن.`
+                    : `Permanently delete "${getDisplayName(deleteTarget)}" — enter the admin delete password.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isDeleting && setDeleteTarget(null)}
+                className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <input
+              type="password"
+              autoFocus
+              value={deletePassword}
+              onChange={(e) => {
+                setDeletePassword(e.target.value);
+                if (deleteError) setDeleteError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void confirmDelete();
+              }}
+              placeholder={t("باسورد المسح", "Delete password")}
+              className="w-full rounded-2xl border border-rose-300/25 bg-slate-950/80 px-4 py-3 text-slate-100 outline-none transition focus:border-rose-300/60"
+            />
+
+            {deleteError && (
+              <div className="mt-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-2.5 text-sm font-semibold text-rose-100">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={() => void confirmDelete()}
+                disabled={isDeleting || !deletePassword.trim()}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-rose-300/35 bg-rose-500/20 px-5 py-3 font-black text-rose-100 transition hover:bg-rose-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> {t("جارٍ الحذف...", "Deleting...")}
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" /> {t("حذف نهائي", "Delete permanently")}
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3 font-bold text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+              >
+                {t("إلغاء", "Cancel")}
+              </button>
+            </div>
+          </div>
         </motion.div>
       )}
     </div>
