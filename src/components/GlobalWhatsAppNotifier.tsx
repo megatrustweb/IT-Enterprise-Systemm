@@ -171,15 +171,16 @@ export function GlobalWhatsAppNotifier() {
   const chatHistoryEndRef = useRef<HTMLDivElement | null>(null);
   const activeMessageRef = useRef<InboundMessage | null>(null);
 
-  // Admin uses MegaChat instead — never show the floating popup/notification for admin.
+  // Admin & the CRM manager (m_518) use MegaChat instead — never show the floating
+  // popup/notification for them.
   const [isAdminUser, setIsAdminUser] = useState(false);
   const isAdminRef = useRef(false);
   useEffect(() => {
     const role = (localStorage.getItem("user_role") || "").toLowerCase();
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
-    const admin = role === "admin" || username === "admin";
-    isAdminRef.current = admin;
-    setIsAdminUser(admin);
+    const suppress = role === "admin" || username === "admin" || username === "m_518";
+    isAdminRef.current = suppress;
+    setIsAdminUser(suppress);
   }, []);
 
   useEffect(() => {
