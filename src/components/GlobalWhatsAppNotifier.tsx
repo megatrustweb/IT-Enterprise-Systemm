@@ -306,15 +306,15 @@ export function GlobalWhatsAppNotifier() {
     async function pollInbound() {
       if (isAdminRef.current) return; // admin: no WhatsApp popup/notification at all
       try {
-        // On a call-center page (scoped agent), only receive popups for numbers
-        // assigned to this agent — pass owner=<username> so the server filters.
+        // An agent only ever receives popups for numbers assigned to them — always
+        // pass owner=<username> so the server filters by ownership, regardless of
+        // which page/brand they're on (admin & m_518 are already suppressed above).
         const agentUsername =
           (typeof window !== "undefined"
             ? window.localStorage.getItem("ops_matrix_username")
             : ""
           )?.trim().toLowerCase() || "";
-        const ownerParam =
-          brand && agentUsername ? `&owner=${encodeURIComponent(agentUsername)}` : "";
+        const ownerParam = agentUsername ? `&owner=${encodeURIComponent(agentUsername)}` : "";
 
         const response = await fetch(
           `/api/whatsapp/inbound/latest?since=${encodeURIComponent(lastSeenAtRef.current)}${
