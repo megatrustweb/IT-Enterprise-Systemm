@@ -720,6 +720,28 @@ export function InboundCallReceiver({
 
         setMediaFlag("remoteAudioTrackReceived", true);
 
+        // If REAL audio (early media: ringback / busy / "line closed" announcement,
+        // or the answered call) is actually flowing, drop the synthesized ringback
+        // so only the real audio is heard. If nothing flows (PBX sends no early
+        // media / off-VPN), the ringback keeps playing so it's never silent.
+        window.setTimeout(async () => {
+          try {
+            const stats = await pc.getStats();
+            let inboundAudioBytes = 0;
+            stats.forEach((report: Record<string, unknown>) => {
+              if (
+                report.type === "inbound-rtp" &&
+                (report.kind === "audio" || report.mediaType === "audio")
+              ) {
+                inboundAudioBytes += Number(report.bytesReceived || 0);
+              }
+            });
+            if (inboundAudioBytes > 3000) stopRingtone();
+          } catch {
+            /* ignore */
+          }
+        }, 700);
+
         try {
           await audio.play();
           setNeedsAudioUnlock(false);
@@ -1286,9 +1308,10 @@ export function InboundCallReceiver({
           ext: targetExtension,
           message: `Calling ${targetExtension}...`,
         });
-        // Birdie/Melsya: play the REAL PBX audio (ringback, busy, "line closed"
-        // announcements) via early media — don't mask it with the synthesized ring.
-        if (!shouldUseBirdieWorkspace()) startRingtone();
+        // Play a ringback tone as feedback while it rings. If the PBX sends REAL
+        // early media (ringback / busy / "line closed" announcement), ontrack stops
+        // this synthesized tone immediately so the real audio is heard instead.
+        startRingtone();
         clearOutboundDialTimeout();
         let hasConnected = false;
 
