@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import { useLanguage } from "@/context/LanguageContext";
 
 type IconKey =
@@ -43,6 +44,8 @@ export type DepartmentModule = {
   icon: IconKey;
   title: { ar: string; en: string };
   description: { ar: string; en: string };
+  /** Usernames that should NOT see this card. */
+  hiddenForUsernames?: string[];
 };
 
 type DepartmentSectionPageProps = {
@@ -113,6 +116,15 @@ export function DepartmentSectionPage({
   const isAr = language === "ar";
   const classes = toneClasses[tone];
 
+  const [username, setUsername] = useState("");
+  useEffect(() => {
+    setUsername((localStorage.getItem("ops_matrix_username") || "").toLowerCase());
+  }, []);
+
+  const visibleModules = modules.filter(
+    (module) => !(username && module.hiddenForUsernames?.includes(username)),
+  );
+
   return (
     <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
       <section className={`rounded-3xl border p-7 shadow-[0_22px_60px_rgba(15,23,42,0.09)] ${classes.shell}`}>
@@ -129,7 +141,7 @@ export function DepartmentSectionPage({
       </section>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {modules.map((module, index) => {
+        {visibleModules.map((module, index) => {
           const Icon = iconMap[module.icon];
 
           return (

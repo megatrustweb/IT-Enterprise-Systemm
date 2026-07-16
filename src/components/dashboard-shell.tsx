@@ -109,7 +109,6 @@ const callCenterCrmManagerUsernames = ["m_518"];
 const callCenterCrmManagerAllowedPaths = [
   "/dashboard/crm",
   "/dashboard/crm/manage",
-  "/dashboard/crm/call-center-sim",
   "/dashboard/crm/call-center-egy-users",
   "/dashboard/crm/call-center-ksa-users",
   "/dashboard/crm/omnichannel-inbox",
