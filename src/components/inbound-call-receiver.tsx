@@ -1286,7 +1286,9 @@ export function InboundCallReceiver({
           ext: targetExtension,
           message: `Calling ${targetExtension}...`,
         });
-        startRingtone();
+        // Birdie/Melsya: play the REAL PBX audio (ringback, busy, "line closed"
+        // announcements) via early media — don't mask it with the synthesized ring.
+        if (!shouldUseBirdieWorkspace()) startRingtone();
         clearOutboundDialTimeout();
         let hasConnected = false;
 
@@ -1517,10 +1519,27 @@ export function InboundCallReceiver({
   };
 
   const isLightInboundModal = inboundModalVariant === "light";
+
+  // Brand-aware call popup (name + colours) — Sanad (teal) / Birdie (blue) / Melsya (purple).
+  const modalPathname = typeof window !== "undefined" ? window.location.pathname : "";
+  const modalThemeBrand: "sanad" | "birdie" | "melsya" = modalPathname.includes(
+    "call-center-melsya",
+  )
+    ? "melsya"
+    : getCurrentCallCenterBrand() === "birdie"
+      ? "birdie"
+      : "sanad";
+  const modalOrgName =
+    modalThemeBrand === "birdie"
+      ? "بيردي 4G"
+      : modalThemeBrand === "melsya"
+        ? "ميلسيا"
+        : "مؤسسة تطبيق سند";
+
   const inboundModalTitle = isLightInboundModal
     ? callDirection === "inbound"
-      ? "مكالمة واردة — مؤسسة تطبيق سند"
-      : "مكالمة صادرة — مؤسسة تطبيق سند"
+      ? `مكالمة واردة — ${modalOrgName}`
+      : `مكالمة صادرة — ${modalOrgName}`
     : callDirection === "outbound"
       ? "مكالمة صادرة"
       : "مكالمة واردة للدعم الفني";
@@ -1538,6 +1557,7 @@ export function InboundCallReceiver({
   const incomingCallPortal = shouldShowCallModal
       ? createPortal(
           <div
+            data-brand={modalThemeBrand}
             className={`fixed inset-0 z-[2147483647] flex items-start justify-center overflow-y-auto p-4 pt-6 backdrop-blur-xl sm:pt-8 ${
               isLightInboundModal ? "bg-slate-900/35" : "bg-black/85"
             }`}
@@ -1545,7 +1565,7 @@ export function InboundCallReceiver({
             <div
               className={`relative z-[2147483647] flex max-h-[92vh] w-full max-w-md flex-col rounded-3xl border-2 p-6 text-center shadow-2xl ${
                 isLightInboundModal
-                  ? "border-teal-200 bg-white text-slate-900 shadow-[0_28px_80px_rgba(15,23,42,0.18)]"
+                  ? "border-[var(--b-200)] bg-white text-slate-900 shadow-[0_28px_80px_rgba(15,23,42,0.18)]"
                   : "border-emerald-400 bg-slate-950 text-slate-100 shadow-[0_0_100px_rgba(16,185,129,0.55)]"
               }`}
             >
@@ -1564,7 +1584,7 @@ export function InboundCallReceiver({
               <div
                 className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border ${
                   isLightInboundModal
-                    ? "border-teal-200 bg-teal-50 text-teal-600 shadow-sm"
+                    ? "border-[var(--b-200)] bg-[var(--b-50)] text-[var(--b-600)] shadow-sm"
                     : "border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]"
                 }`}
               >
@@ -1574,13 +1594,13 @@ export function InboundCallReceiver({
                 {inboundModalTitle}
               </h3>
               {isLightInboundModal && callDirection === "inbound" ? (
-                <p className="mt-3 px-1 text-sm font-bold leading-7 text-teal-800">
+                <p className="mt-3 px-1 text-sm font-bold leading-7 text-[var(--b-800)]">
                   {inboundModalMotivation}
                 </p>
               ) : (
                 <p
                   className={`mt-3 font-mono text-lg font-bold ${
-                    isLightInboundModal ? "text-teal-700" : "text-emerald-300"
+                    isLightInboundModal ? "text-[var(--b-700)]" : "text-emerald-300"
                   }`}
                 >
                   {callerInfo.name}
@@ -1647,7 +1667,7 @@ export function InboundCallReceiver({
                   onClick={() => void handleEnableAudio()}
                   className={`mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl border px-4 py-2 text-sm font-black transition ${
                     isLightInboundModal
-                      ? "border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100"
+                      ? "border-[var(--b-300)] bg-[var(--b-50)] text-[var(--b-800)] hover:bg-[var(--b-100)]"
                       : "border-cyan-300/50 bg-cyan-500/15 text-cyan-50 shadow-[0_0_22px_rgba(34,211,238,0.24)] hover:bg-cyan-500/25"
                   }`}
                 >
