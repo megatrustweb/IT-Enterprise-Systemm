@@ -2,7 +2,7 @@
  * Delete-guard: any CRM delete must carry the admin delete password.
  * Configure via ADMIN_DELETE_PASSWORD; falls back to the system admin password.
  */
-const ADMIN_DELETE_PASSWORD = process.env.ADMIN_DELETE_PASSWORD || "Ea5608300Ea@#$";
+const ADMIN_DELETE_PASSWORD = process.env.ADMIN_DELETE_PASSWORD || "5608300";
 
 export function verifyAdminDeletePassword(provided: string | null | undefined): boolean {
   const expected = ADMIN_DELETE_PASSWORD;
