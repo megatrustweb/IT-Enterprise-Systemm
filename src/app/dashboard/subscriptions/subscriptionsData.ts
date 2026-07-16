@@ -69,7 +69,7 @@ const names = [
   "Lebara E SIM",
   "Name.com",
   "OurSMS KSA",
-  "Respond",
+  "Omnichannel Platform",
   "Semrrush",
   "Sendgrid-Twillo",
   "SmsMisr",

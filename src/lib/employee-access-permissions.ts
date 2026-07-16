@@ -31,7 +31,6 @@ export const TOOLS_OPTIONS = [
   "Cursor",
   "Vercel",
   "Redis",
-  "Respond.io",
   "Freepik",
   "Adobe Creative Cloud",
 ] as const;

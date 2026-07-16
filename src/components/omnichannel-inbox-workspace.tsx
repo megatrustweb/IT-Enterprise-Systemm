@@ -465,8 +465,8 @@ export function OmnichannelInboxWorkspace({
               </h1>
               <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
                 {t(
-                  "كل محادثات العملاء من واتساب في مكان واحد — ردّ مباشرة، بأسلوب respond.io.",
-                  "Every customer conversation from WhatsApp in one place — reply directly, respond.io style.",
+                  "كل محادثات العملاء من واتساب في مكان واحد — ردّ مباشرة.",
+                  "Every customer conversation from WhatsApp in one place — reply directly.",
                 )}
               </p>
             </div>
