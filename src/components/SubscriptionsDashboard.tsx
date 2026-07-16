@@ -195,7 +195,7 @@ const billingDashboardRows: DashboardRow[] = [
   },
   {
     id: "respond",
-    service: "Respond.io",
+    service: "Omnichannel Platform",
     email: "megatrust4037@gmail.com",
     purpose: "Omnichannel communication and support platform",
     renewal: "14 monthly",

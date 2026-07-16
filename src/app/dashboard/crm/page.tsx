@@ -78,8 +78,8 @@ const modules: DepartmentModule[] = [
     icon: "messages",
     title: { ar: "MegaChat", en: "MegaChat" },
     description: {
-      ar: "صندوق وارد موحّد لكل قنوات المحادثة (واتساب والمزيد) مع تعيين المحادثات للموظفين والرد المباشر — بأسلوب respond.io.",
-      en: "A unified inbox for every conversation channel (WhatsApp and more) with agent assignment and direct replies — respond.io style.",
+      ar: "صندوق وارد موحّد لكل قنوات المحادثة (واتساب والمزيد) مع تعيين المحادثات للموظفين والرد المباشر.",
+      en: "A unified inbox for every conversation channel (WhatsApp and more) with agent assignment and direct replies.",
     },
   },
 ];

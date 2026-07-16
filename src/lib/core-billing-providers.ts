@@ -14,7 +14,7 @@ export const CORE_BILLING_PROVIDERS: CoreBillingProvider[] = [
   { id: "namecheap", name: "Name.com", name_ar: "نيم.كوم", abbreviation: "N", currency: "USD", customHref: "/invoices/service-invoices/name-com" },
   { id: "sendgrid", name: "Sendgrid-Twilio", name_ar: "سيند جريد-تويليو", abbreviation: "S", currency: "USD" },
   { id: "oursms", name: "OurSMS KSA", name_ar: "أور اس ام اس", abbreviation: "OK", currency: "SAR", customHref: "/invoices/service-invoices/oursms-ksa" },
-  { id: "respond", name: "Respond", name_ar: "ريسبوند", abbreviation: "R", currency: "USD" },
+  { id: "respond", name: "Omnichannel Platform", name_ar: "منصة المحادثات", abbreviation: "OM", currency: "USD" },
   { id: "vercel", name: "Vercel", name_ar: "فيرسيل", abbreviation: "V", currency: "USD" },
   { id: "cloudflare", name: "Cloud Flare", name_ar: "كلاود فلير", abbreviation: "CF", currency: "USD" },
   { id: "figma", name: "Figma", name_ar: "فيجما", abbreviation: "F", currency: "USD" },

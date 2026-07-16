@@ -21,7 +21,7 @@ export const serviceInvoicesData: SubscriptionItem[] = [
   { id: "lebara-e-sim", name: "Lebara E SIM" },
   { id: "name-com", name: "Name.com" },
   { id: "oursms-ksa", name: "OurSMS KSA" },
-  { id: "respond", name: "Respond" },
+  { id: "respond", name: "Omnichannel Platform" },
   { id: "semrrush", name: "Semrrush" },
   { id: "sendgrid-twillo", name: "Sendgrid-Twillo" },
   { id: "smsmisr", name: "SmsMisr" },
