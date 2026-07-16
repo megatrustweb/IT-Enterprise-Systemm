@@ -136,7 +136,13 @@ export async function setInstanceSettings(instance: string): Promise<boolean> {
 export async function resolveSendInstance(brand?: CallCenterBrand | string | null): Promise<string | null> {
   if (!isEvolutionConfigured()) return null;
   const preferred = brandToInstance(brand);
-  if (preferred && (await isInstanceOpen(preferred))) return preferred;
+  // A brand was specified -> send ONLY from that brand's own number. Never fall
+  // back to another country's number (e.g. a Birdie/Melsya agent must not send
+  // from the Egyptian/Sanad line). If its number isn't connected, fail.
+  if (preferred) {
+    return (await isInstanceOpen(preferred)) ? preferred : null;
+  }
+  // No brand specified -> use any connected instance.
   for (const instance of Object.values(BRAND_INSTANCE)) {
     if (await isInstanceOpen(instance)) return instance;
   }
