@@ -487,14 +487,17 @@ export function InboundCallReceiver({
       void context.resume().catch(() => undefined);
       stopCurrentRingBurst();
 
+      // Realistic telephone ringback: a single warm 425 Hz tone (the standard
+      // ringback frequency), ~1.2 s on with soft fade in/out — not a harsh beep.
       const gain = context.createGain();
       gain.gain.setValueAtTime(0.0001, context.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.22, context.currentTime + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.82);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.12, context.currentTime + 1.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 1.2);
       gain.connect(context.destination);
       ringtoneGainRef.current = gain;
 
-      const oscillators = [440, 520].map((frequency) => {
+      const oscillators = [425].map((frequency) => {
         const oscillator = context.createOscillator();
         oscillator.type = "sine";
         oscillator.frequency.setValueAtTime(frequency, context.currentTime);
@@ -504,7 +507,7 @@ export function InboundCallReceiver({
       });
 
       ringtoneOscillatorsRef.current = oscillators;
-      ringtoneStopTimeoutRef.current = window.setTimeout(stopCurrentRingBurst, 900);
+      ringtoneStopTimeoutRef.current = window.setTimeout(stopCurrentRingBurst, 1300);
     } catch (error) {
       console.warn("[InboundCallReceiver] ringtone playback blocked", error);
     }
@@ -513,7 +516,8 @@ export function InboundCallReceiver({
   const startRingtone = () => {
     stopRingtone();
     playRingBurst();
-    ringtoneIntervalRef.current = window.setInterval(playRingBurst, 1800);
+    // Real ringback cadence: ~1.2 s tone, ~3 s silence (much less "beepy").
+    ringtoneIntervalRef.current = window.setInterval(playRingBurst, 4200);
   };
 
   const setMediaFlag = (key: keyof MediaDiagnostics, value: boolean) => {
