@@ -189,6 +189,34 @@ function emitBrowserSipStatus(status: string, extension: string) {
   );
 }
 
+/** Human message (Arabic) for a SIP rejection status code on an outbound call. */
+function sipRejectMessage(code: number): string {
+  switch (code) {
+    case 486:
+    case 600:
+      return "📵 الرقم مشغول";
+    case 480:
+      return "📴 الرقم مغلق أو غير متاح";
+    case 404:
+    case 604:
+      return "❌ رقم غير موجود";
+    case 484:
+    case 485:
+      return "⚠️ رقم غير صحيح";
+    case 403:
+      return "🚫 المكالمة مرفوضة من الشبكة";
+    case 603:
+      return "🚫 تم رفض المكالمة";
+    case 408:
+    case 487:
+      return "⏳ لا يوجد رد";
+    case 503:
+      return "⚠️ الخدمة غير متاحة حالياً";
+    default:
+      return code ? `تعذّر الاتصال (${code})` : "تعذّر الاتصال";
+  }
+}
+
 function emitOutboundCallState(detail: {
   state: OutboundCallState;
   name: string;
@@ -1314,6 +1342,7 @@ export function InboundCallReceiver({
         startRingtone();
         clearOutboundDialTimeout();
         let hasConnected = false;
+        let rejectMessage = ""; // set from the SIP failure code (busy/off/rejected...)
 
         void bindSessionMedia(inviter).catch((error) =>
           console.error("[SIP MEDIA] bindSessionMedia failed during invite", error),
@@ -1349,8 +1378,8 @@ export function InboundCallReceiver({
             setNextCallState("idle");
             resetCallUi({ force: true });
             const nextState = hasConnected ? "Ended" : "Failed";
-            const message = hasConnected ? "Ended" : "Failed";
-            setCallStatus(hasConnected ? "Outbound call ended." : "Outbound call failed or was rejected.");
+            const message = hasConnected ? "تم إنهاء المكالمة" : rejectMessage || "تعذّر الاتصال";
+            setCallStatus(message);
             emitOutboundCallState({
               state: nextState,
               name: detail.name || `Extension ${targetExtension}`,
@@ -1360,7 +1389,28 @@ export function InboundCallReceiver({
           }
         });
 
-        await inviter.invite();
+        type InviteWithDelegate = (options: {
+          requestDelegate: {
+            onReject: (response: { message?: { statusCode?: number } }) => void;
+          };
+        }) => Promise<unknown>;
+        await (inviter.invite as unknown as InviteWithDelegate)({
+          requestDelegate: {
+            // Real network response for the outbound call (busy / off / rejected...).
+            onReject: (response) => {
+              const code = Number(response?.message?.statusCode ?? 0);
+              rejectMessage = sipRejectMessage(code);
+              stopRingtone();
+              setCallStatus(rejectMessage);
+              emitOutboundCallState({
+                state: "Failed",
+                name: detail.name || `Extension ${targetExtension}`,
+                ext: targetExtension,
+                message: rejectMessage,
+              });
+            },
+          },
+        });
         emitOutboundCallState({
           state: "Ringing",
           name: detail.name || `Extension ${targetExtension}`,
