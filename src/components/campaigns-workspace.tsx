@@ -1,0 +1,292 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  BadgeCheck,
+  Eye,
+  Loader2,
+  Megaphone,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Users2,
+} from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
+
+type Brand = "sanad" | "birdie" | "uae";
+
+type Campaign = {
+  id: string;
+  name: string;
+  brand: string | null;
+  status: string;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  created_at?: string;
+};
+
+const brandLabel: Record<string, string> = { sanad: "🇪🇬 Sanad", birdie: "🇸🇦 Birdie", uae: "🇦🇪 UAE" };
+
+export function CampaignsWorkspace() {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+
+  const [name, setName] = useState("");
+  const [brand, setBrand] = useState<Brand>("sanad");
+  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق سند.");
+  const [recipientsText, setRecipientsText] = useState("");
+  const [preview, setPreview] = useState<{ totalVariations: number; samples: string[] } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [launching, setLaunching] = useState(false);
+  const [result, setResult] = useState<{ accepted: number; skipped: number } | null>(null);
+  const [error, setError] = useState("");
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const recipientCount = recipientsText
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean).length;
+
+  const loadCampaigns = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/whatsapp/campaign");
+      const json = await res.json();
+      if (json.ok) setCampaigns(json.campaigns || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCampaigns();
+    const timer = window.setInterval(loadCampaigns, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadCampaigns]);
+
+  async function doPreview() {
+    setPreviewing(true);
+    try {
+      const res = await fetch("/api/whatsapp/campaign/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template, variables: { name: isAr ? "أحمد" : "Ahmed" }, count: 4 }),
+      });
+      const json = await res.json();
+      if (json.ok) setPreview({ totalVariations: json.totalVariations, samples: json.samples });
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  function parseRecipients() {
+    return recipientsText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [phone, ...rest] = line.split(/[,\t]/).map((s) => s.trim());
+        const nm = rest.join(" ");
+        return { phone, variables: nm ? { name: nm } : {} };
+      });
+  }
+
+  async function launch() {
+    setError("");
+    setResult(null);
+    if (!name.trim()) return setError(t("اكتب اسم الحملة", "Enter a campaign name"));
+    const recipients = parseRecipients();
+    if (!recipients.length) return setError(t("أضف أرقام", "Add recipients"));
+
+    setLaunching(true);
+    try {
+      const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
+      const res = await fetch("/api/whatsapp/campaign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), brand, template, createdBy: username, recipients }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(json.error || t("فشل إنشاء الحملة", "Failed to create campaign"));
+        return;
+      }
+      setResult({ accepted: json.accepted, skipped: json.skippedColdNumbers });
+      setName("");
+      setRecipientsText("");
+      await loadCampaigns();
+    } finally {
+      setLaunching(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
+      <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
+        <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
+          <Sparkles className="h-3.5 w-3.5" />
+          CAMPAIGNS
+        </p>
+        <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
+          {t("حملات الواتساب", "WhatsApp Campaigns")}
+        </h1>
+        <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
+          {t(
+            "إرسال مجدول بحدود آمنة ضد البلوك — يفلتر الأرقام الباردة تلقائياً، ينوّع النصوص، ويمشي بتأخير عشوائي. الحملة تكمّل حتى لو قفلت الصفحة.",
+            "Paced, anti-ban sending — auto-filters cold numbers, varies text, random delays. Keeps running even if you close the tab.",
+          )}
+        </p>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        {/* Create */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <h2 className="mb-4 flex items-center gap-2 text-lg font-black text-slate-900">
+            <Megaphone className="h-5 w-5 text-violet-600" />
+            {t("حملة جديدة", "New campaign")}
+          </h2>
+
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("اسم الحملة", "Name")}</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("الرقم/الخط", "Line")}</span>
+                <select
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value as Brand)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                >
+                  <option value="sanad">🇪🇬 Sanad</option>
+                  <option value="birdie">🇸🇦 Birdie</option>
+                  <option value="uae">🇦🇪 UAE</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
+                {t("القالب (نوّع بـ {أهلاً|مرحباً} ومتغير {{name}})", "Template (spintax {a|b} + {{name}})")}
+                <button onClick={doPreview} disabled={previewing} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
+                  {previewing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
+                  {t("معاينة", "Preview")}
+                </button>
+              </span>
+              <textarea
+                value={template}
+                onChange={(e) => setTemplate(e.target.value)}
+                rows={3}
+                dir="auto"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+              />
+            </label>
+
+            {preview && (
+              <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
+                <p className="mb-2 text-xs font-bold text-violet-700">
+                  {t(`عدد النسخ الممكنة: ${preview.totalVariations} — عيّنات:`, `${preview.totalVariations} variations — samples:`)}
+                </p>
+                <ul className="space-y-1">
+                  {preview.samples.map((s, i) => (
+                    <li key={i} dir="auto" className="rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-700">{s}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <label className="block">
+              <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
+                {t("الأرقام (رقم في كل سطر · اختياري: رقم,الاسم)", "Recipients (one per line · optional: phone,name)")}
+                <span className="text-slate-400">{recipientCount}</span>
+              </span>
+              <textarea
+                value={recipientsText}
+                onChange={(e) => setRecipientsText(e.target.value)}
+                rows={6}
+                dir="ltr"
+                placeholder={"201000000000,أحمد\n201111111111"}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+              />
+            </label>
+
+            {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
+            {result && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-bold text-emerald-800">
+                <p className="flex items-center gap-2"><BadgeCheck className="h-4 w-4" />{t(`اتقبلت ${result.accepted} — اتفلتر ${result.skipped} رقم بارد`, `${result.accepted} accepted — ${result.skipped} cold skipped`)}</p>
+              </div>
+            )}
+
+            <button
+              onClick={launch}
+              disabled={launching}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50"
+            >
+              {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {t("إطلاق الحملة", "Launch campaign")}
+            </button>
+            <p className="text-xs font-medium text-slate-400">
+              {t("الأرقام اللي مكلمتناش هتتفلتر تلقائياً (حماية من البلوك). الإرسال بيمشي بالتدريج.", "Cold numbers are auto-filtered. Sending is paced automatically.")}
+            </p>
+          </div>
+        </section>
+
+        {/* List */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
+              <Users2 className="h-5 w-5 text-violet-600" />
+              {t("الحملات", "Campaigns")}
+            </h2>
+            <button onClick={loadCampaigns} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          {campaigns.length === 0 ? (
+            <p className="py-10 text-center text-sm font-semibold text-slate-400">{t("لا توجد حملات بعد", "No campaigns yet")}</p>
+          ) : (
+            <div className="space-y-3">
+              {campaigns.map((c) => {
+                const done = c.sent + c.failed + c.skipped;
+                const pct = c.total ? Math.round((done / c.total) * 100) : 100;
+                return (
+                  <div key={c.id} className="rounded-xl border border-slate-100 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-black text-slate-800">{c.name}</p>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${c.status === "running" ? "bg-amber-50 text-amber-700" : c.status === "done" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                        {c.status}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-400">{brandLabel[c.brand || ""] || c.brand}</p>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-violet-500 transition-all" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="mt-1.5 flex gap-3 text-[11px] font-bold">
+                      <span className="text-emerald-600">✓ {c.sent}</span>
+                      <span className="text-slate-400">⏳ {Math.max(0, c.total - done)}</span>
+                      {c.failed > 0 && <span className="text-rose-500">✕ {c.failed}</span>}
+                      {c.skipped > 0 && <span className="text-amber-500">⤳ {c.skipped}</span>}
+                      <span className="ms-auto text-slate-400">{done}/{c.total}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

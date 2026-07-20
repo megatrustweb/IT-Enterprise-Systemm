@@ -1,0 +1,15 @@
+Data Base 
+اDATABASE CONFIGURATION:
+SuiteCRM Database User: suitecrm_user
+
+SuiteCRM Database User Password: MegaTrust@2026
+
+Host Name: localhost
+
+Database Name: suitecrm_db
+
+Database Port: 3306
+(SITE CONFIGURATION - حساب الأدمن):
+SuiteCRM Application Admin Name: اكتب يوزر نيم من اختيارك (مثلاً: admin أو mega).
+
+SuiteCRM Admin User Password: اكتب الباصورد اللي هتدخل بيه بعد كدة على السيستم.
