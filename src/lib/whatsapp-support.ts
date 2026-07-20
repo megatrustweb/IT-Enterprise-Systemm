@@ -12,8 +12,6 @@
  *     query parameter the browser supplies (see src/lib/session.ts)
  */
 
-import type { SessionPayload } from "@/lib/session";
-
 /** Evolution instance dedicated to technical support (+966 50 395 9778). */
 export const SUPPORT_INSTANCE = "birdie";
 
@@ -45,18 +43,4 @@ export function isSupportInstance(instance: unknown): boolean {
 /** True when an agent record belongs to the support team. */
 export function isSupportTeam(team: unknown): boolean {
   return String(team || "").trim().toLowerCase() === SUPPORT_TEAM;
-}
-
-/**
- * May this caller read the support line? The single source of truth for that
- * decision — every route that can surface support content must ask this, and must
- * ask it about a VERIFIED session, never about a request parameter.
- *
- * Two identities qualify: a member of the support team, and the system owner who
- * administers it. The call-center manager deliberately does not.
- */
-export function canReadSupport(session: SessionPayload | null): boolean {
-  if (!session) return false;
-  if (isSupportTeam(session.t)) return true;
-  return String(session.r || "").toLowerCase() === "admin";
 }

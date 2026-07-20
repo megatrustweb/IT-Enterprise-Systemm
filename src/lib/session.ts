@@ -13,6 +13,7 @@
 
 import { createHmac, timingSafeEqual, randomUUID } from "crypto";
 import type { NextRequest } from "next/server";
+import { isSupportTeam } from "@/lib/whatsapp-support";
 
 export const SESSION_COOKIE = "ops_session";
 
@@ -115,6 +116,20 @@ export function verifySession(token: string | undefined | null): SessionPayload 
 /** Read the verified session off an incoming request (null when not signed in). */
 export function readSession(request: NextRequest): SessionPayload | null {
   return verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+}
+
+/**
+ * May this caller read the Birdie Tech Support line? The single source of truth
+ * for that decision — every route that can surface support content must ask this,
+ * and must ask it about a VERIFIED session, never about a request parameter.
+ *
+ * Two identities qualify: a member of the support team, and the system owner who
+ * administers it. The call-center manager deliberately does not.
+ */
+export function canReadSupport(session: SessionPayload | null): boolean {
+  if (!session) return false;
+  if (isSupportTeam(session.t)) return true;
+  return String(session.r || "").toLowerCase() === "admin";
 }
 
 /** Cookie options for Set-Cookie. httpOnly keeps it out of reach of page scripts. */
