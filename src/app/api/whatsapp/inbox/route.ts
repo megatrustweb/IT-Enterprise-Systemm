@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
 
     const team = String(params.get("team") || "").trim().toLowerCase();
     const search = String(params.get("search") || "").trim();
+    const archived = params.get("archived") === "1";
     const limit = Math.min(Math.max(Number(params.get("limit") ?? 200), 1), 500);
 
     const wantsSupport = team === SUPPORT_TEAM;
@@ -96,7 +97,9 @@ export async function GET(request: NextRequest) {
     // ---- 3) Base conversation list, scoped by NUMBER --------------------------
     let convQuery = supabase
       .from("whatsapp_conversations")
-      .select("customer_phone, last_message, last_message_at, unread_count, status, updated_at, instance")
+      .select(
+        "customer_phone, customer_name, last_message, last_message_at, unread_count, status, updated_at, instance",
+      )
       .order("last_message_at", { ascending: false })
       .limit(limit);
 
@@ -106,6 +109,15 @@ export async function GET(request: NextRequest) {
       // Every non-support view excludes the support line. `neq` alone would drop
       // legacy rows too (NULL <> 'birdie' is NULL, not true), so keep NULLs.
       convQuery = convQuery.or(`instance.is.null,instance.neq.${SUPPORT_INSTANCE}`);
+    }
+
+    // Archived conversations stay out of the working inbox. This is what keeps the
+    // imported history usable: WhatsApp addressed most of it by an opaque privacy
+    // id with no phone and no name, so surfacing all of it would bury the ~90
+    // conversations an agent can actually act on under ~1,200 anonymous ones.
+    // They remain fully stored and reachable with ?archived=1 or by search.
+    if (!archived && !search) {
+      convQuery = convQuery.neq("status", "archived");
     }
 
     if (search) {
@@ -147,7 +159,11 @@ export async function GET(request: NextRequest) {
       const owner = ownerMap.get(phone);
       return {
         phone,
-        customer_name: owner?.customer_name ?? null,
+        // Prefer the name the owning agent saved; fall back to the name WhatsApp
+        // itself reported. That fallback is what identifies imported history:
+        // WhatsApp now addresses many chats by a privacy id instead of a phone
+        // number, so the display name is all we have to show the agent.
+        customer_name: owner?.customer_name ?? (r.customer_name as string) ?? null,
         last_message: String(r.last_message || ""),
         last_message_at: r.last_message_at || r.updated_at || null,
         unread_count: Number(r.unread_count || 0),
