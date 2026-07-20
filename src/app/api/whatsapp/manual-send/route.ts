@@ -16,6 +16,7 @@ import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
 import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
 import { SUPPORT_TEAM, isSupportSendLine } from "@/lib/whatsapp-support";
+import { storeMedia, extensionForMime } from "@/lib/whatsapp-media-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -174,6 +175,22 @@ export async function POST(req: Request) {
         rawPayload.media_kind = "audio";
         rawPayload.media_mime = String(mimeType || "audio/ogg");
         rawPayload.media_data_url = `data:${String(mimeType || "audio/ogg")};base64,${String(mediaBase64)}`;
+      } else if (hasMedia && evo.wa_message_id) {
+        // Keep what WE sent too, so the thread reads as a conversation rather than
+        // a list of "[ملف]" placeholders next to the customer's visible media.
+        const mime = String(mimeType || "application/octet-stream").split(";")[0].trim();
+        const buffer = Buffer.from(String(mediaBase64), "base64");
+        await storeMedia(evoInstance, evo.wa_message_id, extensionForMime(mime), buffer).catch(() => null);
+        rawPayload.media = {
+          kind: mime.startsWith("image/") ? "image"
+            : mime.startsWith("video/") ? "video"
+            : mime.startsWith("audio/") ? "audio"
+            : "document",
+          mimetype: mime,
+          filename: filename || undefined,
+          size: buffer.length,
+          stored: true,
+        };
       }
 
       const saved = await saveWhatsAppOutboundEvent({

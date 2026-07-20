@@ -31,6 +31,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
 import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
@@ -59,10 +60,14 @@ type ThreadMessage = {
   created_at: string;
   direction: string;
   status?: string | null;
+  /** WhatsApp's own id — the key the media store files attachments under. */
+  wa_message_id?: string | null;
   raw_payload?: {
     media_kind?: string;
     media_mime?: string;
     media_data_url?: string;
+    /** An attachment that arrived over WhatsApp (image/video/audio/document). */
+    media?: MessageMedia;
   } | null;
 };
 
@@ -969,10 +974,23 @@ export function OmnichannelInboxWorkspace({
                       <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
                         <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${out ? "rounded-br-md bg-violet-600 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>
                           {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
+                            // Voice notes we recorded in the composer carry their
+                            // own inline data; everything from WhatsApp streams
+                            // from the media store.
                             <audio
                               controls
                               src={m.raw_payload.media_data_url}
                               className="h-9 max-w-[220px]"
+                            />
+                          ) : m.raw_payload?.media ? (
+                            <WhatsAppMessageMedia
+                              waMessageId={m.wa_message_id}
+                              media={m.raw_payload.media}
+                              // The body is a placeholder like "[صورة]" when the
+                              // customer sent no caption — don't repeat it.
+                              caption={/^\[.+\]$/.test((m.body || "").trim()) ? undefined : m.body}
+                              outbound={out}
+                              isAr={isAr}
                             />
                           ) : (
                             <p className="whitespace-pre-wrap text-sm font-medium leading-6">{m.body}</p>
