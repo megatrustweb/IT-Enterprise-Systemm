@@ -361,6 +361,41 @@ async function evoPostWithRetry(
   return { ...last, closed: true, message };
 }
 
+export type EvolutionMedia = {
+  base64: string;
+  mimetype: string;
+  fileName: string;
+  size?: number;
+};
+
+/**
+ * Download and decrypt one media file from WhatsApp via Evolution.
+ *
+ * Returns null once WhatsApp has dropped the file from its CDN (it answers 400),
+ * which is why media is stored locally the first time it is seen rather than
+ * fetched on demand forever — see @/lib/whatsapp-media-store.
+ */
+export async function fetchEvolutionMedia(
+  instance: string,
+  waMessageId: string,
+): Promise<EvolutionMedia | null> {
+  const res = await evoFetch(`/chat/getBase64FromMediaMessage/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({ message: { key: { id: waMessageId } }, convertToMp4: false }),
+  });
+  if (!res.ok || !res.json) return null;
+
+  const json = res.json as { base64?: string; mimetype?: string; fileName?: string; size?: unknown };
+  if (!json.base64) return null;
+
+  return {
+    base64: json.base64,
+    mimetype: String(json.mimetype || "application/octet-stream"),
+    fileName: String(json.fileName || waMessageId),
+    size: typeof json.size === "number" ? json.size : undefined,
+  };
+}
+
 /** Send a text message through Evolution. `number` = digits with country code. */
 export async function sendEvolutionText(
   instance: string,

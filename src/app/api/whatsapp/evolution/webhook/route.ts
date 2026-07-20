@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { insertWhatsAppMessage, upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
+import { captureMediaInBackground, mediaDescriptorFor } from "@/lib/whatsapp-media-capture";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ async function handleUpsert(instance: string, data: EvoMessage) {
   const body = extractText(data.message).trim() || "(no text)";
   const brand = normalizeCallCenterBrand(instance);
   const nowIso = new Date().toISOString();
+  const media = mediaDescriptorFor(data.message);
 
   await insertWhatsAppMessage({
     customer_phone: customerPhone,
@@ -51,8 +53,18 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     wa_message_id: data.key?.id ?? null,
     created_at: nowIso,
     brand,
-    raw_payload: { source: "evolution", instance, pushName: data.pushName || null },
+    raw_payload: {
+      source: "evolution",
+      instance,
+      pushName: data.pushName || null,
+      // Recorded up front so the thread can show a placeholder immediately; the
+      // download below flips `stored` once the bytes are safe.
+      ...(media ? { media } : {}),
+    },
   });
+
+  // Pull the file down now — WhatsApp will not serve it forever.
+  captureMediaInBackground(instance, data.key?.id, media);
 
   await upsertWhatsAppConversation({
     customer_phone: customerPhone,

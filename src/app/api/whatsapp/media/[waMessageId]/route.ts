@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { readSession, canReadSupport } from "@/lib/session";
+import { isSupportInstance } from "@/lib/whatsapp-support";
+import { fetchEvolutionMedia } from "@/lib/whatsapp-evolution";
+import {
+  findStoredMedia,
+  storeMedia,
+  isSafeMediaId,
+  extensionForMime,
+} from "@/lib/whatsapp-media-store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+/**
+ * GET /api/whatsapp/media/<waMessageId>
+ *
+ * Streams a WhatsApp attachment (image, video, voice note, document) so the agent
+ * can work entirely inside the system instead of opening WhatsApp.
+ *
+ * Media inherits the privacy of the conversation it belongs to: a file that
+ * arrived on the support line is served only to someone the session says may read
+ * that line. Everything is answered with 404 rather than 403 — a "forbidden" would
+ * confirm the attachment exists.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ waMessageId: string }> },
+) {
+  const { waMessageId } = await params;
+
+  if (!isSafeMediaId(waMessageId)) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return new NextResponse("Not configured", { status: 500 });
+
+  const { data: message } = await supabase
+    .from("whatsapp_messages")
+    .select("id, raw_payload")
+    .eq("wa_message_id", waMessageId)
+    .limit(1)
+    .maybeSingle();
+
+  if (!message) return new NextResponse("Not found", { status: 404 });
+
+  const raw = (message.raw_payload || {}) as {
+    instance?: string;
+    media?: { mimetype?: string; filename?: string; kind?: string };
+  };
+  const instance = String(raw.instance || "").toLowerCase();
+  if (!instance) return new NextResponse("Not found", { status: 404 });
+
+  // ---- the same wall the inbox enforces, applied to the file itself ----
+  if (isSupportInstance(instance) && !canReadSupport(readSession(request))) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  // 1) Already downloaded — the normal path.
+  let stored = await findStoredMedia(instance, waMessageId);
+
+  // 2) Not yet stored: pull it while WhatsApp still has it, and keep it.
+  if (!stored) {
+    const fetched = await fetchEvolutionMedia(instance, waMessageId);
+    if (fetched) {
+      const buffer = Buffer.from(fetched.base64, "base64");
+      await storeMedia(instance, waMessageId, extensionForMime(fetched.mimetype), buffer);
+      stored = await findStoredMedia(instance, waMessageId);
+    }
+  }
+
+  // 3) Gone from WhatsApp and never captured — nothing to serve.
+  if (!stored) return new NextResponse("Media expired", { status: 410 });
+
+  const file = await import("fs").then((fs) => fs.promises.readFile(stored!.filePath));
+  const download = request.nextUrl.searchParams.get("download") === "1";
+  const filename = raw.media?.filename || stored.filename;
+
+  return new NextResponse(new Uint8Array(file), {
+    headers: {
+      "Content-Type": raw.media?.mimetype || stored.mimetype,
+      "Content-Length": String(stored.size),
+      // Immutable: a WhatsApp message id always points at the same bytes.
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${encodeURIComponent(filename)}"`,
+    },
+  });
+}
