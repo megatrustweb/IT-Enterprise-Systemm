@@ -1,0 +1,21 @@
+{
+  "name": "MegaTrust Support",
+  "short_name": "MT Support",
+  "description": "الدعم الفني — ميجا تراست. متابعة محادثات الدعم على الواتساب.",
+  "id": "/m",
+  "start_url": "/m",
+  "scope": "/m",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b3d2e",
+  "theme_color": "#0b3d2e",
+  "lang": "ar",
+  "dir": "rtl",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/app-icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/app-icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/app-icons/icon-192-any.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icons/icon-512-any.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -1,5 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
+import { readSession } from "@/lib/session";
+import { currentLockHolder } from "@/lib/whatsapp-locks-db";
 import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
@@ -68,11 +70,11 @@ async function resolvePhoneFromLid(inputPhone: string) {
   return normalized;
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
-    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote } =
+    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote, conversationInstance } =
       body || {};
     // The support line is its OWN send pool, not a call-center brand. Passing it
     // through normalizeCallCenterBrand would collapse it to "sanad" and send the
@@ -96,6 +98,31 @@ export async function POST(req: Request) {
 
     if (!hasMedia && !trimmedMessage) {
       return NextResponse.json({ ok: false, error: "message or media is required" }, { status: 400 });
+    }
+
+    // ── Conversation lock: whoever is viewing this chat holds it. If a signed-in
+    //    caller is NOT the holder, the send is refused — this is what stops two
+    //    agents (or the manager) from replying to the same customer at once. No
+    //    session (automation/campaigns) is not subject to the lock. ──
+    const lockPhone = normalizeWhatsAppPhone(String(phone)) || String(phone).replace(/\D/g, "");
+    const session = readSession(req);
+    if (session?.u && lockPhone) {
+      const holder = await currentLockHolder(
+        lockPhone,
+        conversationInstance ? String(conversationInstance).toLowerCase() : null,
+      );
+      if (holder && holder.lockedBy.toLowerCase() !== String(session.u).toLowerCase()) {
+        return NextResponse.json(
+          {
+            ok: false,
+            reason: "locked",
+            lockedByName: holder.lockedByName,
+            error: `المحادثة مفتوحة حالياً مع ${holder.lockedByName || holder.lockedBy}`,
+            message: `Conversation is currently open with ${holder.lockedByName || holder.lockedBy}`,
+          },
+          { status: 423 },
+        );
+      }
     }
 
     const resolvedPhone = await resolvePhoneFromLid(phone);

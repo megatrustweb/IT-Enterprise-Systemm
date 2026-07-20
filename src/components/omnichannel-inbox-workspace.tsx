@@ -11,6 +11,7 @@ import {
   Inbox,
   Instagram,
   Loader2,
+  Lock,
   MessageCircle,
   MessagesSquare,
   Paperclip,
@@ -52,6 +53,9 @@ type InboxConversation = {
   owner_username: string | null;
   owner_name: string | null;
   line_brand: string | null;
+  instance?: string | null;
+  locked_by?: string | null;
+  locked_by_name?: string | null;
 };
 
 type ThreadMessage = {
@@ -169,6 +173,9 @@ export function OmnichannelInboxWorkspace({
   const [deleting, setDeleting] = useState(false);
   const [composer, setComposer] = useState("");
   const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
+  // Live lock: who (if anyone else) is currently working the open conversation.
+  const [lock, setLock] = useState<{ held: boolean; byName: string | null } | null>(null);
+  const lockedByOther = Boolean(lock && !lock.held);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [agents, setAgents] = useState<AgentOption[]>([]);
@@ -511,19 +518,88 @@ export function OmnichannelInboxWorkspace({
     return () => window.clearInterval(timer);
   }, [me, loadConversations, loadThread]);
 
+  // The line a conversation belongs to — the lock key alongside the phone.
+  function instanceForPhone(phone: string): string {
+    const c = conversations.find((x) => x.phone === phone);
+    return (c?.instance || "").toLowerCase();
+  }
+
+  async function callLock(phone: string, action: "acquire" | "heartbeat" | "release") {
+    try {
+      const res = await fetch("/api/whatsapp/lock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, instance: instanceForPhone(phone), action }),
+      });
+      return (await res.json()) as { ok: boolean; held?: boolean; lockedByName?: string | null };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   function openConversation(phone: string) {
+    // Leaving the previous conversation frees its lock for the other agent.
+    const prev = activePhoneRef.current;
+    if (prev && prev !== phone) void callLock(prev, "release");
+
     setActivePhone(phone);
     setMessages([]);
     setSendError("");
+    setLock(null);
     loadThread(phone);
-    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+    setConversations((prevList) => prevList.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+
+    void callLock(phone, "acquire").then((r) => {
+      if (activePhoneRef.current === phone && r.ok) {
+        setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
+      }
+    });
   }
+
+  // Heartbeat while a conversation is open: keeps our hold alive (or tells us the
+  // moment we win/lose it). The lock expires server-side ~45s after the last beat,
+  // so a closed tab never keeps a conversation locked.
+  useEffect(() => {
+    if (!activePhone) return;
+    const id = window.setInterval(async () => {
+      const r = await callLock(activePhone, "heartbeat");
+      if (activePhoneRef.current === activePhone && r.ok) {
+        setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
+      }
+    }, 20000);
+    // Release on unmount / conversation switch / tab close.
+    const release = () => {
+      navigator.sendBeacon?.(
+        "/api/whatsapp/lock",
+        new Blob(
+          [JSON.stringify({ phone: activePhone, instance: instanceForPhone(activePhone), action: "release" })],
+          { type: "application/json" },
+        ),
+      );
+    };
+    window.addEventListener("beforeunload", release);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("beforeunload", release);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePhone]);
 
   /* ------------------------------- sending ------------------------------ */
 
   async function handleSend() {
     const text = composer.trim();
     if ((!text && !attachment) || !active || !me) return;
+    // Someone else is on this conversation — don't even try (the server refuses too).
+    if (lockedByOther && mode === "reply") {
+      setSendError(
+        t(
+          `المحادثة مفتوحة حالياً مع ${lock?.byName || "موظف آخر"}`,
+          `Conversation is open with ${lock?.byName || "another agent"}`,
+        ),
+      );
+      return;
+    }
 
     if (mode === "note") {
       if (!text) return;
@@ -568,10 +644,17 @@ export function OmnichannelInboxWorkspace({
           agentName: me.displayName,
           customerName: active.customer_name || undefined,
           brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
+          conversationInstance: active.instance || undefined,
         }),
       });
       const json = await res.json();
-      if (!res.ok || json.ok === false) {
+      if (res.status === 423) {
+        // Lost the race between opening and sending — reflect the lock and stop.
+        setLock({ held: false, byName: json.lockedByName ?? null });
+        setSendError(json.error || t("المحادثة مفتوحة مع موظف آخر", "Conversation is open with another agent"));
+        setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+        setComposer(text);
+      } else if (!res.ok || json.ok === false) {
         setSendError(json.error || t("فشل الإرسال — تأكد إن رقم الواتساب متصل", "Send failed — check the WhatsApp number is connected"));
         setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
       } else {
@@ -798,6 +881,11 @@ export function OmnichannelInboxWorkspace({
               filtered.map((c) => {
                 const activeRow = c.phone === activePhone;
                 const title = c.customer_name || c.phone;
+                // Someone else has it open right now (not me, not this open row).
+                const busyBy =
+                  c.locked_by && c.locked_by.toLowerCase() !== me?.username && !activeRow
+                    ? c.locked_by_name || c.locked_by
+                    : null;
                 return (
                   <button
                     key={c.phone}
@@ -825,6 +913,11 @@ export function OmnichannelInboxWorkspace({
                           </span>
                         ) : (
                           <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">{t("غير مُعيّنة", "Unassigned")}</span>
+                        )}
+                        {busyBy && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                            <Lock className="h-2.5 w-2.5" />{busyBy.split(" ")[0]}
+                          </span>
                         )}
                         {c.unread_count > 0 && (
                           <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-black text-white">{c.unread_count}</span>
@@ -1020,6 +1113,15 @@ export function OmnichannelInboxWorkspace({
               </div>
 
               <div className="border-t border-slate-200 bg-white p-3">
+                {lockedByOther && (
+                  <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
+                    {t(
+                      `${lock?.byName || "موظف آخر"} بيشتغل على المحادثة دي دلوقتي — العرض فقط`,
+                      `${lock?.byName || "Another agent"} is handling this conversation — view only`,
+                    )}
+                  </p>
+                )}
                 {sendError && (
                   <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{sendError}</p>
                 )}
@@ -1086,13 +1188,13 @@ export function OmnichannelInboxWorkspace({
                   />
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={mode === "note"}
+                    disabled={mode === "note" || (lockedByOther && mode === "reply")}
                     title={t("إرفاق ملف / صورة / فيديو", "Attach file / image / video")}
                     className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-violet-600 disabled:opacity-30"
                   >
                     <Paperclip className="h-4.5 w-4.5" />
                   </button>
-                  {mode === "reply" && (
+                  {mode === "reply" && !lockedByOther && (
                     <VoiceRecorderButton onRecorded={sendVoiceNote} isAr={isAr} />
                   )}
                   <textarea
@@ -1105,12 +1207,23 @@ export function OmnichannelInboxWorkspace({
                       }
                     }}
                     rows={1}
-                    placeholder={mode === "note" ? t("ملاحظة داخلية للفريق...", "Internal note...") : t("اكتب رسالتك...", "Type your message...")}
-                    className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none"
+                    disabled={lockedByOther && mode === "reply"}
+                    placeholder={
+                      lockedByOther && mode === "reply"
+                        ? t("المحادثة مقفولة — موظف آخر بيرد", "Locked — another agent is replying")
+                        : mode === "note"
+                          ? t("ملاحظة داخلية للفريق...", "Internal note...")
+                          : t("اكتب رسالتك...", "Type your message...")
+                    }
+                    className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
                   />
                   <button
                     onClick={handleSend}
-                    disabled={sending || (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)}
+                    disabled={
+                      sending ||
+                      (lockedByOther && mode === "reply") ||
+                      (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)
+                    }
                     className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
                   >
                     {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
