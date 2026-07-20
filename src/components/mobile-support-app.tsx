@@ -1,0 +1,668 @@
+"use client";
+
+/**
+ * MegaTrust Support — the mobile app.
+ *
+ * A single self-contained, WhatsApp-style client for support agents: sign in,
+ * see only the support conversations, reply. It runs standalone (no dashboard
+ * shell) so it can be wrapped as an Android APK. All data goes through the same
+ * session-guarded APIs the web inbox uses, so the support isolation and the live
+ * per-conversation lock apply here exactly as they do on desktop.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import {
+  ArrowRight,
+  Check,
+  CheckCheck,
+  Loader2,
+  Lock,
+  LogOut,
+  Paperclip,
+  RefreshCw,
+  Search,
+  Send,
+} from "lucide-react";
+import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
+import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+
+const SUPPORT_TEAM = "birdie_support";
+
+type Me = { username: string; displayName: string; role: string | null };
+
+type Conversation = {
+  phone: string;
+  customer_name: string | null;
+  last_message: string;
+  last_message_at: string | null;
+  unread_count: number;
+  instance?: string | null;
+  locked_by?: string | null;
+  locked_by_name?: string | null;
+};
+
+type ThreadMessage = {
+  id: string;
+  body: string;
+  created_at: string;
+  direction: string;
+  status?: string | null;
+  wa_message_id?: string | null;
+  raw_payload?: { media?: MessageMedia; media_kind?: string; media_data_url?: string } | null;
+};
+
+function timeLabel(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  const yst = new Date(now);
+  yst.setDate(now.getDate() - 1);
+  if (d.toDateString() === yst.toDateString()) return "أمس";
+  return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "2-digit" });
+}
+
+function avatarColor(seed: string): string {
+  const colors = ["#0b6b5e", "#1f7a5a", "#2a6f97", "#6a4c93", "#9c6644", "#7d4f50", "#4a6572"];
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 997;
+  return colors[h % colors.length];
+}
+
+export function MobileSupportApp() {
+  const [booting, setBooting] = useState(true);
+  const [me, setMe] = useState<Me | null>(null);
+  const [screen, setScreen] = useState<"list" | "chat">("list");
+
+  // login
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
+  // list
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [search, setSearch] = useState("");
+
+  // chat
+  const [active, setActive] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [composer, setComposer] = useState("");
+  const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [lock, setLock] = useState<{ held: boolean; byName: string | null } | null>(null);
+  const lockedByOther = Boolean(lock && !lock.held);
+
+  const threadRef = useRef<HTMLDivElement>(null);
+  const activePhoneRef = useRef<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Register the service worker so the app is installable / launchable as a PWA.
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js", { scope: "/m" }).catch(() => null);
+    }
+  }, []);
+
+  /* --------------------------------- auth --------------------------------- */
+
+  const loadMe = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/session", { cache: "no-store" });
+      const json = await res.json();
+      if (json.authenticated) {
+        setMe({ username: json.username, displayName: json.displayName || json.username, role: json.role });
+      } else {
+        setMe(null);
+      }
+    } catch {
+      setMe(null);
+    } finally {
+      setBooting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMe();
+  }, [loadMe]);
+
+  async function doLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!username.trim() || !password) return;
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setLoginError("اسم المستخدم أو كلمة المرور غير صحيحة");
+        return;
+      }
+      setPassword("");
+      await loadMe();
+    } catch {
+      setLoginError("تعذّر الاتصال — تأكد من الإنترنت");
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function doLogout() {
+    await fetch("/api/auth/session", { method: "DELETE" }).catch(() => null);
+    setMe(null);
+    setScreen("list");
+    setActive(null);
+    setConversations([]);
+  }
+
+  /* --------------------------------- list --------------------------------- */
+
+  const loadList = useCallback(async () => {
+    if (!me) return;
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?team=${SUPPORT_TEAM}&all=1&limit=500`, { cache: "no-store" });
+      const json = await res.json();
+      if (json.ok) setConversations(json.conversations || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingList(false);
+    }
+  }, [me]);
+
+  useEffect(() => {
+    if (!me) return;
+    void loadList();
+    const id = window.setInterval(() => {
+      if (activePhoneRef.current === null) void loadList();
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [me, loadList]);
+
+  /* --------------------------------- chat --------------------------------- */
+
+  async function callLock(phone: string, instance: string, action: "acquire" | "heartbeat" | "release") {
+    try {
+      const res = await fetch("/api/whatsapp/lock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, instance, action }),
+      });
+      return (await res.json()) as { ok: boolean; held?: boolean; lockedByName?: string | null };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  const loadThread = useCallback(async (phone: string, background = false) => {
+    if (!background) setLoadingThread(true);
+    try {
+      const res = await fetch(
+        `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}&scope=${SUPPORT_TEAM}`,
+        { cache: "no-store" },
+      );
+      const json = await res.json();
+      if (json.ok && activePhoneRef.current === phone) {
+        setMessages(json.messages || []);
+        requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }));
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      if (!background) setLoadingThread(false);
+    }
+  }, []);
+
+  function openChat(c: Conversation) {
+    setActive(c);
+    activePhoneRef.current = c.phone;
+    setScreen("chat");
+    setMessages([]);
+    setComposer("");
+    setAttachment(null);
+    setSendError("");
+    setLock(null);
+    setConversations((prev) => prev.map((x) => (x.phone === c.phone ? { ...x, unread_count: 0 } : x)));
+    void loadThread(c.phone);
+    void callLock(c.phone, c.instance || "birdie", "acquire").then((r) => {
+      if (activePhoneRef.current === c.phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
+    });
+  }
+
+  function closeChat() {
+    const phone = activePhoneRef.current;
+    const inst = active?.instance || "birdie";
+    if (phone) void callLock(phone, inst, "release");
+    activePhoneRef.current = null;
+    setScreen("list");
+    setActive(null);
+    setMessages([]);
+    setLock(null);
+    void loadList();
+  }
+
+  // Heartbeat + poll the open thread.
+  useEffect(() => {
+    if (screen !== "chat" || !active) return;
+    const phone = active.phone;
+    const inst = active.instance || "birdie";
+    const beat = window.setInterval(async () => {
+      const r = await callLock(phone, inst, "heartbeat");
+      if (activePhoneRef.current === phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
+      void loadThread(phone, true);
+    }, 12000);
+    const release = () => {
+      navigator.sendBeacon?.(
+        "/api/whatsapp/lock",
+        new Blob([JSON.stringify({ phone, instance: inst, action: "release" })], { type: "application/json" }),
+      );
+    };
+    window.addEventListener("beforeunload", release);
+    return () => {
+      window.clearInterval(beat);
+      window.removeEventListener("beforeunload", release);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, active?.phone]);
+
+  async function send() {
+    const text = composer.trim();
+    if ((!text && !attachment) || !active || sending) return;
+    if (lockedByOther) {
+      setSendError(`المحادثة مفتوحة مع ${lock?.byName || "موظف آخر"}`);
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    const sent = attachment;
+    const optimistic: ThreadMessage = {
+      id: `tmp-${Date.now()}`,
+      body: text || (sent ? `📎 ${sent.filename}` : ""),
+      created_at: new Date().toISOString(),
+      direction: "outbound",
+      status: "sending",
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setComposer("");
+    setAttachment(null);
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
+
+    try {
+      const res = await fetch("/api/whatsapp/manual-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          message: text || undefined,
+          mediaBase64: sent?.base64,
+          mimeType: sent?.mimeType,
+          filename: sent?.filename,
+          agentId: me?.username,
+          agentName: me?.displayName,
+          customerName: active.customer_name || undefined,
+          brand: SUPPORT_TEAM,
+          conversationInstance: active.instance || "birdie",
+        }),
+      });
+      const json = await res.json();
+      if (res.status === 423) {
+        setLock({ held: false, byName: json.lockedByName ?? null });
+        setSendError(json.error || "المحادثة مفتوحة مع موظف آخر");
+        setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+        setComposer(text);
+      } else if (!res.ok || json.ok === false) {
+        setSendError(json.error || "فشل الإرسال — تأكد إن الرقم متصل");
+        setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+      } else {
+        await loadThread(active.phone, true);
+      }
+    } catch {
+      setSendError("خطأ في الإرسال");
+      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /* ------------------------------- rendering ------------------------------ */
+
+  if (booting) {
+    return (
+      <div className="flex h-[100dvh] items-center justify-center bg-[#0b3d2e]">
+        <Loader2 className="h-8 w-8 animate-spin text-white/80" />
+      </div>
+    );
+  }
+
+  if (!me) return <LoginScreen {...{ username, setUsername, password, setPassword, loginBusy, loginError, doLogin }} />;
+
+  const filtered = search.trim()
+    ? conversations.filter(
+        (c) =>
+          c.phone.includes(search.replace(/\D/g, "")) ||
+          (c.customer_name || "").toLowerCase().includes(search.trim().toLowerCase()),
+      )
+    : conversations;
+
+  if (screen === "chat" && active) {
+    return (
+      <ChatScreen
+        {...{ active, messages, loadingThread, composer, setComposer, attachment, setAttachment, sending, sendError,
+          lock, lockedByOther, threadRef, fileRef, send, closeChat }}
+      />
+    );
+  }
+
+  return (
+    <ListScreen
+      {...{ me, conversations: filtered, loadingList, search, setSearch, openChat, reload: loadList, doLogout }}
+    />
+  );
+}
+
+/* ============================== Login screen ============================== */
+
+function LoginScreen(props: {
+  username: string; setUsername: (v: string) => void;
+  password: string; setPassword: (v: string) => void;
+  loginBusy: boolean; loginError: string; doLogin: (e: React.FormEvent) => void;
+}) {
+  return (
+    <div dir="rtl" className="flex min-h-[100dvh] flex-col items-center justify-center bg-gradient-to-b from-[#0b3d2e] to-[#08281f] px-6 text-white">
+      <div className="mb-8 flex flex-col items-center gap-3">
+        <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-white p-3 shadow-2xl">
+          <Image src="/mega-trust-logo.png" alt="MegaTrust" width={80} height={80} className="object-contain" />
+        </div>
+        <h1 className="text-2xl font-black tracking-tight">ميجا تراست — الدعم الفني</h1>
+        <p className="text-sm font-medium text-emerald-200/80">سجّل الدخول لمتابعة محادثات الدعم</p>
+      </div>
+
+      <form onSubmit={props.doLogin} className="w-full max-w-sm space-y-3">
+        <input
+          value={props.username}
+          onChange={(e) => props.setUsername(e.target.value)}
+          placeholder="اسم المستخدم"
+          autoCapitalize="none"
+          autoCorrect="off"
+          dir="ltr"
+          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-emerald-300"
+        />
+        <input
+          value={props.password}
+          onChange={(e) => props.setPassword(e.target.value)}
+          type="password"
+          placeholder="كلمة المرور"
+          dir="ltr"
+          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-emerald-300"
+        />
+        {props.loginError && (
+          <p className="rounded-xl bg-rose-500/20 px-3 py-2 text-center text-xs font-bold text-rose-200">{props.loginError}</p>
+        )}
+        <button
+          type="submit"
+          disabled={props.loginBusy}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3.5 text-sm font-black text-white shadow-lg transition active:scale-[0.98] disabled:opacity-60"
+        >
+          {props.loginBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          دخول
+        </button>
+      </form>
+
+      <p className="mt-10 text-center text-[11px] font-semibold text-emerald-200/50">
+        تطبيق خاص — ملك شركة ميجا تراست © {new Date().getFullYear()}
+      </p>
+    </div>
+  );
+}
+
+/* =============================== List screen ============================== */
+
+function ListScreen(props: {
+  me: Me; conversations: Conversation[]; loadingList: boolean;
+  search: string; setSearch: (v: string) => void;
+  openChat: (c: Conversation) => void; reload: () => void; doLogout: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
+      {/* Header */}
+      <header className="flex items-center gap-3 bg-[#0b3d2e] px-4 pb-3 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white p-1">
+          <Image src="/mega-trust-logo.png" alt="" width={28} height={28} className="object-contain" />
+        </div>
+        <div className="flex-1">
+          <h1 className="text-base font-black leading-tight">ميجا تراست — الدعم الفني</h1>
+          <p className="text-[11px] font-medium text-emerald-200/70">{props.me.displayName}</p>
+        </div>
+        <button onClick={props.reload} className="rounded-full p-2 active:bg-white/10" aria-label="تحديث">
+          <RefreshCw className="h-5 w-5" />
+        </button>
+        <div className="relative">
+          <button onClick={() => setMenuOpen((v) => !v)} className="rounded-full p-2 active:bg-white/10" aria-label="خروج">
+            <LogOut className="h-5 w-5" />
+          </button>
+          {menuOpen && (
+            <div className="absolute end-0 top-11 z-10 w-40 overflow-hidden rounded-xl bg-white text-slate-800 shadow-xl">
+              <button onClick={props.doLogout} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-bold text-rose-600 active:bg-rose-50">
+                <LogOut className="h-4 w-4" />تسجيل الخروج
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Search */}
+      <div className="bg-[#0b3d2e] px-3 pb-3">
+        <div className="flex items-center gap-2 rounded-full bg-white/95 px-3 py-2">
+          <Search className="h-4 w-4 text-slate-400" />
+          <input
+            value={props.search}
+            onChange={(e) => props.setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو الرقم"
+            className="flex-1 bg-transparent text-sm font-semibold text-slate-700 outline-none"
+          />
+        </div>
+      </div>
+
+      {/* List */}
+      <div className="flex-1 overflow-y-auto bg-white">
+        {props.loadingList ? (
+          <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-emerald-700" /></div>
+        ) : props.conversations.length === 0 ? (
+          <div className="flex h-40 flex-col items-center justify-center gap-2 text-slate-400">
+            <p className="text-sm font-bold">لا توجد محادثات</p>
+          </div>
+        ) : (
+          props.conversations.map((c) => {
+            const title = c.customer_name || c.phone;
+            const busy = c.locked_by && c.locked_by.toLowerCase() !== props.me.username.toLowerCase();
+            return (
+              <button
+                key={c.phone}
+                onClick={() => props.openChat(c)}
+                className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-start active:bg-slate-50"
+              >
+                <div
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-black text-white"
+                  style={{ background: avatarColor(c.phone) }}
+                >
+                  {title.slice(0, 1).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-[15px] font-bold text-slate-900" dir="ltr">{title}</p>
+                    <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at)}</span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-500">{c.last_message}</p>
+                    {busy && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
+                    {c.unread_count > 0 && (
+                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-black text-white">
+                        {c.unread_count}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      <footer className="bg-[#efeae2] py-2 text-center text-[10px] font-bold text-slate-400">
+        ملك شركة ميجا تراست © {new Date().getFullYear()}
+      </footer>
+    </div>
+  );
+}
+
+/* =============================== Chat screen ============================== */
+
+function ChatScreen(props: {
+  active: Conversation; messages: ThreadMessage[]; loadingThread: boolean;
+  composer: string; setComposer: (v: string) => void;
+  attachment: WhatsAppMediaAttachment | null; setAttachment: (a: WhatsAppMediaAttachment | null) => void;
+  sending: boolean; sendError: string;
+  lock: { held: boolean; byName: string | null } | null; lockedByOther: boolean;
+  threadRef: React.RefObject<HTMLDivElement | null>; fileRef: React.RefObject<HTMLInputElement | null>;
+  send: () => void; closeChat: () => void;
+}) {
+  const { active } = props;
+  const title = active.customer_name || active.phone;
+  return (
+    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
+      {/* Header */}
+      <header className="flex items-center gap-2 bg-[#0b3d2e] px-2 pb-2 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 8px)" }}>
+        <button onClick={props.closeChat} className="rounded-full p-2 active:bg-white/10" aria-label="رجوع">
+          <ArrowRight className="h-5 w-5" />
+        </button>
+        <div className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-black text-white" style={{ background: avatarColor(active.phone) }}>
+          {title.slice(0, 1).toUpperCase()}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold" dir="ltr">{title}</p>
+          <p className="truncate text-[11px] font-medium text-emerald-200/70" dir="ltr">{active.phone}</p>
+        </div>
+      </header>
+
+      {/* Thread */}
+      <div
+        ref={props.threadRef}
+        className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3"
+        style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 39h40M39 0v40' stroke='%23d9d2c7' stroke-width='.5' opacity='.4'/%3E%3C/svg%3E\")" }}
+      >
+        {props.loadingThread && props.messages.length === 0 ? (
+          <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-emerald-700" /></div>
+        ) : (
+          props.messages.map((m) => {
+            const out = String(m.direction || "").toLowerCase() !== "inbound";
+            const hasMedia = Boolean(m.raw_payload?.media);
+            const isPlaceholder = /^\[.+\]$/.test((m.body || "").trim());
+            return (
+              <div key={m.id} className={`flex ${out ? "justify-start" : "justify-end"}`}>
+                <div className={`max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm ${out ? "rounded-tr-sm bg-[#d9fdd3]" : "rounded-tl-sm bg-white"}`}>
+                  {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
+                    <audio controls src={m.raw_payload.media_data_url} className="h-9 max-w-[210px]" />
+                  ) : hasMedia ? (
+                    <WhatsAppMessageMedia
+                      waMessageId={m.wa_message_id}
+                      media={m.raw_payload!.media!}
+                      caption={isPlaceholder ? undefined : m.body}
+                      outbound={out}
+                      isAr
+                    />
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words text-[14.5px] font-medium leading-6 text-slate-800">{m.body}</p>
+                  )}
+                  <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-emerald-700/70" : "text-slate-400"}`}>
+                    {timeLabel(m.created_at)}
+                    {out && m.status === "sending" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                    {out && m.status === "failed" && <span className="text-rose-500">✕</span>}
+                    {out && (m.status === "sent" || m.status === "delivered") && <Check className="h-3 w-3" />}
+                    {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-500" />}
+                  </p>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Composer */}
+      <div className="bg-[#efeae2] px-2 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-2">
+        {props.lockedByOther && (
+          <p className="mb-1.5 flex items-center justify-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800">
+            <Lock className="h-3.5 w-3.5" />
+            {props.lock?.byName || "موظف آخر"} بيرد على العميل دلوقتي — عرض فقط
+          </p>
+        )}
+        {props.sendError && (
+          <p className="mb-1.5 rounded-full bg-rose-100 px-3 py-1.5 text-center text-xs font-bold text-rose-700">{props.sendError}</p>
+        )}
+        {props.attachment && (
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-white px-2.5 py-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 text-[9px] font-black text-emerald-700">
+              {props.attachment.mimeType.startsWith("image/") ? "IMG" : props.attachment.mimeType.startsWith("video/") ? "VID" : "FILE"}
+            </div>
+            <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-700">{props.attachment.filename}</span>
+            <button onClick={() => props.setAttachment(null)} className="text-slate-400">✕</button>
+          </div>
+        )}
+        <div className="flex items-end gap-1.5">
+          <input
+            ref={props.fileRef}
+            type="file"
+            accept="image/*,video/mp4,audio/*,application/pdf,.doc,.docx,.xls,.xlsx"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              try {
+                props.setAttachment(await buildWhatsAppMediaAttachment(f));
+              } catch {
+                /* ignore unsupported */
+              }
+            }}
+          />
+          <div className="flex flex-1 items-end gap-1 rounded-3xl bg-white px-2 py-1">
+            <button
+              onClick={() => props.fileRef.current?.click()}
+              disabled={props.lockedByOther}
+              className="p-2 text-slate-400 disabled:opacity-30"
+              aria-label="إرفاق"
+            >
+              <Paperclip className="h-5 w-5" />
+            </button>
+            <textarea
+              value={props.composer}
+              onChange={(e) => props.setComposer(e.target.value)}
+              rows={1}
+              disabled={props.lockedByOther}
+              placeholder={props.lockedByOther ? "مقفولة — موظف آخر بيرد" : "اكتب رسالة"}
+              className="max-h-28 flex-1 resize-none bg-transparent py-2 text-[15px] font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
+            />
+          </div>
+          <button
+            onClick={props.send}
+            disabled={props.sending || props.lockedByOther || (!props.composer.trim() && !props.attachment)}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md transition active:scale-95 disabled:opacity-40"
+            aria-label="إرسال"
+          >
+            {props.sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

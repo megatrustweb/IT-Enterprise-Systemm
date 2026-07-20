@@ -27,6 +27,9 @@ export type InboxConversation = {
   owner_name: string | null;
   line_brand: string | null;
   instance: string | null;
+  /** Live viewer, if another agent currently has this conversation open. */
+  locked_by: string | null;
+  locked_by_name: string | null;
 };
 
 const empty = () => NextResponse.json({ ok: true, conversations: [], count: 0 });
@@ -153,12 +156,34 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // ---- 4b) Live locks (who is viewing what right now) -----------------------
+    const lockMap = new Map<string, { by: string; byName: string | null }>();
+    if (phones.length) {
+      const fresh = new Date(Date.now() - 45 * 1000).toISOString();
+      // Tolerate the locks table not existing yet (migration not run) — locks are
+      // a live convenience, never a reason to fail loading the inbox.
+      const { data: locks } = await supabase
+        .from("whatsapp_conversation_locks")
+        .select("customer_phone, locked_by, locked_by_name, heartbeat_at")
+        .in("customer_phone", phones)
+        .gt("heartbeat_at", fresh);
+      for (const l of locks || []) {
+        lockMap.set(normalizeWhatsAppPhone(String(l.customer_phone || "")), {
+          by: String(l.locked_by || ""),
+          byName: (l.locked_by_name as string) ?? null,
+        });
+      }
+    }
+
     // ---- 5) Merge + isolate ---------------------------------------------------
     let conversations: InboxConversation[] = (convRows || []).map((r) => {
       const phone = normalizeWhatsAppPhone(String(r.customer_phone || ""));
       const owner = ownerMap.get(phone);
+      const held = lockMap.get(phone);
       return {
         phone,
+        locked_by: held?.by ?? null,
+        locked_by_name: held?.byName ?? null,
         // Prefer the name the owning agent saved; fall back to the name WhatsApp
         // itself reported. That fallback is what identifies imported history:
         // WhatsApp now addresses many chats by a privacy id instead of a phone
