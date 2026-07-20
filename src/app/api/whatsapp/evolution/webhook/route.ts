@@ -59,6 +59,9 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     last_message: body,
     last_message_at: nowIso,
     incrementUnread: true,
+    // Carry the number through: this is what scopes the conversation to a line
+    // (and keeps the Birdie Tech Support inbox separate from the sales inboxes).
+    instance,
   });
 }
 

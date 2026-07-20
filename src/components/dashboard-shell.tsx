@@ -550,6 +550,17 @@ const navItemsConfig: NavItem[] = [
       "hover:border-violet-300/50 hover:bg-violet-500/10 hover:text-violet-100",
     iconClass: "text-violet-300",
   },
+  {
+    href: "/dashboard/birdie-support",
+    labelKey: "birdieSupportNav",
+    descriptionKey: "birdieSupportDescription",
+    icon: Headphones,
+    activeClass:
+      "border-emerald-300/70 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.3)]",
+    hoverClass:
+      "hover:border-emerald-300/50 hover:bg-emerald-500/10 hover:text-emerald-100",
+    iconClass: "text-emerald-300",
+  },
 ];
 
 const navGroupsConfig: NavGroup[] = [
@@ -565,6 +576,22 @@ const navGroupsConfig: NavGroup[] = [
     badgeClass: "border-violet-200 bg-white text-violet-700",
     headerIconClass: "border-violet-200 bg-white text-violet-700",
     itemHrefs: ["/dashboard/moderation"],
+  },
+  {
+    id: "birdie-support",
+    sectionHref: "/dashboard/birdie-support",
+    title: { ar: "الدعم الفني — بيردي", en: "Birdie Tech Support" },
+    subtitle: {
+      ar: "محادثات الدعم على الرقم السعودي المخصص",
+      en: "Support chats on the dedicated Saudi number",
+    },
+    icon: Headphones,
+    accentClass: "text-emerald-300",
+    panelClass: "border-emerald-300 bg-emerald-100/85",
+    activePanelClass: "border-emerald-400 bg-emerald-200/85 shadow-[0_18px_42px_rgba(16,185,129,0.16)]",
+    badgeClass: "border-emerald-200 bg-white text-emerald-700",
+    headerIconClass: "border-emerald-200 bg-white text-emerald-700",
+    itemHrefs: ["/dashboard/birdie-support"],
   },
   {
     id: "it",
@@ -720,6 +747,10 @@ const navItemCopy: Record<
   "/dashboard/moderation": {
     ar: { title: "الموديريشن", description: "بيع بيردي وميليسا عبر الواتساب بدون مكالمات" },
     en: { title: "Moderation", description: "Sell Birdie & Melsya over WhatsApp (no calls)" },
+  },
+  "/dashboard/birdie-support": {
+    ar: { title: "الدعم الفني — بيردي", description: "محادثات الدعم على الرقم السعودي المخصص" },
+    en: { title: "Birdie Tech Support", description: "Support chats on the dedicated Saudi number" },
   },
   "/dashboard/crm/manage": {
     ar: { title: "تحكم كامل في CRM", description: "إدارة الحسابات والعملاء والفرص داخل SuiteCRM" },

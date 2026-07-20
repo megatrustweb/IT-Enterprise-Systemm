@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-center-workspaces";
+import { readSession } from "@/lib/session";
+import { SUPPORT_TEAM, canReadSupport, isSupportInstance } from "@/lib/whatsapp-support";
 import {
   extractLidFromWaMessageId,
   isWhatsAppLidPhone,
@@ -58,10 +60,16 @@ async function collectLinkedLids(
   return { normalized, lids: [...lids] };
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const phone = url.searchParams.get("phone");
+    // Reading a thread by phone bypasses the inbox list entirely, so the support
+    // wall has to be re-applied here — otherwise anyone who knows a customer's
+    // number could pull their support conversation straight out of this route.
+    const session = readSession(req);
+    const supportAllowed = canReadSupport(session);
+    const supportScope = String(url.searchParams.get("scope") || "").toLowerCase() === SUPPORT_TEAM;
     const brand = url.searchParams.get("brand")
       ? normalizeCallCenterBrand(url.searchParams.get("brand"))
       : null;
@@ -118,10 +126,22 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
+    // Partition the thread by line. The support workspace asks for support only;
+    // everyone else gets everything EXCEPT support.
+    const instanceOf = (row: WhatsAppMessageRow) =>
+      (row.raw_payload as { instance?: string } | null)?.instance ?? null;
+
+    let messages = (data || []) as WhatsAppMessageRow[];
+    if (supportScope && supportAllowed) {
+      messages = messages.filter((m) => isSupportInstance(instanceOf(m)));
+    } else if (!supportAllowed) {
+      messages = messages.filter((m) => !isSupportInstance(instanceOf(m)));
+    }
+
     return NextResponse.json({
       ok: true,
       phone: normalized,
-      messages: (data || []) as WhatsAppMessageRow[],
+      messages,
     });
   } catch (error: unknown) {
     const message =

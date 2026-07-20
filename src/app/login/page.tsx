@@ -368,6 +368,25 @@ export default function LoginPage() {
         inputUsername.toLowerCase() === ADMIN_EMAIL &&
         password === ADMIN_PASSWORD;
 
+      /**
+       * Establish the server-side session cookie. localStorage identifies the user
+       * to the UI, but it is trivially editable, so APIs that must be genuinely
+       * private (the Birdie Tech Support inbox) trust only this signed cookie.
+       * Non-fatal on failure: the rest of the app keeps working, and support
+       * simply stays closed rather than opening to an unverified caller.
+       */
+      const establishSession = async () => {
+        try {
+          await fetch("/api/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: inputUsername, password }),
+          });
+        } catch {
+          /* ignore */
+        }
+      };
+
       if (isAdmin) {
         localStorage.setItem("ops_matrix_auth", "true");
         localStorage.setItem("user_role", "admin");
@@ -379,6 +398,7 @@ export default function LoginPage() {
         localStorage.removeItem("it_webrtc_inbound_extension");
         localStorage.removeItem("ops_matrix_suitecrm_user_id");
         localStorage.removeItem("ops_matrix_cloud_extension");
+        await establishSession();
         router.push("/dashboard");
         return;
       }
@@ -489,6 +509,8 @@ export default function LoginPage() {
         isKnownItUsername && (normalizedUsername as ItUsername) === "m_2031"
           ? "/dashboard/support"
           : "/dashboard";
+
+      await establishSession();
 
       router.push(
         isCallCenterCrmManager
