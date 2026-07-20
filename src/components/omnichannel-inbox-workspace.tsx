@@ -118,13 +118,13 @@ type OmnichannelInboxWorkspaceProps = {
   /** Restrict this inbox to a single agent's owned conversations (agent page). */
   scopedAgentUsername?: string;
   /** Default brand to send from when a conversation has no line yet. */
-  defaultBrand?: "sanad" | "birdie" | "uae";
+  defaultBrand?: "sanad" | "birdie" | "uae" | "birdie_support";
   /** Hide the big page header (when embedded inside another page). */
   embedded?: boolean;
   /** Show a click-to-call button (agent workspace). */
   enableCalling?: boolean;
   /** Restrict the whole inbox to a team (e.g. "moderation"). Managers see all of it. */
-  teamScope?: "call_center" | "moderation";
+  teamScope?: "call_center" | "moderation" | "birdie_support";
 };
 
 export function OmnichannelInboxWorkspace({
@@ -309,11 +309,16 @@ export function OmnichannelInboxWorkspace({
 
   // Fixed product lines for the admin brand filter. Moderation only sells Birdie &
   // Melsya, so Sanad is not offered there.
-  const brandOptions: { value: string; label: string }[] = [
-    ...(teamScope === "moderation" ? [] : [{ value: "sanad", label: t("سند", "Sanad") }]),
-    { value: "birdie", label: "Birdie" },
-    { value: "melsya", label: "Melsya" },
-  ];
+  const brandOptions: { value: string; label: string }[] =
+    // Support has exactly one line and must never be able to pick another, so the
+    // switcher collapses to it.
+    teamScope === "birdie_support"
+      ? [{ value: "birdie_support", label: t("الدعم الفني — بيردي", "Birdie Tech Support") }]
+      : [
+          ...(teamScope === "moderation" ? [] : [{ value: "sanad", label: t("سند", "Sanad") }]),
+          { value: "birdie", label: "Birdie" },
+          { value: "melsya", label: "Melsya" },
+        ];
 
   const saleCurrency: "EGP" | "SAR" = active?.line_brand === "sanad" ? "EGP" : "SAR";
   const saleSymbol = saleCurrency === "SAR" ? (isAr ? "ر.س" : "SAR") : isAr ? "ج.م" : "EGP";
@@ -398,7 +403,12 @@ export function OmnichannelInboxWorkspace({
       }).catch(() => null);
     }
     try {
-      const res = await fetch(`/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`);
+      // Ask for the support half of the thread when we ARE the support workspace;
+      // the server still verifies the session before honouring it.
+      const scope = teamScope === "birdie_support" ? "&scope=birdie_support" : "";
+      const res = await fetch(
+        `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${scope}`,
+      );
       const json = await res.json();
       if (json.ok && activePhoneRef.current === phone) {
         setMessages(json.messages || []);
@@ -411,7 +421,7 @@ export function OmnichannelInboxWorkspace({
     } finally {
       if (!background) setLoadingThread(false);
     }
-  }, []);
+  }, [teamScope]);
 
   useEffect(() => {
     if (me) loadConversations();

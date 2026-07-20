@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeAgentUsername } from "@/lib/agent-username";
+import { SUPPORT_PAGE } from "@/lib/whatsapp-support";
 
 export type AgentBrand = "sanad" | "birdie" | "melsya" | "uae";
 export type AgentRegion = "egypt" | "ksa" | "uae";
@@ -21,8 +22,10 @@ export function callCenterPageForBrand(brand: AgentBrand | null | undefined): st
 export type AgentRole = "agent" | "supervisor" | "manager";
 export type AgentStatus = "active" | "paused";
 /** Which department a user belongs to. Moderation sells the same products over chat
- * (no calls) using the same WhatsApp numbers, but is tracked separately. */
-export type AgentTeam = "call_center" | "moderation";
+ * (no calls) using the same WhatsApp numbers, but is tracked separately.
+ * birdie_support answers technical support on its own dedicated Saudi number and
+ * is walled off from both — see @/lib/whatsapp-support. */
+export type AgentTeam = "call_center" | "moderation" | "birdie_support";
 
 export type CallCenterAgentRecord = {
   username: string;
@@ -62,6 +65,12 @@ export function defaultAllowedPathsForRole(
   brand?: AgentBrand | null,
   team?: AgentTeam | null,
 ): string[] {
+  // Technical support is chat-only and sees ONLY its own line, so it gets the
+  // support page and nothing else — notably not the shared MegaChat inbox, which
+  // would put other products' conversations in front of them.
+  if (team === "birdie_support") {
+    return [SUPPORT_PAGE];
+  }
   // Moderation is chat-only (no calling): their workspace is the Moderation page.
   if (team === "moderation") {
     if (role === "manager") {

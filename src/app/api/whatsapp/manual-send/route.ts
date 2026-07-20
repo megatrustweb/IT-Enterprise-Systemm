@@ -15,6 +15,7 @@ import {
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
 import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
+import { SUPPORT_TEAM, isSupportSendLine } from "@/lib/whatsapp-support";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,7 +73,17 @@ export async function POST(req: Request) {
 
     const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote } =
       body || {};
-    const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
+    // The support line is its OWN send pool, not a call-center brand. Passing it
+    // through normalizeCallCenterBrand would collapse it to "sanad" and send the
+    // reply out on the Egyptian number, so it is resolved before that.
+    const isSupportSend = isSupportSendLine(brand);
+    const workspaceBrand = isSupportSend
+      ? null
+      : brand
+        ? normalizeCallCenterBrand(brand)
+        : null;
+    /** What resolveSendInstance should pick a number from. */
+    const sendPool: string | null = isSupportSend ? SUPPORT_TEAM : workspaceBrand;
 
     if (!phone) {
       return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
@@ -111,7 +122,7 @@ export async function POST(req: Request) {
 
     // ── Prefer Evolution (the new system): use the brand's instance, else any
     //    connected instance so replies work even without an explicit brand ──
-    const evoInstance = await resolveSendInstance(workspaceBrand, resolvedPhone);
+    const evoInstance = await resolveSendInstance(sendPool, resolvedPhone);
     if (evoInstance) {
       // Anti-ban safety net: block interactive replies only at the DAILY ceiling
       // (campaigns enforce the stricter hourly cap + delays separately).

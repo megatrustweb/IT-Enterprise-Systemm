@@ -16,6 +16,7 @@ import {
   type AgentRole,
   type AgentTeam,
 } from "@/lib/call-center-agents-db";
+import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,7 +119,8 @@ export async function POST(request: NextRequest) {
     const fullName = String(body.full_name || "").trim();
     const email = String(body.email || "").trim();
     const brand = body.brand;
-    let team: AgentTeam = body.team === "moderation" ? "moderation" : "call_center";
+    let team: AgentTeam =
+      body.team === "moderation" || body.team === "birdie_support" ? body.team : "call_center";
     const region = body.region || (brand ? BRAND_TO_REGION[brand] : undefined);
     const sipExtension = String(body.sip_extension || "").trim();
     const role: AgentRole = body.role || "agent";
@@ -138,14 +140,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Any user placed in the "Moderation" department is a moderation agent.
+    // The department decides the team: "Moderation" -> moderation, "Birdie
+    // Technical Support" -> birdie_support (which also grants the support inbox
+    // and nothing else, via defaultAllowedPathsForRole).
     if (body.department_id) {
       const { data: dept } = await supabase
         .from("departments")
         .select("name")
         .eq("id", Number(body.department_id))
         .maybeSingle();
-      if (dept && /moderation|موديريشن/i.test(String(dept.name || ""))) {
+      const deptName = String(dept?.name || "");
+      if (dept && SUPPORT_DEPARTMENT_PATTERN.test(deptName)) {
+        team = "birdie_support";
+      } else if (dept && /moderation|موديريشن/i.test(deptName)) {
         team = "moderation";
       }
     }

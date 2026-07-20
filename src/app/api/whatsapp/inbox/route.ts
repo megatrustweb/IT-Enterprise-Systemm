@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { readSession } from "@/lib/session";
+import { SUPPORT_INSTANCE, SUPPORT_TEAM, canReadSupport } from "@/lib/whatsapp-support";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,29 +26,64 @@ export type InboxConversation = {
   owner_username: string | null;
   owner_name: string | null;
   line_brand: string | null;
+  instance: string | null;
 };
+
+const empty = () => NextResponse.json({ ok: true, conversations: [], count: 0 });
 
 /**
  * GET /api/whatsapp/inbox
- * Query: agent=<username>  all=1 (admin/manager sees everything)  search=  limit=
- * Returns the unified conversation list enriched with ownership.
- * Isolation: an agent (all!=1) only sees conversations they own.
+ * Query: agent=<username>  all=1  team=<call_center|moderation|birdie_support>  search=  limit=
+ *
+ * Isolation, in order:
+ *   1) The support line (instance "birdie") is returned ONLY to the support team,
+ *      and is excluded from every other view — including the call-center manager's.
+ *   2) A signed session, when present, overrides the caller-supplied agent/all
+ *      parameters, so a non-manager cannot widen their own scope with ?all=1.
+ *   3) Otherwise the legacy ownership/team filters apply unchanged.
  */
 export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
-    const agent = String(params.get("agent") || "").trim().toLowerCase();
-    const seeAll = params.get("all") === "1";
+    const session = readSession(request);
+
     const team = String(params.get("team") || "").trim().toLowerCase();
     const search = String(params.get("search") || "").trim();
     const limit = Math.min(Math.max(Number(params.get("limit") ?? 200), 1), 500);
 
-    // Fail closed: only admin/manager (all=1) may see everything. A non-admin caller
-    // MUST identify itself with agent=<username>; otherwise return nothing so one
-    // agent can never see conversations owned by another.
-    if (!seeAll && !agent) {
-      return NextResponse.json({ ok: true, conversations: [], count: 0 });
+    const wantsSupport = team === SUPPORT_TEAM;
+
+    // ---- 1) Support line gate -------------------------------------------------
+    if (wantsSupport && !canReadSupport(session)) {
+      // Deliberately indistinguishable from "no conversations": don't confirm the
+      // line exists to someone probing for it.
+      return empty();
     }
+
+    let agent = String(params.get("agent") || "").trim().toLowerCase();
+    let seeAll = params.get("all") === "1";
+
+    // ---- 2) The session is authoritative when we have one ---------------------
+    if (session) {
+      const isManager =
+        String(session.r || "").toLowerCase() === "admin" ||
+        String(session.r || "").toLowerCase() === "manager" ||
+        String(session.ar || "").toLowerCase() === "manager" ||
+        String(session.ar || "").toLowerCase() === "supervisor";
+
+      if (isManager) {
+        // A manager may look at everything inside the scope they asked for.
+        seeAll = seeAll || !agent;
+      } else {
+        // Everyone else sees exactly their own conversations, whatever they asked.
+        seeAll = false;
+        agent = String(session.u || "").toLowerCase();
+      }
+    }
+
+    // Fail closed: a non-admin caller MUST identify itself, otherwise return
+    // nothing so one agent can never see conversations owned by another.
+    if (!seeAll && !agent) return empty();
 
     const supabase = getSupabaseAdmin();
     if (!supabase) {
@@ -56,12 +93,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 1) Base conversation list.
+    // ---- 3) Base conversation list, scoped by NUMBER --------------------------
     let convQuery = supabase
       .from("whatsapp_conversations")
-      .select("customer_phone, last_message, last_message_at, unread_count, status, updated_at")
+      .select("customer_phone, last_message, last_message_at, unread_count, status, updated_at, instance")
       .order("last_message_at", { ascending: false })
       .limit(limit);
+
+    if (wantsSupport) {
+      convQuery = convQuery.eq("instance", SUPPORT_INSTANCE);
+    } else {
+      // Every non-support view excludes the support line. `neq` alone would drop
+      // legacy rows too (NULL <> 'birdie' is NULL, not true), so keep NULLs.
+      convQuery = convQuery.or(`instance.is.null,instance.neq.${SUPPORT_INSTANCE}`);
+    }
 
     if (search) {
       convQuery = convQuery.ilike("customer_phone", `%${search.replace(/\D/g, "")}%`);
@@ -76,7 +121,7 @@ export async function GET(request: NextRequest) {
       new Set((convRows || []).map((r) => normalizeWhatsAppPhone(String(r.customer_phone || ""))).filter(Boolean)),
     );
 
-    // 2) Ownership map.
+    // ---- 4) Ownership map -----------------------------------------------------
     const ownerMap = new Map<
       string,
       { owner_username: string | null; owner_name: string | null; line_brand: string | null; customer_name: string | null }
@@ -96,7 +141,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 3) Merge + isolate.
+    // ---- 5) Merge + isolate ---------------------------------------------------
     let conversations: InboxConversation[] = (convRows || []).map((r) => {
       const phone = normalizeWhatsAppPhone(String(r.customer_phone || ""));
       const owner = ownerMap.get(phone);
@@ -110,15 +155,22 @@ export async function GET(request: NextRequest) {
         owner_username: owner?.owner_username ?? null,
         owner_name: owner?.owner_name ?? null,
         line_brand: owner?.line_brand ?? null,
+        instance: (r.instance as string) ?? null,
       };
     });
 
-    if (!seeAll && agent) {
+    // Support runs as a SHARED QUEUE: every support agent sees every support
+    // conversation, because inbound support chats arrive unassigned and an
+    // owner-only filter would leave the whole team staring at an empty inbox.
+    // The sales inboxes keep their per-owner isolation.
+    if (!seeAll && agent && !wantsSupport) {
       conversations = conversations.filter((c) => (c.owner_username || "").toLowerCase() === agent);
     }
 
     // Team scoping: restrict to conversations owned by agents in this team (used by
-    // the Moderation workspace so its manager only sees moderation conversations).
+    // the Moderation and Support workspaces so their managers only see their own).
+    // Support is already scoped by number above, and its conversations may still be
+    // unassigned — so it must NOT be narrowed to owned-only here.
     if (team === "call_center" || team === "moderation") {
       const { data: teamAgents } = await supabase
         .from("call_center_agents")

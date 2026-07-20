@@ -82,6 +82,8 @@ export type WhatsAppMessageRow = {
   direction: string;
   status?: string | null;
   wa_message_id?: string | null;
+  /** Ingest metadata — carries `instance` (which of our numbers) and `brand`. */
+  raw_payload?: Record<string, unknown> | null;
 };
 
 export function buildLidToPhoneMap(

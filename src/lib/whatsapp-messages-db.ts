@@ -294,6 +294,12 @@ export async function upsertWhatsAppConversation(params: {
   last_message: string;
   last_message_at: string;
   incrementUnread?: boolean;
+  /**
+   * Which of OUR numbers this conversation belongs to (Evolution instance). A
+   * customer holds ONE conversation per number, which is what keeps the Birdie
+   * Tech Support line separate from the sales lines. Omitted for legacy callers.
+   */
+  instance?: string | null;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -310,11 +316,19 @@ export async function upsertWhatsAppConversation(params: {
     return { data: null, error: { message: "customer_phone is required" } };
   }
 
-  const { data: existing, error: lookupError } = await supabase
+  const instance = String(params.instance || "").trim().toLowerCase() || null;
+
+  let lookup = supabase
     .from("whatsapp_conversations")
     .select("id, unread_count")
-    .eq("customer_phone", customerPhone)
-    .maybeSingle();
+    .eq("customer_phone", customerPhone);
+
+  // Scope the match to this number so a support thread never lands on (or
+  // overwrites) the same customer's sales thread. Legacy callers that pass no
+  // instance keep the old behaviour: the row without a number.
+  lookup = instance ? lookup.eq("instance", instance) : lookup.is("instance", null);
+
+  const { data: existing, error: lookupError } = await lookup.maybeSingle();
 
   if (lookupError) {
     return { data: null, error: lookupError };
@@ -348,6 +362,7 @@ export async function upsertWhatsAppConversation(params: {
       unread_count: params.incrementUnread ? 1 : 0,
       status: "open",
       updated_at: params.last_message_at,
+      instance,
     })
     .select("*")
     .single();

@@ -13,14 +13,27 @@ import type { CallCenterBrand } from "@/lib/call-center-workspaces";
  */
 const BRAND_POOL: Record<string, string[]> = {
   sanad: ["sanad", "sanad_2", "sanad_3"],
-  birdie: ["birdie", "birdie_2", "birdie_3"],
-  melsya: ["birdie", "birdie_2", "birdie_3"], // shares the Saudi/Birdie pool
+  // "birdie" is RESERVED for technical support (see @/lib/whatsapp-support) and is
+  // deliberately absent from the sales pools — sales must never send from, or read,
+  // the support line. Birdie & Melsya share the remaining Saudi numbers.
+  birdie: ["birdie_2", "birdie_3"],
+  melsya: ["birdie_2", "birdie_3"],
   uae: ["uae"],
+  birdie_support: ["birdie"],
 };
 
 /** All instances across every pool (deduped) — what the monitor/branding iterate. */
 export const ALL_INSTANCES: string[] = Array.from(
   new Set(Object.values(BRAND_POOL).flat()),
+);
+
+/**
+ * The fallback pool for a send with NO brand. Excludes the support number: an
+ * unbranded reply must never go out on the technical-support line, which would
+ * both confuse the customer and pull a sales thread into the support inbox.
+ */
+const DEFAULT_SEND_INSTANCES: string[] = ALL_INSTANCES.filter(
+  (instance) => !BRAND_POOL.birdie_support.includes(instance),
 );
 
 /** The pool of numbers for a brand (empty if unknown). */
@@ -185,12 +198,15 @@ function getAppBaseUrl(): string {
 
 /**
  * Per-number WhatsApp profile branding: what NAME + LOGO the number shows.
- * NOTE: the Saudi number (birdie instance) is shared by Birdie AND Melsya, so it
- * can only carry one display name — set to "Birdie" here; change if needed.
+ * The "birdie" instance is the technical-support line and carries a support
+ * identity; the remaining Saudi numbers (birdie_2/3) sell Birdie & Melsya and are
+ * listed explicitly so they do NOT inherit the support name from their base brand.
  */
 const INSTANCE_BRANDING: Record<string, { name: string; logo: string }> = {
   sanad: { name: "سند", logo: "/Logos/Sanad.jpg" },
-  birdie: { name: "Birdie", logo: "/Logos/Birdie.jpg" },
+  birdie: { name: "Birdie Technical Support", logo: "/Logos/Birdie.jpg" },
+  birdie_2: { name: "Birdie", logo: "/Logos/Birdie.jpg" },
+  birdie_3: { name: "Birdie", logo: "/Logos/Birdie.jpg" },
   uae: { name: "Birdie", logo: "/Logos/Birdie.jpg" },
 };
 
@@ -275,7 +291,7 @@ export async function resolveSendInstance(
 ): Promise<string | null> {
   if (!isEvolutionConfigured()) return null;
 
-  const pool = brand ? brandPool(brand) : ALL_INSTANCES;
+  const pool = brand ? brandPool(brand) : DEFAULT_SEND_INSTANCES;
   if (!pool.length) return null;
 
   if (customerPhone) {

@@ -83,6 +83,16 @@ const modules: DepartmentModule[] = [
     },
   },
   {
+    href: "/dashboard/birdie-support",
+    badge: "BIRDIE TECH SUPPORT",
+    icon: "headphones",
+    title: { ar: "الدعم الفني — بيردي", en: "Birdie Tech. Support" },
+    description: {
+      ar: "محادثات الدعم الفني على الرقم السعودي المخصص — مرئية لفريق الدعم فقط ومعزولة عن باقي المنتجات.",
+      en: "Technical-support chats on the dedicated Saudi number — visible to the support team only, isolated from every other line.",
+    },
+  },
+  {
     href: "/dashboard/moderation",
     badge: "MODERATION",
     icon: "shield",
