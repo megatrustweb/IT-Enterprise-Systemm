@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
-import { readSession } from "@/lib/session";
-import { SUPPORT_INSTANCE, SUPPORT_TEAM, canReadSupport } from "@/lib/whatsapp-support";
+import { readSession, canReadSupport } from "@/lib/session";
+import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

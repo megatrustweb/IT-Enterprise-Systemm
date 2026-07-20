@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-center-workspaces";
-import { readSession } from "@/lib/session";
-import { SUPPORT_TEAM, canReadSupport, isSupportInstance } from "@/lib/whatsapp-support";
+import { readSession, canReadSupport } from "@/lib/session";
+import { SUPPORT_TEAM, isSupportInstance } from "@/lib/whatsapp-support";
 import {
   extractLidFromWaMessageId,
   isWhatsAppLidPhone,
