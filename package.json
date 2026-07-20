@@ -1,0 +1,38 @@
+{
+  "name": "it-enterprise-system",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test:birdie-route": "npx --yes tsx --test src/lib/birdie-call-center.route.test.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.50.0",
+    "asterisk-ami-client": "^1.1.5",
+    "framer-motion": "^12.40.0",
+    "html2pdf.js": "^0.14.0",
+    "jssip": "^3.13.8",
+    "lucide-react": "^0.525.0",
+    "mysql": "^2.18.1",
+    "mysql2": "^3.22.5",
+    "next": "^15.3.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sip.js": "^0.21.2",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.57",
+    "@types/react": "^18.3.23",
+    "@types/react-dom": "^18.3.7",
+    "autoprefixer": "^10.5.0",
+    "eslint": "^9.29.0",
+    "eslint-config-next": "^15.3.4",
+    "postcss": "^8.5.15",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.8.3"
+  }
+}

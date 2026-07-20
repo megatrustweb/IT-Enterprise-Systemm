@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" fill="none">
+  <rect width="320" height="320" fill="#1565C0"/>
+  <g stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <circle cx="118" cy="108" r="6" fill="#fff" stroke="none"/>
+    <path d="M132 108 L148 100"/>
+    <path d="M88 148 Q118 118 168 128 Q148 138 138 158 Q118 148 98 158 Q78 148 88 148 Z"/>
+    <path d="M108 132 Q128 122 138 138" fill="#fff" stroke="none"/>
+    <path d="M168 128 L188 118"/>
+    <path d="M168 128 L188 138"/>
+    <path d="M108 168 L148 168"/>
+  </g>
+  <text x="160" y="218" text-anchor="middle" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700">birdie</text>
+  <text x="160" y="252" text-anchor="middle" fill="#fff" fill-opacity="0.92" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400">An eye from sky</text>
+</svg>

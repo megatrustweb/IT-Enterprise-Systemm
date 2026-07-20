@@ -1,0 +1,327 @@
+import { NextResponse } from "next/server";
+import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
+import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
+import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
+import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
+import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
+import {
+  isEvolutionConfigured,
+  resolveSendInstance,
+  sendEvolutionAudio,
+  sendEvolutionMedia,
+  sendEvolutionText,
+} from "@/lib/whatsapp-evolution";
+import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
+import { autoCatchOwner } from "@/lib/customer-owners-db";
+import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+async function resolvePhoneFromLid(inputPhone: string) {
+  const digits = String(inputPhone || "").replace(/\D/g, "");
+  if (!digits) return "";
+
+  const normalized = normalizeWhatsAppPhone(digits);
+  if (looksLikeRealWhatsAppPhone(normalized)) {
+    return normalized;
+  }
+
+  const mapped = await resolveCustomerPhoneFromLid(digits);
+  if (mapped.data?.customer_phone) {
+    return normalizeWhatsAppPhone(mapped.data.customer_phone);
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return normalized;
+  }
+
+  const { createClient } = await import("@supabase/supabase-js");
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("customer_phone, wa_message_id, created_at")
+    .eq("direction", "outbound")
+    .ilike("wa_message_id", `%${digits}@lid%`)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.warn("[WhatsApp] failed to resolve LID:", error.message);
+    return normalized;
+  }
+
+  if (data?.customer_phone) {
+    return normalizeWhatsAppPhone(data.customer_phone);
+  }
+
+  return normalized;
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+
+    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote } =
+      body || {};
+    const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
+
+    if (!phone) {
+      return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
+    }
+
+    const isVoiceNote = Boolean(voiceNote && mediaBase64);
+    const hasMedia = Boolean(mediaBase64 && mimeType) || isVoiceNote;
+    const trimmedMessage = String(message || "").trim();
+
+    if (!hasMedia && !trimmedMessage) {
+      return NextResponse.json({ ok: false, error: "message or media is required" }, { status: 400 });
+    }
+
+    const resolvedPhone = await resolvePhoneFromLid(phone);
+
+    if (!resolvedPhone) {
+      return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
+    }
+
+    // ── Anti-ban cooldown: 1h between messages to the same customer unless they
+    //    replied. Applies to all brands & users (agents + manager). ──
+    const cooldown = await checkSendCooldown(resolvedPhone);
+    if (!cooldown.allowed) {
+      const msg = cooldownMessage(cooldown.remainingMinutes);
+      return NextResponse.json(
+        {
+          ok: false,
+          reason: "cooldown",
+          remainingMinutes: cooldown.remainingMinutes,
+          error: msg,
+          message: msg,
+        },
+        { status: 429 },
+      );
+    }
+
+    // ── Prefer Evolution (the new system): use the brand's instance, else any
+    //    connected instance so replies work even without an explicit brand ──
+    const evoInstance = await resolveSendInstance(workspaceBrand, resolvedPhone);
+    if (evoInstance) {
+      // Anti-ban safety net: block interactive replies only at the DAILY ceiling
+      // (campaigns enforce the stricter hourly cap + delays separately).
+      const rate = await checkSendAllowed(evoInstance);
+      if (!rate.allowed && rate.reason === "daily_cap") {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `تم الوصول للحد اليومي لرقم "${evoInstance}" (${rate.limits.maxPerDay} رسالة) لحماية الرقم من البلوك. / Daily send cap reached for "${evoInstance}".`,
+            reason: "daily_cap",
+            usage: rate.usage,
+            limits: rate.limits,
+          },
+          { status: 429 },
+        );
+      }
+
+      const evo = isVoiceNote
+        ? await sendEvolutionAudio(evoInstance, resolvedPhone, String(mediaBase64))
+        : hasMedia
+          ? await sendEvolutionMedia(evoInstance, resolvedPhone, {
+              mediaBase64: String(mediaBase64),
+              mimeType: String(mimeType),
+              filename: filename ? String(filename) : undefined,
+              caption: trimmedMessage || undefined,
+            })
+          : await sendEvolutionText(evoInstance, resolvedPhone, trimmedMessage);
+
+      if (!evo.ok) {
+        return NextResponse.json(
+          { ok: false, error: evo.error || "Evolution send failed", via: "evolution", resolvedPhone },
+          { status: evo.status || 502 },
+        );
+      }
+
+      const savedBody = isVoiceNote
+        ? "🎤 رسالة صوتية"
+        : hasMedia
+          ? trimmedMessage ||
+            (String(mimeType).startsWith("image/")
+              ? `[صورة: ${filename || "attachment"}]`
+              : `[ملف: ${filename || "attachment"}]`)
+          : trimmedMessage;
+
+      // Record which pool number this went out on so the customer STICKS to it, and
+      // (for voice) keep the audio so the agent/admin can replay it later.
+      const rawPayload: Record<string, unknown> = { instance: evoInstance };
+      if (isVoiceNote) {
+        rawPayload.media_kind = "audio";
+        rawPayload.media_mime = String(mimeType || "audio/ogg");
+        rawPayload.media_data_url = `data:${String(mimeType || "audio/ogg")};base64,${String(mediaBase64)}`;
+      }
+
+      const saved = await saveWhatsAppOutboundEvent({
+        customer_phone: resolvedPhone,
+        body: savedBody,
+        status: "sent",
+        wa_message_id: evo.wa_message_id,
+        conversation_id: leadId || null,
+        lead_id: leadId || null,
+        call_id: null,
+        agent_id: agentId || null,
+        brand: (workspaceBrand || evoInstance) as typeof workspaceBrand,
+        raw_payload: rawPayload,
+      });
+
+      // Auto-catch: register this customer under the sending agent (if not owned).
+      const caught = await autoCatchOwner(resolvedPhone, agentId, agentName);
+
+      return NextResponse.json({
+        ok: true,
+        via: "evolution",
+        autoCaught: caught.caught,
+        owner: caught.owner,
+        wa_message_id: evo.wa_message_id,
+        resolvedPhone,
+        savedToSupabase: Boolean(saved.message || saved.conversation),
+        deliveryStatus: saved.message?.status ?? "sent",
+        status: saved.message?.status ?? "sent",
+        brand: workspaceBrand,
+      });
+    }
+
+    // Evolution is the primary system: if it's configured but no number is
+    // connected, say so clearly instead of falling through to the dead gateway.
+    if (isEvolutionConfigured()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "رقم الواتساب غير متصل. أعد ربطه من: لوحة التحكم ← توصيل أرقام الواتساب. / WhatsApp number is disconnected — reconnect it from Dashboard → WhatsApp Numbers.",
+          reason: "no_connected_instance",
+        },
+        { status: 503 },
+      );
+    }
+
+    // ── Fallback: legacy gateway (whatsapp-web.js) ──
+    const gatewayUrl = getWhatsAppGatewayBaseUrl(workspaceBrand);
+    const gatewayToken = getWhatsAppGatewayToken(workspaceBrand);
+
+    if (!gatewayUrl || !gatewayToken) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "WhatsApp gateway environment variables are missing",
+          hasGatewayUrl: Boolean(gatewayUrl),
+          hasGatewayToken: Boolean(gatewayToken),
+        },
+        { status: 500 },
+      );
+    }
+
+    console.log("[WhatsApp] manual send recipient resolved:", {
+      inputPhone: phone,
+      resolvedPhone,
+    });
+
+    const inboundWebhookUrl = getWhatsAppInboundWebhookUrl(workspaceBrand);
+    void registerGatewayInboundWebhook(workspaceBrand);
+
+    const response = await fetch(`${gatewayUrl}/send-whatsapp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${gatewayToken}`,
+      },
+      body: JSON.stringify({
+        to: resolvedPhone,
+        message: trimmedMessage || undefined,
+        mediaBase64: hasMedia ? String(mediaBase64) : undefined,
+        mimeType: hasMedia ? String(mimeType) : undefined,
+        filename: filename ? String(filename) : undefined,
+        callId: `manual-${Date.now()}`,
+        leadId: leadId || null,
+        agentId: agentId || null,
+        agentName: agentName || null,
+        customerName: customerName || null,
+        webhookUrl: inboundWebhookUrl,
+        inboundWebhookUrl,
+        callbackUrl: inboundWebhookUrl,
+        brand: workspaceBrand || undefined,
+      }),
+    });
+
+    const result = await response.json().catch(() => null);
+
+    if (!response.ok || !result?.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: result?.error || "WhatsApp gateway send failed",
+          gatewayStatus: response.status,
+          gatewayResult: result,
+          resolvedPhone,
+        },
+        { status: response.status || 500 },
+      );
+    }
+
+    const waMessageId =
+      (typeof result?.wa_message_id === "string" && result.wa_message_id) ||
+      (typeof result?.messageId === "string" && result.messageId) ||
+      (typeof result?.id === "string" && result.id) ||
+      null;
+
+    const savedBody = hasMedia
+      ? trimmedMessage ||
+        (String(mimeType).startsWith("image/")
+          ? `[صورة: ${filename || "attachment"}]`
+          : `[ملف: ${filename || "attachment"}]`)
+      : trimmedMessage;
+
+    const saved = await saveWhatsAppOutboundEvent({
+      customer_phone: resolvedPhone,
+      body: savedBody,
+      status: "sent",
+      wa_message_id: waMessageId,
+      conversation_id: leadId || null,
+      lead_id: leadId || null,
+      call_id: null,
+      agent_id: agentId || null,
+      brand: workspaceBrand,
+    });
+
+    if (saved.messageError || saved.conversationError) {
+      console.warn("[WhatsApp] manual outbound save failed:", {
+        messageError: saved.messageError?.message,
+        conversationError: saved.conversationError?.message,
+      });
+    }
+
+    return NextResponse.json({
+      ...result,
+      resolvedPhone,
+      savedToSupabase: Boolean(saved.message || saved.conversation),
+      inboundWebhookUrl,
+      deliveryStatus: saved.message?.status ?? "sent",
+      status: saved.message?.status ?? "sent",
+      brand: workspaceBrand,
+    });
+  } catch (error: unknown) {
+    console.error("[WhatsApp] manual-send API error:", error);
+
+    return NextResponse.json(
+      {
+        ok: false,
+        error: error instanceof Error ? error.message : "Failed to send WhatsApp message",
+      },
+      { status: 500 },
+    );
+  }
+}

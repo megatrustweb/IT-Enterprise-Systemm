@@ -1,0 +1,38 @@
+name: Node.js CI/CD Deployment
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Deploy to Server via SSH
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.SERVER_HOST }}
+        username: ${{ secrets.SERVER_USER }}
+        password: ${{ secrets.SERVER_PASSWORD }}
+        port: ${{ secrets.SERVER_PORT || 22 }}
+        script: |
+          cd /var/www/html/IT-Enterprise-System
+          
+          # 1. سحب الكود الجديد فوراً من الريبو البابليك
+          git fetch --all
+          git reset --hard origin/main
+          
+          # 2. تسطيب الحزم كاملة وبدون مسح الـ DevDependencies عشان الـ Tailwind
+          npm install
+          
+          # 3. مسح الكاش القديم وبناء مشروع Next.js على نظافة
+          rm -rf .next
+          npm run build
+          
+          # 4. ريستارت ذكي للـ PM2 (Reload) عشان الـ 502 متظهرش نهائياً والسيستم يفضل لايف
+          pm2 reload it-enterprise-app || pm2 restart it-enterprise-app || pm2 start npm --name "it-enterprise-app" -- start
+          pm2 save

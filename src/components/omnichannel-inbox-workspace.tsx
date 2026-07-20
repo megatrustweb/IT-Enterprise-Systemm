@@ -1,0 +1,1253 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AtSign,
+  BadgeDollarSign,
+  CheckCheck,
+  Facebook,
+  Filter,
+  Globe,
+  Inbox,
+  Instagram,
+  Loader2,
+  MessageCircle,
+  MessagesSquare,
+  Paperclip,
+  Phone,
+  PhoneCall,
+  RefreshCw,
+  Search,
+  Send,
+  Send as TelegramIcon,
+  Sparkles,
+  StickyNote,
+  Trash2,
+  User2,
+  UserCheck,
+  Users2,
+  X,
+} from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
+import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
+import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { productsForBrand, findProduct } from "@/lib/product-catalog";
+import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
+
+/* -------------------------------------------------------------------------- */
+/*  Types                                                                     */
+/* -------------------------------------------------------------------------- */
+
+type Channel = "whatsapp" | "messenger" | "instagram" | "telegram" | "webchat" | "email";
+
+type InboxConversation = {
+  phone: string;
+  customer_name: string | null;
+  last_message: string;
+  last_message_at: string | null;
+  unread_count: number;
+  status: string;
+  owner_username: string | null;
+  owner_name: string | null;
+  line_brand: string | null;
+};
+
+type ThreadMessage = {
+  id: string;
+  body: string;
+  created_at: string;
+  direction: string;
+  status?: string | null;
+  raw_payload?: {
+    media_kind?: string;
+    media_mime?: string;
+    media_data_url?: string;
+  } | null;
+};
+
+type LocalNote = { id: string; body: string; at: string; author: string };
+
+type SessionUser = { username: string; displayName: string; seeAll: boolean; extension: string };
+
+type AgentOption = { username: string; display_name: string; brand: string | null };
+
+/* -------------------------------------------------------------------------- */
+/*  Channel metadata (WhatsApp live; others are placeholders)                 */
+/* -------------------------------------------------------------------------- */
+
+const channelMeta: Record<Channel, { label: string; icon: React.ComponentType<{ className?: string }>; dot: string; badge: string }> = {
+  whatsapp: { label: "WhatsApp", icon: MessageCircle, dot: "bg-emerald-500", badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  messenger: { label: "Messenger", icon: Facebook, dot: "bg-blue-500", badge: "border-blue-200 bg-blue-50 text-blue-700" },
+  instagram: { label: "Instagram", icon: Instagram, dot: "bg-pink-500", badge: "border-pink-200 bg-pink-50 text-pink-700" },
+  telegram: { label: "Telegram", icon: TelegramIcon, dot: "bg-sky-500", badge: "border-sky-200 bg-sky-50 text-sky-700" },
+  webchat: { label: "Web Chat", icon: Globe, dot: "bg-violet-500", badge: "border-violet-200 bg-violet-50 text-violet-700" },
+  email: { label: "Email", icon: AtSign, dot: "bg-amber-500", badge: "border-amber-200 bg-amber-50 text-amber-700" },
+};
+
+function avatarTone(seed: string) {
+  const tones = [
+    "from-emerald-400 to-teal-500",
+    "from-sky-400 to-blue-500",
+    "from-violet-400 to-purple-500",
+    "from-amber-400 to-orange-500",
+    "from-rose-400 to-pink-500",
+  ];
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return tones[h % tones.length];
+}
+
+function timeLabel(iso: string | null | undefined, locale: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(locale, { day: "2-digit", month: "short" });
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Component                                                                 */
+/* -------------------------------------------------------------------------- */
+
+type FilterTab = "all" | "unassigned" | "mine";
+
+type OmnichannelInboxWorkspaceProps = {
+  /** Restrict this inbox to a single agent's owned conversations (agent page). */
+  scopedAgentUsername?: string;
+  /** Default brand to send from when a conversation has no line yet. */
+  defaultBrand?: "sanad" | "birdie" | "uae";
+  /** Hide the big page header (when embedded inside another page). */
+  embedded?: boolean;
+  /** Show a click-to-call button (agent workspace). */
+  enableCalling?: boolean;
+  /** Restrict the whole inbox to a team (e.g. "moderation"). Managers see all of it. */
+  teamScope?: "call_center" | "moderation";
+};
+
+export function OmnichannelInboxWorkspace({
+  scopedAgentUsername,
+  defaultBrand,
+  embedded = false,
+  enableCalling = false,
+  teamScope,
+}: OmnichannelInboxWorkspaceProps) {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const locale = isAr ? "ar-EG" : "en-US";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+
+  const [me, setMe] = useState<SessionUser | null>(null);
+  const [conversations, setConversations] = useState<InboxConversation[]>([]);
+  const [activePhone, setActivePhone] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const [localNotes, setLocalNotes] = useState<Record<string, LocalNote[]>>({});
+  const [loadingList, setLoadingList] = useState(true);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+
+  const [tab, setTab] = useState<FilterTab>("all");
+  const [search, setSearch] = useState("");
+  // Admin/manager only: filter the whole inbox by brand (line) and/or a specific agent.
+  const [brandFilter, setBrandFilter] = useState<string>("all");
+  const [agentFilter, setAgentFilter] = useState<string>("all");
+  // Admin/manager only: which of OUR WhatsApp numbers to send from ("" = auto).
+  const [sendFromBrand, setSendFromBrand] = useState<string>("");
+  // Admin: conversations hidden from the inbox VIEW only (never deleted from the DB).
+  const [hiddenPhones, setHiddenPhones] = useState<Set<string>>(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePw, setDeletePw] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [composer, setComposer] = useState("");
+  const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<"reply" | "note">("reply");
+  const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [assigning, setAssigning] = useState(false);
+
+  const threadRef = useRef<HTMLDivElement>(null);
+  const activePhoneRef = useRef<string | null>(null);
+  activePhoneRef.current = activePhone;
+
+  const [calling, setCalling] = useState(false);
+  const [callMsg, setCallMsg] = useState("");
+
+  // Record-a-sale (most deals close over WhatsApp) → creates a Closed-Won opportunity.
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [saleAmount, setSaleAmount] = useState("");
+  const [saleProductId, setSaleProductId] = useState("");
+  const [savingSale, setSavingSale] = useState(false);
+  const [saleMsg, setSaleMsg] = useState("");
+
+  // Resolve the session user from localStorage.
+  useEffect(() => {
+    const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
+    const displayName = localStorage.getItem("ops_matrix_display_name") || username;
+    const role = localStorage.getItem("user_role") || "";
+    const title = (localStorage.getItem("ops_matrix_display_title") || "").toLowerCase();
+    const extension =
+      localStorage.getItem("ops_matrix_sip_extension") ||
+      localStorage.getItem("ops_matrix_cloud_extension") ||
+      "";
+    // Full-inbox oversight: the system admin, the CRM manager (m_518), and any
+    // call-center MANAGER (by role or job title) see every conversation and get the
+    // brand/agent filters + start-any-number chat.
+    const isManager = role === "admin" || role === "manager" || username === "m_518" || title.includes("manager") || title.includes("مدير");
+    const seeAll = !scopedAgentUsername && isManager;
+    setMe({
+      username: scopedAgentUsername || username,
+      displayName,
+      seeAll,
+      extension,
+    });
+  }, [scopedAgentUsername]);
+
+  async function callCustomer() {
+    if (!active || !me?.extension) {
+      setCallMsg(t("لا يوجد امتداد لهذا الموظف", "No SIP extension for this agent"));
+      return;
+    }
+    setCalling(true);
+    setCallMsg("");
+    try {
+      const res = await fetch("/api/voip/click2call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentExtension: me.extension, customerPhone: active.phone }),
+      });
+      const json = await res.json();
+      setCallMsg(
+        res.ok && json.ok
+          ? t("📞 جاري الاتصال — هيرن على موبايلك الأول", "📞 Calling — your phone will ring first")
+          : json.message || t("فشل بدء المكالمة", "Failed to start the call"),
+      );
+    } catch {
+      setCallMsg(t("خطأ في الاتصال", "Call error"));
+    } finally {
+      setCalling(false);
+      window.setTimeout(() => setCallMsg(""), 6000);
+    }
+  }
+
+  // When the admin starts a chat with a brand-new number, there is no conversation
+  // row yet — fall back to a synthetic one so the thread + reply box still open.
+  const active =
+    conversations.find((c) => c.phone === activePhone) ??
+    (activePhone
+      ? {
+          phone: activePhone,
+          customer_name: null,
+          last_message: "",
+          last_message_at: null,
+          unread_count: 0,
+          status: "open",
+          owner_username: null,
+          owner_name: null,
+          line_brand: defaultBrand ?? null,
+        }
+      : null);
+
+  // Resolve a conversation's brand via its owning agent (fallback to stored line).
+  function conversationBrand(c: InboxConversation): string {
+    const owner = (c.owner_username || "").toLowerCase();
+    const agentBrand = agents.find((a) => a.username.toLowerCase() === owner)?.brand;
+    return String(agentBrand || c.line_brand || "").toLowerCase();
+  }
+
+  // Hide a conversation from the VIEW only (data stays in the DB). Persisted per
+  // browser so it stays hidden across refreshes; requires the admin delete password.
+  function persistHidden(next: Set<string>) {
+    setHiddenPhones(next);
+    try {
+      localStorage.setItem("megachat_hidden_phones", JSON.stringify([...next]));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function confirmDeleteConversation() {
+    if (!active) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const res = await fetch("/api/admin/verify-delete-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: deletePw }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        setDeleteError(t("باسورد الأدمن غير صحيح", "Wrong admin password"));
+        return;
+      }
+      const next = new Set(hiddenPhones);
+      next.add(active.phone);
+      persistHidden(next);
+      setActivePhone(null);
+      setMessages([]);
+      setDeleteOpen(false);
+      setDeletePw("");
+    } catch {
+      setDeleteError(t("تعذّر التحقق", "Verification failed"));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  // Admin: open a chat with any typed number, even if no conversation exists yet.
+  function startNewChatFromSearch() {
+    const digits = search.replace(/\D/g, "");
+    if (digits.length < 8) return;
+    const phone = normalizeWhatsAppPhone(digits) || digits;
+    openConversation(phone);
+    setSearch("");
+  }
+
+  // Fixed product lines for the admin brand filter. Moderation only sells Birdie &
+  // Melsya, so Sanad is not offered there.
+  const brandOptions: { value: string; label: string }[] = [
+    ...(teamScope === "moderation" ? [] : [{ value: "sanad", label: t("سند", "Sanad") }]),
+    { value: "birdie", label: "Birdie" },
+    { value: "melsya", label: "Melsya" },
+  ];
+
+  const saleCurrency: "EGP" | "SAR" = active?.line_brand === "sanad" ? "EGP" : "SAR";
+  const saleSymbol = saleCurrency === "SAR" ? (isAr ? "ر.س" : "SAR") : isAr ? "ج.م" : "EGP";
+  const saleSource = teamScope === "moderation" ? "moderation" : "call_center";
+  // Device/product options for the sale (Birdie/Melsya catalog).
+  const saleProducts = productsForBrand(active?.line_brand || defaultBrand);
+
+  async function recordSale() {
+    if (!active) return;
+    const amount = Number(String(saleAmount).replace(/[^\d.]/g, ""));
+    if (!amount || amount <= 0) {
+      setSaleMsg(t("اكتب مبلغ صحيح", "Enter a valid amount"));
+      return;
+    }
+    setSavingSale(true);
+    setSaleMsg("");
+    try {
+      const product = findProduct(saleProductId);
+      const res = await fetch("/api/crm/opportunities/from-call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          currency: saleCurrency,
+          customerName: active.customer_name || "",
+          phone: active.phone,
+          agentUsername: me?.username,
+          source: saleSource,
+          productId: product?.id || null,
+          productName: product ? (isAr ? product.ar : product.en) : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.message || t("تعذّر تسجيل البيع", "Could not record the sale"));
+      setSaleMsg(t("💰 تم تسجيل البيع في الـ CRM", "💰 Sale recorded in the CRM"));
+      setSaleAmount("");
+      setSaleProductId("");
+      setSaleOpen(false);
+      window.setTimeout(() => setSaleMsg(""), 6000);
+    } catch (e) {
+      setSaleMsg(e instanceof Error ? e.message : t("تعذّر تسجيل البيع", "Could not record the sale"));
+    } finally {
+      setSavingSale(false);
+    }
+  }
+
+  /* ---------------------------- data loading ---------------------------- */
+
+  const loadConversations = useCallback(async () => {
+    if (!me) return;
+    const params = new URLSearchParams();
+    if (me.seeAll) params.set("all", "1");
+    else params.set("agent", me.username);
+    if (teamScope) params.set("team", teamScope);
+    if (search.trim()) params.set("search", search.trim());
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`);
+      const json = await res.json();
+      if (json.ok) setConversations(json.conversations || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingList(false);
+    }
+  }, [me, search, teamScope]);
+
+  const loadThread = useCallback(async (phone: string, background = false) => {
+    if (!background) {
+      setLoadingThread(true);
+      // Agent opened the chat -> (1) send a WhatsApp read receipt so the customer
+      // sees the blue ✓✓, and (2) mark our conversation read so its inbound popup
+      // never fires again for a chat the agent already opened. Fire-and-forget.
+      void fetch("/api/whatsapp/mark-read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      }).catch(() => null);
+      void fetch("/api/whatsapp/conversations/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      }).catch(() => null);
+    }
+    try {
+      const res = await fetch(`/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}`);
+      const json = await res.json();
+      if (json.ok && activePhoneRef.current === phone) {
+        setMessages(json.messages || []);
+        requestAnimationFrame(() => {
+          threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
+        });
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      if (!background) setLoadingThread(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (me) loadConversations();
+  }, [me, loadConversations]);
+
+  // Restore the admin's view-only hidden conversations.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("megachat_hidden_phones");
+      if (raw) setHiddenPhones(new Set(JSON.parse(raw) as string[]));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Registered agents (for the assign + agent-filter dropdowns). In a team-scoped
+  // inbox (e.g. moderation), only that team's agents are listed.
+  useEffect(() => {
+    const url = `/api/call-center/agents?activeOnly=1${teamScope ? `&team=${teamScope}` : ""}`;
+    fetch(url)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) {
+          setAgents(
+            (j.agents || [])
+              .filter((a: { role?: string }) => a.role !== "manager")
+              .map((a: { username: string; display_name: string; brand: string | null }) => ({
+                username: a.username,
+                display_name: a.display_name,
+                brand: a.brand,
+              })),
+          );
+        }
+      })
+      .catch(() => {});
+  }, [teamScope]);
+
+  async function assignTo(username: string | null) {
+    if (!active || !me) return;
+    setAssigning(true);
+    try {
+      const res = await fetch("/api/whatsapp/inbox/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          agentUsername: username,
+          assignedBy: me.username,
+          customerName: active.customer_name || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        const owner = json.owner as { owner_username?: string; owner_name?: string; line_brand?: string } | null;
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.phone === active.phone
+              ? {
+                  ...c,
+                  owner_username: owner?.owner_username ?? null,
+                  owner_name: owner?.owner_name ?? null,
+                  line_brand: owner?.line_brand ?? c.line_brand,
+                }
+              : c,
+          ),
+        );
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  // Poll every 12s for new conversations + refresh the open thread.
+  useEffect(() => {
+    if (!me) return;
+    const timer = window.setInterval(() => {
+      loadConversations();
+      if (activePhoneRef.current) loadThread(activePhoneRef.current, true);
+    }, 12_000);
+    return () => window.clearInterval(timer);
+  }, [me, loadConversations, loadThread]);
+
+  function openConversation(phone: string) {
+    setActivePhone(phone);
+    setMessages([]);
+    setSendError("");
+    loadThread(phone);
+    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+  }
+
+  /* ------------------------------- sending ------------------------------ */
+
+  async function handleSend() {
+    const text = composer.trim();
+    if ((!text && !attachment) || !active || !me) return;
+
+    if (mode === "note") {
+      if (!text) return;
+      const note: LocalNote = {
+        id: `n-${Date.now()}`,
+        body: text,
+        at: new Date().toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
+        author: me.displayName,
+      };
+      setLocalNotes((prev) => ({ ...prev, [active.phone]: [...(prev[active.phone] || []), note] }));
+      setComposer("");
+      return;
+    }
+
+    setSending(true);
+    setSendError("");
+    const sentAttachment = attachment;
+    // optimistic bubble
+    const optimistic: ThreadMessage = {
+      id: `tmp-${Date.now()}`,
+      body: text || (sentAttachment ? `📎 ${sentAttachment.filename}` : ""),
+      created_at: new Date().toISOString(),
+      direction: "outbound",
+      status: "sending",
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setComposer("");
+    setAttachment(null);
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
+
+    try {
+      const res = await fetch("/api/whatsapp/manual-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          message: text || undefined,
+          mediaBase64: sentAttachment?.base64,
+          mimeType: sentAttachment?.mimeType,
+          filename: sentAttachment?.filename,
+          agentId: me.username,
+          agentName: me.displayName,
+          customerName: active.customer_name || undefined,
+          brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.ok === false) {
+        setSendError(json.error || t("فشل الإرسال — تأكد إن رقم الواتساب متصل", "Send failed — check the WhatsApp number is connected"));
+        setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+      } else {
+        await loadThread(active.phone, true);
+        await loadConversations();
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : t("خطأ في الإرسال", "Send error"));
+      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function sendVoiceNote(base64: string, mime: string) {
+    if (!active || !me) return;
+    setSendError("");
+    const optimistic: ThreadMessage = {
+      id: `tmp-${Date.now()}`,
+      body: t("🎤 رسالة صوتية", "🎤 Voice message"),
+      created_at: new Date().toISOString(),
+      direction: "outbound",
+      status: "sending",
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
+    try {
+      const res = await fetch("/api/whatsapp/manual-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          mediaBase64: base64,
+          mimeType: mime,
+          voiceNote: true,
+          agentId: me.username,
+          agentName: me.displayName,
+          customerName: active.customer_name || undefined,
+          brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.ok === false) {
+        setSendError(json.error || t("فشل إرسال الصوت", "Voice send failed"));
+        setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+      } else {
+        await loadThread(active.phone, true);
+        await loadConversations();
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : t("خطأ في الإرسال", "Send error"));
+      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+    }
+  }
+
+  /* ------------------------------ filtering ----------------------------- */
+
+  const filtered = conversations.filter((c) => {
+    if (hiddenPhones.has(c.phone)) return false; // admin-hidden (view only)
+    if (tab === "unassigned" && c.owner_username) return false;
+    if (tab === "mine" && (c.owner_username || "").toLowerCase() !== me?.username) return false;
+    // Admin brand/agent filters (only meaningful for a manager who sees everything).
+    if (me?.seeAll && brandFilter !== "all" && conversationBrand(c) !== brandFilter) return false;
+    if (me?.seeAll && agentFilter !== "all" && (c.owner_username || "").toLowerCase() !== agentFilter) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      if (
+        !c.phone.toLowerCase().includes(q) &&
+        !(c.customer_name || "").toLowerCase().includes(q) &&
+        !(c.last_message || "").toLowerCase().includes(q)
+      )
+        return false;
+    }
+    return true;
+  });
+
+  const counts = {
+    all: conversations.length,
+    unassigned: conversations.filter((c) => !c.owner_username).length,
+    mine: conversations.filter((c) => (c.owner_username || "").toLowerCase() === me?.username).length,
+  };
+
+  const filterTabs: { key: FilterTab; label: string; count: number }[] = [
+    { key: "all", label: t("الكل", "All"), count: counts.all },
+    { key: "unassigned", label: t("غير مُعيّنة", "Unassigned"), count: counts.unassigned },
+    { key: "mine", label: t("محادثاتي", "Mine"), count: counts.mine },
+  ];
+
+  const activeNotes = active ? localNotes[active.phone] || [] : [];
+
+  /* -------------------------------- render ------------------------------ */
+
+  return (
+    <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
+      <TransferRequestsPanel />
+      {!embedded && (
+        <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
+                <Sparkles className="h-3.5 w-3.5" />
+                MEGACHAT
+              </p>
+              <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
+                MegaChat
+              </h1>
+              <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
+                {t(
+                  "كل محادثات العملاء من واتساب في مكان واحد — ردّ مباشرة.",
+                  "Every customer conversation from WhatsApp in one place — reply directly.",
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(channelMeta) as Channel[]).map((ch) => {
+                const M = channelMeta[ch];
+                const Icon = M.icon;
+                const connected = ch === "whatsapp";
+                return (
+                  <span
+                    key={ch}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${connected ? M.badge : "border-slate-200 bg-white/70 text-slate-400"}`}
+                    title={connected ? t("متصل", "Connected") : t("قريباً", "Coming soon")}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {M.label}
+                    <span className={`h-1.5 w-1.5 rounded-full ${connected ? M.dot : "bg-slate-300"}`} />
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px]">
+        {/* -------- LEFT: conversation list -------- */}
+        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          <div className="border-b border-slate-100 p-3">
+            <div className="relative">
+              <Search className={`pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 ${isAr ? "right-3" : "left-3"}`} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("بحث برقم أو اسم...", "Search by number or name...")}
+                className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white ${isAr ? "pr-9 pl-3" : "pl-9 pr-3"}`}
+              />
+            </div>
+
+            {/* Admin: start a brand-new chat with any number that isn't in the list. */}
+            {me?.seeAll && search.replace(/\D/g, "").length >= 8 && filtered.length === 0 && (
+              <button
+                onClick={startNewChatFromSearch}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-600 px-3 py-2 text-xs font-black text-white transition hover:bg-violet-700"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {t("ابدأ محادثة مع", "Start chat with")} {search.replace(/\D/g, "")}
+              </button>
+            )}
+
+            {/* Admin: filter the whole inbox by brand (line) and by a specific agent. */}
+            {me?.seeAll && (
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <select
+                  value={brandFilter}
+                  onChange={(e) => {
+                    setBrandFilter(e.target.value);
+                    setAgentFilter("all");
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-300"
+                >
+                  <option value="all">{t("كل البراندات", "All brands")}</option>
+                  {brandOptions.map((b) => (
+                    <option key={b.value} value={b.value}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={agentFilter}
+                  onChange={(e) => setAgentFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-300"
+                >
+                  <option value="all">{t("كل الأجنتس", "All agents")}</option>
+                  {agents
+                    .filter((a) => brandFilter === "all" || String(a.brand || "").toLowerCase() === brandFilter)
+                    .map((a) => (
+                      <option key={a.username} value={a.username.toLowerCase()}>
+                        {a.display_name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            <div className="mt-3 flex items-center gap-1.5">
+              {filterTabs.map((f) => {
+                const activeTab = tab === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    onClick={() => setTab(f.key)}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition ${activeTab ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  >
+                    {f.label}
+                    <span className={`rounded-full px-1.5 text-[10px] ${activeTab ? "bg-white/25" : "bg-white text-slate-500"}`}>{f.count}</span>
+                  </button>
+                );
+              })}
+              <button onClick={() => loadConversations()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
+                <RefreshCw className={`h-4 w-4 ${loadingList ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {loadingList && conversations.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+            ) : filtered.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-400">
+                <Inbox className="h-8 w-8" />
+                <p className="text-sm font-semibold">{t("لا توجد محادثات", "No conversations")}</p>
+              </div>
+            ) : (
+              filtered.map((c) => {
+                const activeRow = c.phone === activePhone;
+                const title = c.customer_name || c.phone;
+                return (
+                  <button
+                    key={c.phone}
+                    onClick={() => openConversation(c.phone)}
+                    className={`flex w-full items-start gap-3 border-b border-slate-50 p-3 text-start transition ${activeRow ? "bg-violet-50" : "hover:bg-slate-50"}`}
+                  >
+                    <div className="relative shrink-0">
+                      <div className={`flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(c.phone)} text-sm font-black text-white`}>
+                        {title.slice(0, 1).toUpperCase()}
+                      </div>
+                      <span className={`absolute -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-emerald-500 ${isAr ? "-left-0.5" : "-right-0.5"}`}>
+                        <MessageCircle className="h-2.5 w-2.5 text-white" />
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-black text-slate-900" dir="ltr">{title}</p>
+                        <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at, locale)}</span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-medium text-slate-500">{c.last_message}</p>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        {c.owner_name ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                            <User2 className="h-2.5 w-2.5" />{c.owner_name.split(" ")[0]}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">{t("غير مُعيّنة", "Unassigned")}</span>
+                        )}
+                        {c.unread_count > 0 && (
+                          <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-black text-white">{c.unread_count}</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* -------- MIDDLE: thread -------- */}
+        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          {active ? (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(active.phone)} text-sm font-black text-white`}>
+                    {(active.customer_name || active.phone).slice(0, 1).toUpperCase()}
+                  </div>
+                  <div>
+                    <p className="text-sm font-black text-slate-900" dir="ltr">{active.customer_name || active.phone}</p>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-500" dir="ltr">
+                      <MessageCircle className="h-3 w-3" />{active.phone}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSaleOpen((v) => !v);
+                      setSaleMsg("");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                    title={t("تسجيل بيع تم عبر الواتساب", "Record a sale made over WhatsApp")}
+                  >
+                    <BadgeDollarSign className="h-3.5 w-3.5" />
+                    {t("بيع", "Sale")}
+                  </button>
+                  {enableCalling && (
+                    <button
+                      onClick={callCustomer}
+                      disabled={calling}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      title={t("اتصال بالعميل", "Call customer")}
+                    >
+                      {calling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneCall className="h-3.5 w-3.5" />}
+                      {t("اتصال", "Call")}
+                    </button>
+                  )}
+                  {me?.seeAll && (
+                    <button
+                      onClick={() => {
+                        setDeleteOpen(true);
+                        setDeletePw("");
+                        setDeleteError("");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                      title={t("حذف المحادثة من العرض (بباسورد الأدمن)", "Delete conversation from view (admin password)")}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {t("حذف", "Delete")}
+                    </button>
+                  )}
+                  {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                </div>
+              </div>
+
+              {saleOpen && (
+                <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
+                      <BadgeDollarSign className="h-3.5 w-3.5" />
+                      {t("تم البيع؟ اختر الجهاز والمبلغ", "Made a sale? Pick the device & amount")}
+                    </span>
+                    {saleProducts.length > 0 && (
+                      <select
+                        value={saleProductId}
+                        onChange={(e) => {
+                          setSaleProductId(e.target.value);
+                          const p = findProduct(e.target.value);
+                          if (p) setSaleAmount(String(p.price));
+                          if (saleMsg) setSaleMsg("");
+                        }}
+                        className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-emerald-400"
+                      >
+                        <option value="">{t("— الجهاز —", "— device —")}</option>
+                        {saleProducts.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {(isAr ? p.ar : p.en)} — {p.price}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="relative ms-auto">
+                      <input
+                        value={saleAmount}
+                        onChange={(e) => {
+                          setSaleAmount(e.target.value);
+                          if (saleMsg) setSaleMsg("");
+                        }}
+                        inputMode="decimal"
+                        placeholder={t("المبلغ", "Amount")}
+                        className="w-32 rounded-lg border border-emerald-200 bg-white py-1.5 pe-10 ps-2 text-sm text-slate-800 outline-none focus:border-emerald-400"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[11px] font-black text-emerald-700">
+                        {saleSymbol}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => void recordSale()}
+                      disabled={savingSale}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {savingSale ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BadgeDollarSign className="h-3.5 w-3.5" />}
+                      {t("تسجيل", "Record")}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {saleMsg && (
+                <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-center text-xs font-bold text-emerald-800">
+                  {saleMsg}
+                </div>
+              )}
+              {enableCalling && callMsg && (
+                <div className="border-b border-slate-100 bg-emerald-50 px-4 py-2 text-center text-xs font-bold text-emerald-800">
+                  {callMsg}
+                </div>
+              )}
+
+              <div ref={threadRef} className="flex-1 space-y-3 overflow-y-auto p-4">
+                {loadingThread && messages.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
+                ) : messages.length === 0 && activeNotes.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+                    <MessageCircle className="h-8 w-8" />
+                    <p className="text-sm font-semibold">{t("لا توجد رسائل بعد", "No messages yet")}</p>
+                  </div>
+                ) : (
+                  messages.map((m) => {
+                    const out = String(m.direction || "").toLowerCase() !== "inbound";
+                    return (
+                      <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
+                        <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${out ? "rounded-br-md bg-violet-600 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>
+                          {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
+                            <audio
+                              controls
+                              src={m.raw_payload.media_data_url}
+                              className="h-9 max-w-[220px]"
+                            />
+                          ) : (
+                            <p className="whitespace-pre-wrap text-sm font-medium leading-6">{m.body}</p>
+                          )}
+                          <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? "justify-end text-violet-200" : "text-slate-400"}`}>
+                            {timeLabel(m.created_at, locale)}
+                            {out && m.status === "sending" && <Loader2 className="h-3 w-3 animate-spin" />}
+                            {out && m.status === "failed" && <span className="text-rose-200">✕</span>}
+                            {out && (m.status === "sent" || m.status === "delivered" || m.status === "read") && (
+                              <CheckCheck className={`h-3 w-3 ${m.status === "read" ? "text-sky-300" : "text-violet-200"}`} />
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                {activeNotes.map((n) => (
+                  <div key={n.id} className="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center">
+                    <p className="flex items-center justify-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-amber-700">
+                      <StickyNote className="h-3 w-3" />{t("ملاحظة داخلية (محلية)", "Internal note (local)")}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold text-amber-900">{n.body}</p>
+                    <p className="mt-1 text-[10px] font-medium text-amber-500">{n.author} · {n.at}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-slate-200 bg-white p-3">
+                {sendError && (
+                  <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{sendError}</p>
+                )}
+                <div className="mb-2 flex items-center gap-1">
+                  <button onClick={() => setMode("reply")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "reply" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-100"}`}>
+                    <MessageCircle className="h-3.5 w-3.5" />{t("رد", "Reply")}
+                  </button>
+                  <button onClick={() => setMode("note")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "note" ? "bg-amber-100 text-amber-700" : "text-slate-500 hover:bg-slate-100"}`}>
+                    <StickyNote className="h-3.5 w-3.5" />{t("ملاحظة", "Note")}
+                  </button>
+
+                  {/* Admin: choose which of OUR WhatsApp numbers to send from. */}
+                  {me?.seeAll && mode === "reply" && (
+                    <label className="ms-auto inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                      {t("الإرسال من:", "Send from:")}
+                      <select
+                        value={sendFromBrand}
+                        onChange={(e) => setSendFromBrand(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 outline-none focus:border-violet-300"
+                      >
+                        <option value="">{t("تلقائي", "Auto")}</option>
+                        <option value="sanad">{t("سند (مصر)", "Sanad (EG)")}</option>
+                        <option value="birdie">{t("Birdie / Melsya (السعودية)", "Birdie / Melsya (KSA)")}</option>
+                        <option value="uae">{t("الإمارات", "UAE")}</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {attachment && mode === "reply" && (
+                  <div className="mb-2 flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-2.5 py-2">
+                    {attachment.previewUrl && attachment.mimeType.startsWith("video/") ? (
+                      <video src={attachment.previewUrl} muted className="h-10 w-10 rounded-lg object-cover" />
+                    ) : attachment.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={attachment.previewUrl} alt="" className="h-10 w-10 rounded-lg object-cover" />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-[9px] font-black text-violet-700">
+                        {attachment.mimeType.startsWith("audio/") ? "AUDIO" : "FILE"}
+                      </div>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-700">{attachment.filename}</span>
+                    <button onClick={() => setAttachment(null)} className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-rose-600">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+                <div className={`flex items-end gap-2 rounded-2xl border p-2 ${mode === "note" ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,video/mp4,video/3gpp,video/quicktime,video/webm,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.csv,text/plain"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        setAttachment(await buildWhatsAppMediaAttachment(file));
+                        setSendError("");
+                      } catch {
+                        setSendError(t("نوع أو حجم الملف غير مدعوم (الحد الأقصى 16MB)", "Unsupported file type/size (max 16MB)"));
+                      }
+                    }}
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={mode === "note"}
+                    title={t("إرفاق ملف / صورة / فيديو", "Attach file / image / video")}
+                    className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-violet-600 disabled:opacity-30"
+                  >
+                    <Paperclip className="h-4.5 w-4.5" />
+                  </button>
+                  {mode === "reply" && (
+                    <VoiceRecorderButton onRecorded={sendVoiceNote} isAr={isAr} />
+                  )}
+                  <textarea
+                    value={composer}
+                    onChange={(e) => setComposer(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    rows={1}
+                    placeholder={mode === "note" ? t("ملاحظة داخلية للفريق...", "Internal note...") : t("اكتب رسالتك...", "Type your message...")}
+                    className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none"
+                  />
+                  <button
+                    onClick={handleSend}
+                    disabled={sending || (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
+                  >
+                    {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {t("إرسال", "Send")}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
+              <MessagesSquare className="h-12 w-12" />
+              <p className="text-sm font-semibold">{t("اختر محادثة", "Select a conversation")}</p>
+            </div>
+          )}
+        </div>
+
+        {/* -------- RIGHT: contact panel -------- */}
+        <div className="flex h-[72vh] flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+          {active ? (
+            <>
+              <div className="flex flex-col items-center border-b border-slate-100 pb-4 text-center">
+                <div className={`flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(active.phone)} text-xl font-black text-white`}>
+                  {(active.customer_name || active.phone).slice(0, 1).toUpperCase()}
+                </div>
+                <p className="mt-2 text-base font-black text-slate-900" dir="ltr">{active.customer_name || active.phone}</p>
+                <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                  <MessageCircle className="h-3 w-3" />WhatsApp
+                </span>
+              </div>
+
+              <div className="space-y-3 border-b border-slate-100 py-4">
+                <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{t("بيانات الاتصال", "Contact info")}</p>
+                <div className="flex items-center gap-2 text-sm" dir="ltr">
+                  <Phone className="h-4 w-4 text-slate-400" />
+                  <span className="font-semibold text-slate-700">{active.phone}</span>
+                </div>
+                {active.line_brand && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <Filter className="h-4 w-4 text-slate-400" />
+                    <span className="font-semibold text-slate-700">{t("الخط", "Line")}: {active.line_brand}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 py-4">
+                <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{t("الموظف المسؤول", "Assignee")}</p>
+
+                {active.owner_name ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-800">
+                      <User2 className="h-4 w-4" />{active.owner_name}
+                    </span>
+                    {(me?.seeAll || active.owner_username === me?.username) && (
+                      <button
+                        onClick={() => assignTo(null)}
+                        disabled={assigning}
+                        className="text-xs font-bold text-slate-400 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        {t("إلغاء", "Unassign")}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-700">
+                    <UserCheck className="h-4 w-4" />{t("غير مُعيّنة", "Unassigned")}
+                  </span>
+                )}
+
+                {/* Admin / manager: assign to any registered agent */}
+                {me?.seeAll ? (
+                  <div className="pt-1">
+                    <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                      {active.owner_name ? t("إعادة التعيين إلى", "Reassign to") : t("تعيين إلى", "Assign to")}
+                    </label>
+                    <select
+                      value={active.owner_username || ""}
+                      onChange={(e) => assignTo(e.target.value || null)}
+                      disabled={assigning}
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white disabled:opacity-50"
+                    >
+                      <option value="">{t("— اختر موظف —", "— select agent —")}</option>
+                      {agents.map((a) => (
+                        <option key={a.username} value={a.username}>
+                          {a.display_name}
+                          {a.brand ? ` (${a.brand})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    {assigning && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+                        <Loader2 className="h-3 w-3 animate-spin" />{t("جاري الحفظ...", "Saving...")}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  active.owner_username !== me?.username && (
+                    <button
+                      onClick={() => assignTo(me?.username || null)}
+                      disabled={assigning}
+                      className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 py-2 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+                    >
+                      {assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
+                      {t("استلام العميل (كاتش)", "Catch this customer")}
+                    </button>
+                  )
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+              <Users2 className="h-8 w-8" />
+              <p className="text-sm font-semibold">{t("لا يوجد عميل محدد", "No contact selected")}</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Admin: delete-from-view confirmation (requires the admin delete password). */}
+      {deleteOpen && active && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setDeleteOpen(false)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()} dir={isAr ? "rtl" : "ltr"}>
+            <div className="mb-3 flex items-center gap-2 text-rose-700">
+              <Trash2 className="h-5 w-5" />
+              <h3 className="text-base font-black">{t("حذف المحادثة", "Delete conversation")}</h3>
+            </div>
+            <p className="mb-3 text-xs font-semibold leading-6 text-slate-600">
+              {t(
+                "هتختفي المحادثة من العرض فقط — البيانات تفضل محفوظة في قاعدة البيانات ولا تُحذف. اكتب باسورد الأدمن للتأكيد.",
+                "The conversation is removed from the view only — the data stays in the database and is NOT deleted. Enter the admin password to confirm.",
+              )}
+            </p>
+            <input
+              type="password"
+              value={deletePw}
+              onChange={(e) => {
+                setDeletePw(e.target.value);
+                if (deleteError) setDeleteError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && deletePw && !deleting) void confirmDeleteConversation();
+              }}
+              placeholder={t("باسورد الأدمن", "Admin password")}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-rose-300 focus:bg-white"
+              autoFocus
+            />
+            {deleteError && <p className="mt-2 text-xs font-bold text-rose-600">{deleteError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setDeleteOpen(false)}
+                className="flex-1 rounded-xl border border-slate-200 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                {t("إلغاء", "Cancel")}
+              </button>
+              <button
+                onClick={() => void confirmDeleteConversation()}
+                disabled={!deletePw || deleting}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 py-2 text-sm font-black text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                {t("حذف من العرض", "Delete from view")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
