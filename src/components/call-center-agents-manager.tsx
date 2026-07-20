@@ -19,11 +19,15 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { deriveUsernameFromEmail } from "@/lib/agent-username";
+import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
 import { useLanguage } from "@/context/LanguageContext";
 
 type Brand = "sanad" | "birdie" | "melsya" | "uae";
 type Role = "agent" | "supervisor" | "manager";
-type Team = "call_center" | "moderation";
+type Team = "call_center" | "moderation" | "birdie_support";
+
+/** Teams that chat only — no calls, so no SIP extension to assign. */
+const CHAT_ONLY_TEAMS: Team[] = ["moderation", "birdie_support"];
 
 type AgentRecord = {
   username: string;
@@ -250,7 +254,7 @@ export function CallCenterAgentsManager() {
       setError(t("الإيميل لازم يكون فيه رقم (مثلاً megatrust1234@gmail.com)", "Email must contain a number (e.g. megatrust1234@gmail.com)"));
       return;
     }
-    if (team !== "moderation" && !sipExtension.trim()) {
+    if (!CHAT_ONLY_TEAMS.includes(team) && !sipExtension.trim()) {
       setError(t("اكتب رقم الـ extension", "Enter the SIP extension"));
       return;
     }
@@ -416,12 +420,18 @@ export function CallCenterAgentsManager() {
                     if (v === "moderation") {
                       const mod = departments.find((d) => /moderation|موديريشن/i.test(d.name));
                       if (mod) setDepartmentId(String(mod.id));
+                    } else if (v === "birdie_support") {
+                      const sup = departments.find((d) => SUPPORT_DEPARTMENT_PATTERN.test(d.name));
+                      if (sup) setDepartmentId(String(sup.id));
                     }
                   }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
                   <option value="call_center">{t("📞 كول سنتر", "📞 Call Center")}</option>
                   <option value="moderation">{t("🛡️ موديريشن (شات بدون مكالمات)", "🛡️ Moderation (chat, no calls)")}</option>
+                  <option value="birdie_support">
+                    {t("🎧 الدعم الفني — بيردي (شات فقط)", "🎧 Birdie Tech Support (chat only)")}
+                  </option>
                 </select>
               </Field>
 
@@ -440,7 +450,7 @@ export function CallCenterAgentsManager() {
               </Field>
             </div>
 
-            {team !== "moderation" && (
+            {!CHAT_ONLY_TEAMS.includes(team) && (
               <Field label={t("رقم الـ Extension", "SIP extension")}>
                 <input
                   value={sipExtension}
@@ -471,9 +481,10 @@ export function CallCenterAgentsManager() {
                   onChange={(e) => {
                     const id = e.target.value;
                     setDepartmentId(id);
-                    // Picking the Moderation department makes this a moderation agent.
+                    // The department decides the team, mirroring the API.
                     const dept = departments.find((d) => String(d.id) === id);
-                    if (dept && /moderation|موديريشن/i.test(dept.name)) setTeam("moderation");
+                    if (dept && SUPPORT_DEPARTMENT_PATTERN.test(dept.name)) setTeam("birdie_support");
+                    else if (dept && /moderation|موديريشن/i.test(dept.name)) setTeam("moderation");
                   }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
@@ -573,6 +584,11 @@ export function CallCenterAgentsManager() {
                           {a.team === "moderation" && (
                             <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-black text-violet-700">
                               {t("موديريشن", "MODERATION")}
+                            </span>
+                          )}
+                          {a.team === "birdie_support" && (
+                            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black text-emerald-700">
+                              {t("دعم فني", "TECH SUPPORT")}
                             </span>
                           )}
                         </span>
