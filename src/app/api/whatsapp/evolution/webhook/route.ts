@@ -32,9 +32,16 @@ function extractText(message: Record<string, unknown> | undefined): string {
 
 async function handleUpsert(instance: string, data: EvoMessage) {
   const remoteJid = String(data.key?.remoteJid || "");
-  // Ignore groups, status broadcasts, and our own outbound (already saved on send).
+  // Ignore groups and status broadcasts.
   if (!remoteJid || remoteJid.endsWith("@g.us") || remoteJid.includes("status@broadcast")) return;
-  if (data.key?.fromMe) return;
+
+  // fromMe = the business sent it. We capture these too (a reply typed on the
+  // phone, or an auto-responder) so the thread stays complete no matter where
+  // the reply came from. Messages the system itself sent were already saved on
+  // send with the same wa_message_id, so insertWhatsAppMessage dedups them — no
+  // duplicates. The remoteJid is the CUSTOMER either way (sender for inbound,
+  // recipient for outbound).
+  const outbound = Boolean(data.key?.fromMe);
 
   const rawPhone = remoteJid.replace(/@s\.whatsapp\.net$/i, "").replace(/@lid$/i, "");
   const customerPhone = normalizeWhatsAppPhone(rawPhone) || rawPhone.replace(/\D/g, "");
@@ -45,11 +52,11 @@ async function handleUpsert(instance: string, data: EvoMessage) {
   const nowIso = new Date().toISOString();
   const media = mediaDescriptorFor(data.message);
 
-  await insertWhatsAppMessage({
+  const result = await insertWhatsAppMessage({
     customer_phone: customerPhone,
     body,
-    direction: "inbound",
-    status: "received",
+    direction: outbound ? "outbound" : "inbound",
+    status: outbound ? "sent" : "received",
     wa_message_id: data.key?.id ?? null,
     created_at: nowIso,
     brand,
@@ -57,11 +64,16 @@ async function handleUpsert(instance: string, data: EvoMessage) {
       source: "evolution",
       instance,
       pushName: data.pushName || null,
-      // Recorded up front so the thread can show a placeholder immediately; the
-      // download below flips `stored` once the bytes are safe.
+      // Flag replies that came from outside the system (phone / auto-responder)
+      // so the UI can mark them if wanted; system sends are deduped out entirely.
+      ...(outbound ? { external: true } : {}),
       ...(media ? { media } : {}),
     },
   });
+
+  // Nothing new (the system already recorded this send) — don't touch the
+  // conversation again or re-download media.
+  if ((result as { duplicate?: boolean })?.duplicate) return;
 
   // Pull the file down now — WhatsApp will not serve it forever.
   captureMediaInBackground(instance, data.key?.id, media);
@@ -70,7 +82,8 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     customer_phone: customerPhone,
     last_message: body,
     last_message_at: nowIso,
-    incrementUnread: true,
+    // Our own reply shouldn't mark the conversation unread for the team.
+    incrementUnread: !outbound,
     // Carry the number through: this is what scopes the conversation to a line
     // (and keeps the Birdie Tech Support inbox separate from the sales inboxes).
     instance,
