@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 
 const SUPPORT_TEAM = "birdie_support";
 
@@ -377,6 +378,53 @@ export function MobileSupportApp() {
     }
   }
 
+  async function sendVoiceNote(base64: string, mime: string) {
+    if (!active || sending) return;
+    if (lockedByOther) {
+      setSendError(`المحادثة مفتوحة مع ${lock?.byName || "موظف آخر"}`);
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    const optimistic: ThreadMessage = {
+      id: `tmp-${Date.now()}`,
+      body: "🎤 رسالة صوتية",
+      created_at: new Date().toISOString(),
+      direction: "outbound",
+      status: "sending",
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
+    try {
+      const res = await fetch("/api/whatsapp/manual-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: active.phone,
+          voiceNote: true,
+          mediaBase64: base64,
+          mimeType: mime,
+          agentId: me?.username,
+          agentName: me?.displayName,
+          brand: me && scopeFor(me).isSupport ? SUPPORT_TEAM : active.line_brand || me?.brand || undefined,
+          conversationInstance: active.instance || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.ok === false) {
+        setSendError(json.error || "فشل إرسال الرسالة الصوتية");
+        setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+      } else {
+        await loadThread(active.phone, true);
+      }
+    } catch {
+      setSendError("خطأ في إرسال الرسالة الصوتية");
+      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? { ...m, status: "failed" } : m)));
+    } finally {
+      setSending(false);
+    }
+  }
+
   /* ------------------------------- rendering ------------------------------ */
 
   if (booting) {
@@ -401,7 +449,7 @@ export function MobileSupportApp() {
     return (
       <ChatScreen
         {...{ active, messages, loadingThread, composer, setComposer, attachment, setAttachment, sending, sendError,
-          lock, lockedByOther, threadRef, fileRef, send, closeChat }}
+          lock, lockedByOther, threadRef, fileRef, send, sendVoiceNote, closeChat }}
       />
     );
   }
@@ -578,7 +626,7 @@ function ChatScreen(props: {
   sending: boolean; sendError: string;
   lock: { held: boolean; byName: string | null } | null; lockedByOther: boolean;
   threadRef: React.RefObject<HTMLDivElement | null>; fileRef: React.RefObject<HTMLInputElement | null>;
-  send: () => void; closeChat: () => void;
+  send: () => void; sendVoiceNote: (base64: string, mime: string) => Promise<void>; closeChat: () => void;
 }) {
   const { active } = props;
   const title = active.customer_name || active.phone;
@@ -695,6 +743,10 @@ function ChatScreen(props: {
               placeholder={props.lockedByOther ? "مقفولة — موظف آخر بيرد" : "اكتب رسالة"}
               className="max-h-28 flex-1 resize-none bg-transparent py-2 text-[15px] font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
             />
+            {/* Record + send a WhatsApp voice note (hidden while typing, like WhatsApp). */}
+            {!props.lockedByOther && !props.composer.trim() && !props.attachment && (
+              <VoiceRecorderButton onRecorded={props.sendVoiceNote} isAr />
+            )}
           </div>
           <button
             onClick={props.send}
