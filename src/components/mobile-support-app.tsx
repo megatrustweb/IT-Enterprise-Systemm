@@ -93,6 +93,43 @@ function timeLabel(iso: string | null): string {
   return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "2-digit" });
 }
 
+/** VAPID public key (base64url) → the Uint8Array the Push API wants. */
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const b64 = (base64 + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+/** Request permission, subscribe to push, and register the subscription server-side. */
+async function subscribeToPush() {
+  try {
+    const vapid = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    if (!vapid || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") return;
+
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapid) as unknown as BufferSource,
+      });
+    }
+    await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub }),
+    });
+  } catch {
+    /* notifications are best-effort */
+  }
+}
+
 function avatarColor(seed: string): string {
   const colors = ["#0b6b5e", "#1f7a5a", "#2a6f97", "#6a4c93", "#9c6644", "#7d4f50", "#4a6572"];
   let h = 0;
@@ -138,6 +175,13 @@ export function MobileSupportApp() {
       navigator.serviceWorker.register("/sw.js", { scope: "/m" }).catch(() => null);
     }
   }, []);
+
+  // Once signed in, ask for notification permission and subscribe to Web Push so
+  // the server can alert this device to new messages even when the app is closed.
+  useEffect(() => {
+    if (!me) return;
+    void subscribeToPush();
+  }, [me]);
 
   /* --------------------------------- auth --------------------------------- */
 
@@ -229,6 +273,20 @@ export function MobileSupportApp() {
     }, 12000);
     return () => window.clearInterval(id);
   }, [me, loadList]);
+
+  // Deep link from a tapped notification (/m?phone=…) — open that chat once loaded.
+  const deepLinkedRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkedRef.current || !conversations.length) return;
+    const phone = new URLSearchParams(window.location.search).get("phone");
+    if (!phone) return;
+    const target = conversations.find((c) => c.phone === phone || c.phone.replace(/\D/g, "") === phone.replace(/\D/g, ""));
+    if (target) {
+      deepLinkedRef.current = true;
+      openChat(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations]);
 
   /* --------------------------------- chat --------------------------------- */
 
