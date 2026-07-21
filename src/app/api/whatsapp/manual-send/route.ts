@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
 import { readSession } from "@/lib/session";
-import { currentLockHolder } from "@/lib/whatsapp-locks-db";
+import { currentLockHolder, locksEnabled } from "@/lib/whatsapp-locks-db";
 import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
     //    session (automation/campaigns) is not subject to the lock. ──
     const lockPhone = normalizeWhatsAppPhone(String(phone)) || String(phone).replace(/\D/g, "");
     const session = readSession(req);
-    if (session?.u && lockPhone) {
+    if (locksEnabled() && session?.u && lockPhone) {
       const holder = await currentLockHolder(
         lockPhone,
         conversationInstance ? String(conversationInstance).toLowerCase() : null,
