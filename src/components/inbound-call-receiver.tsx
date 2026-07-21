@@ -90,7 +90,8 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_3002: "6666",
   m_5000: M5000_EXTENSION,
   m_4058: "20",
-  m_748: "10010",
+  m_748: "90",
+  m_4065: "95",
   m_518: "518",
   m_4085: "10",
 };
@@ -106,6 +107,8 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "1234567890",
   "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "1234567890",
   "60": process.env.NEXT_PUBLIC_SIP_SECRET_60 || "1234567890",
+  "90": process.env.NEXT_PUBLIC_SIP_SECRET_90 || "1234567890",
+  "95": process.env.NEXT_PUBLIC_SIP_SECRET_95 || "1234567890",
 };
 
 function getMappedExtensionFromUsername() {
