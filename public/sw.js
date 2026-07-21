@@ -31,6 +31,44 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/* ------------------------------ Web Push ------------------------------ */
+
+// A new-message notification pushed from the server while the app is closed.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: "ميجا تراست", body: event.data ? event.data.text() : "رسالة جديدة" };
+  }
+  const title = data.title || "ميجا تراست — رسالة جديدة";
+  const options = {
+    body: data.body || "",
+    icon: "/app-icons/icon-192-any.png",
+    badge: "/app-icons/icon-192.png",
+    tag: data.tag || "mega-chat",
+    renotify: true,
+    dir: "rtl",
+    lang: "ar",
+    data: { url: data.url || "/m" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Tapping the notification focuses the app (or opens it) at the conversation.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/m";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.includes("/m") && "focus" in client) return client.focus();
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 

@@ -3,6 +3,7 @@ import { insertWhatsAppMessage, upsertWhatsAppConversation, updateMessageStatusB
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { captureMediaInBackground, mediaDescriptorFor } from "@/lib/whatsapp-media-capture";
+import { pushNewMessageAlert } from "@/lib/whatsapp-push-alert";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,6 +107,12 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     // (and keeps the Birdie Tech Support inbox separate from the sales inboxes).
     instance,
   });
+
+  // Wake the agents' phones with a push notification — only for a new INBOUND
+  // customer message (not our own replies, not groups, not duplicates).
+  if (!outbound && !isGroup) {
+    pushNewMessageAlert({ instance, customerPhone, pushName: data.pushName || null, body });
+  }
 }
 
 /** Evolution posts events here (configured via /webhook/set/{instance}). */
