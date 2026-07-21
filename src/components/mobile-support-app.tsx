@@ -29,8 +29,18 @@ import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/li
 
 const SUPPORT_TEAM = "birdie_support";
 
-type Me = { username: string; displayName: string; role: string | null };
+type Me = {
+  username: string;
+  displayName: string;
+  role: string | null;
+  /** call_center | moderation | birdie_support (from the signed session). */
+  team: string | null;
+  /** sanad | birdie | melsya | uae — the agent's default sending line. */
+  brand: string | null;
+  agentRole: string | null;
+};
 
+/** Which line a conversation belongs to; used to send the reply back out on it. */
 type Conversation = {
   phone: string;
   customer_name: string | null;
@@ -38,9 +48,24 @@ type Conversation = {
   last_message_at: string | null;
   unread_count: number;
   instance?: string | null;
+  line_brand?: string | null;
   locked_by?: string | null;
   locked_by_name?: string | null;
 };
+
+/** Header label + how to scope the inbox for whoever signed in. */
+function scopeFor(me: Me): { title: string; team: string | null; isSupport: boolean; isManager: boolean } {
+  const team = (me.team || "").toLowerCase();
+  const isManager =
+    me.role === "admin" ||
+    me.role === "manager" ||
+    me.agentRole === "manager" ||
+    me.agentRole === "supervisor";
+  if (team === "birdie_support") return { title: "الدعم الفني — بيردي", team: "birdie_support", isSupport: true, isManager };
+  if (team === "moderation") return { title: "الموديريشن", team: "moderation", isSupport: false, isManager };
+  // Call-center + everyone else: own conversations (or everything, for a manager).
+  return { title: isManager ? "كل المحادثات" : "محادثاتي", team: null, isSupport: false, isManager };
+}
 
 type ThreadMessage = {
   id: string;
@@ -117,7 +142,14 @@ export function MobileSupportApp() {
       const res = await fetch("/api/auth/session", { cache: "no-store" });
       const json = await res.json();
       if (json.authenticated) {
-        setMe({ username: json.username, displayName: json.displayName || json.username, role: json.role });
+        setMe({
+          username: json.username,
+          displayName: json.displayName || json.username,
+          role: json.role ?? null,
+          team: json.team ?? null,
+          brand: json.brand ?? null,
+          agentRole: json.agentRole ?? null,
+        });
       } else {
         setMe(null);
       }
@@ -169,8 +201,13 @@ export function MobileSupportApp() {
 
   const loadList = useCallback(async () => {
     if (!me) return;
+    const scope = scopeFor(me);
+    const params = new URLSearchParams({ all: "1", limit: "500" });
+    if (scope.team) params.set("team", scope.team);
     try {
-      const res = await fetch(`/api/whatsapp/inbox?team=${SUPPORT_TEAM}&all=1&limit=500`, { cache: "no-store" });
+      // The API is authoritative: it downgrades all=1 to own-conversations for a
+      // non-manager, gates the support line, and excludes support for everyone else.
+      const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`, { cache: "no-store" });
       const json = await res.json();
       if (json.ok) setConversations(json.conversations || []);
     } catch {
@@ -206,9 +243,12 @@ export function MobileSupportApp() {
 
   const loadThread = useCallback(async (phone: string, background = false) => {
     if (!background) setLoadingThread(true);
+    // Only the support workspace asks for the support half of a thread; the server
+    // verifies the session before honouring it either way.
+    const scopeQ = me && scopeFor(me).isSupport ? `&scope=${SUPPORT_TEAM}` : "";
     try {
       const res = await fetch(
-        `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}&scope=${SUPPORT_TEAM}`,
+        `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${scopeQ}`,
         { cache: "no-store" },
       );
       const json = await res.json();
@@ -234,14 +274,14 @@ export function MobileSupportApp() {
     setLock(null);
     setConversations((prev) => prev.map((x) => (x.phone === c.phone ? { ...x, unread_count: 0 } : x)));
     void loadThread(c.phone);
-    void callLock(c.phone, c.instance || "birdie", "acquire").then((r) => {
+    void callLock(c.phone, c.instance || "", "acquire").then((r) => {
       if (activePhoneRef.current === c.phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
     });
   }
 
   function closeChat() {
     const phone = activePhoneRef.current;
-    const inst = active?.instance || "birdie";
+    const inst = active?.instance || "";
     if (phone) void callLock(phone, inst, "release");
     activePhoneRef.current = null;
     setScreen("list");
@@ -255,7 +295,7 @@ export function MobileSupportApp() {
   useEffect(() => {
     if (screen !== "chat" || !active) return;
     const phone = active.phone;
-    const inst = active.instance || "birdie";
+    const inst = active.instance || "";
     const beat = window.setInterval(async () => {
       const r = await callLock(phone, inst, "heartbeat");
       if (activePhoneRef.current === phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
@@ -310,8 +350,11 @@ export function MobileSupportApp() {
           agentId: me?.username,
           agentName: me?.displayName,
           customerName: active.customer_name || undefined,
-          brand: SUPPORT_TEAM,
-          conversationInstance: active.instance || "birdie",
+          // Send back out on the SAME line the conversation is on. Support uses
+          // its own pool; everyone else uses the conversation's brand (falling
+          // back to the agent's default line).
+          brand: me && scopeFor(me).isSupport ? SUPPORT_TEAM : active.line_brand || me?.brand || undefined,
+          conversationInstance: active.instance || undefined,
         }),
       });
       const json = await res.json();
@@ -365,7 +408,7 @@ export function MobileSupportApp() {
 
   return (
     <ListScreen
-      {...{ me, conversations: filtered, loadingList, search, setSearch, openChat, reload: loadList, doLogout }}
+      {...{ me, teamTitle: scopeFor(me).title, conversations: filtered, loadingList, search, setSearch, openChat, reload: loadList, doLogout }}
     />
   );
 }
@@ -383,8 +426,8 @@ function LoginScreen(props: {
         <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-white p-3 shadow-2xl">
           <Image src="/mega-trust-logo.png" alt="MegaTrust" width={80} height={80} className="object-contain" />
         </div>
-        <h1 className="text-2xl font-black tracking-tight">ميجا تراست — الدعم الفني</h1>
-        <p className="text-sm font-medium text-emerald-200/80">سجّل الدخول لمتابعة محادثات الدعم</p>
+        <h1 className="text-2xl font-black tracking-tight">ميجا تراست</h1>
+        <p className="text-sm font-medium text-emerald-200/80">سجّل الدخول لمتابعة محادثاتك</p>
       </div>
 
       <form onSubmit={props.doLogin} className="w-full max-w-sm space-y-3">
@@ -428,7 +471,7 @@ function LoginScreen(props: {
 /* =============================== List screen ============================== */
 
 function ListScreen(props: {
-  me: Me; conversations: Conversation[]; loadingList: boolean;
+  me: Me; teamTitle: string; conversations: Conversation[]; loadingList: boolean;
   search: string; setSearch: (v: string) => void;
   openChat: (c: Conversation) => void; reload: () => void; doLogout: () => void;
 }) {
@@ -441,7 +484,7 @@ function ListScreen(props: {
           <Image src="/mega-trust-logo.png" alt="" width={28} height={28} className="object-contain" />
         </div>
         <div className="flex-1">
-          <h1 className="text-base font-black leading-tight">ميجا تراست — الدعم الفني</h1>
+          <h1 className="text-base font-black leading-tight">ميجا تراست — {props.teamTitle}</h1>
           <p className="text-[11px] font-medium text-emerald-200/70">{props.me.displayName}</p>
         </div>
         <button onClick={props.reload} className="rounded-full p-2 active:bg-white/10" aria-label="تحديث">

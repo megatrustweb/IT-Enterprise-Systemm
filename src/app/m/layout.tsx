@@ -10,10 +10,10 @@ import type { ReactNode } from "react";
  */
 
 export const metadata: Metadata = {
-  title: "MegaTrust Support",
-  applicationName: "MegaTrust Support",
+  title: "MegaTrust Chat",
+  applicationName: "MegaTrust Chat",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MegaTrust Support" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MegaTrust Chat" },
   icons: {
     icon: [
       { url: "/app-icons/icon-192-any.png", sizes: "192x192", type: "image/png" },

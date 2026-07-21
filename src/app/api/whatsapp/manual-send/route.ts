@@ -153,9 +153,12 @@ export async function POST(req: NextRequest) {
     const evoInstance = await resolveSendInstance(sendPool, resolvedPhone);
     if (evoInstance) {
       // Anti-ban safety net: block interactive replies only at the DAILY ceiling
-      // (campaigns enforce the stricter hourly cap + delays separately).
+      // (campaigns enforce the stricter hourly cap + delays separately). The
+      // technical-support line is EXEMPT — it only ever replies to customers who
+      // messaged first, which WhatsApp does not treat as spam, and a 30–250/day
+      // cap would cripple a support desk.
       const rate = await checkSendAllowed(evoInstance);
-      if (!rate.allowed && rate.reason === "daily_cap") {
+      if (!isSupportSend && !rate.allowed && rate.reason === "daily_cap") {
         return NextResponse.json(
           {
             ok: false,
