@@ -2272,7 +2272,12 @@ export function CallCenterWorkspace({
                   ["whatsapp", t.filterWhatsApp],
                   ["leads", t.filterLeads],
                 ] as const
-              ).map(([value, label]) => (
+              )
+                // Sanad agents don't work WhatsApp from here — hide that filter for
+                // every Sanad agent (current and future), since they all share this
+                // brand.
+                .filter(([value]) => !(value === "whatsapp" && CALL_CENTER_BRAND === "sanad"))
+                .map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
