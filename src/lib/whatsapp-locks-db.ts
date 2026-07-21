@@ -9,6 +9,17 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 /** Seconds without a heartbeat before a lock is considered released. */
 export const LOCK_TTL_SECONDS = 45;
 
+/**
+ * Master switch for the live per-conversation lock. Set WHATSAPP_LOCKS_ENABLED=false
+ * in .env to turn the whole feature off (during testing) without touching any code —
+ * sends stop being refused, and the UI stops showing "locked by …". Default: on.
+ * NOTE: this is ONLY the one-agent-at-a-time lock. Team isolation (who can see the
+ * support line) is separate and always enforced.
+ */
+export function locksEnabled(): boolean {
+  return process.env.WHATSAPP_LOCKS_ENABLED !== "false";
+}
+
 export type LockState = {
   held: boolean;
   lockedBy: string | null;

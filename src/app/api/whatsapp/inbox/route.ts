@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, canReadSupport } from "@/lib/session";
 import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
+import { locksEnabled } from "@/lib/whatsapp-locks-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -158,7 +159,7 @@ export async function GET(request: NextRequest) {
 
     // ---- 4b) Live locks (who is viewing what right now) -----------------------
     const lockMap = new Map<string, { by: string; byName: string | null }>();
-    if (phones.length) {
+    if (locksEnabled() && phones.length) {
       const fresh = new Date(Date.now() - 45 * 1000).toISOString();
       // Tolerate the locks table not existing yet (migration not run) — locks are
       // a live convenience, never a reason to fail loading the inbox.

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSession } from "@/lib/session";
-import { acquireLock, releaseLock } from "@/lib/whatsapp-locks-db";
+import { acquireLock, releaseLock, locksEnabled } from "@/lib/whatsapp-locks-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
@@ -15,6 +15,12 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: NextRequest) {
   try {
+    // Feature off: pretend the caller always holds the lock, so no client ever
+    // shows "locked by someone else" and nothing blocks.
+    if (!locksEnabled()) {
+      return NextResponse.json({ ok: true, held: true, lockedBy: null, lockedByName: null, lockedByOther: false });
+    }
+
     const session = readSession(request);
     if (!session?.u) {
       return NextResponse.json({ ok: false, error: "not signed in" }, { status: 401 });
