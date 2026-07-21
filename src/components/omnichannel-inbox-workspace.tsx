@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AtSign,
   BadgeDollarSign,
+  Check,
   CheckCheck,
   Facebook,
   Filter,
@@ -1092,9 +1093,10 @@ export function OmnichannelInboxWorkspace({
                             {timeLabel(m.created_at, locale)}
                             {out && m.status === "sending" && <Loader2 className="h-3 w-3 animate-spin" />}
                             {out && m.status === "failed" && <span className="text-rose-200">✕</span>}
-                            {out && (m.status === "sent" || m.status === "delivered" || m.status === "read") && (
-                              <CheckCheck className={`h-3 w-3 ${m.status === "read" ? "text-sky-300" : "text-violet-200"}`} />
-                            )}
+                            {/* sent = single ✓ · delivered = ✓✓ · read = blue ✓✓ */}
+                            {out && m.status === "sent" && <Check className="h-3 w-3 text-violet-200" />}
+                            {out && m.status === "delivered" && <CheckCheck className="h-3 w-3 text-violet-200" />}
+                            {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-300" />}
                           </p>
                         </div>
                       </div>

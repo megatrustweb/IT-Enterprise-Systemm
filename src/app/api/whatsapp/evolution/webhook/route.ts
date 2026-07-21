@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { insertWhatsAppMessage, upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
+import { insertWhatsAppMessage, upsertWhatsAppConversation, updateMessageStatusByWaId } from "@/lib/whatsapp-messages-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { captureMediaInBackground, mediaDescriptorFor } from "@/lib/whatsapp-media-capture";
@@ -12,6 +12,15 @@ type EvoMessage = {
   pushName?: string;
   message?: Record<string, unknown>;
   messageTimestamp?: number | string;
+};
+
+/** Shape of a messages.update item (delivery/read receipt). */
+type StatusUpdate = {
+  keyId?: string;
+  messageId?: string;
+  key?: { id?: string };
+  status?: string;
+  update?: { status?: string };
 };
 
 function extractText(message: Record<string, unknown> | undefined): string {
@@ -32,25 +41,31 @@ function extractText(message: Record<string, unknown> | undefined): string {
 
 async function handleUpsert(instance: string, data: EvoMessage) {
   const remoteJid = String(data.key?.remoteJid || "");
-  // Ignore groups and status broadcasts.
-  if (!remoteJid || remoteJid.endsWith("@g.us") || remoteJid.includes("status@broadcast")) return;
+  // Status broadcasts are noise; drop them. Groups ARE kept now, but land in the
+  // separate Groups tab (is_group) so they never clutter the individual chats.
+  if (!remoteJid || remoteJid.includes("status@broadcast")) return;
+  const isGroup = remoteJid.endsWith("@g.us");
 
   // fromMe = the business sent it. We capture these too (a reply typed on the
   // phone, or an auto-responder) so the thread stays complete no matter where
   // the reply came from. Messages the system itself sent were already saved on
   // send with the same wa_message_id, so insertWhatsAppMessage dedups them — no
   // duplicates. The remoteJid is the CUSTOMER either way (sender for inbound,
-  // recipient for outbound).
+  // recipient for outbound); for a group it is the group id.
   const outbound = Boolean(data.key?.fromMe);
 
-  const rawPhone = remoteJid.replace(/@s\.whatsapp\.net$/i, "").replace(/@lid$/i, "");
-  const customerPhone = normalizeWhatsAppPhone(rawPhone) || rawPhone.replace(/\D/g, "");
+  const rawPhone = remoteJid.replace(/@s\.whatsapp\.net$/i, "").replace(/@lid$/i, "").replace(/@g\.us$/i, "");
+  const customerPhone = isGroup
+    ? rawPhone.replace(/\D/g, "")
+    : normalizeWhatsAppPhone(rawPhone) || rawPhone.replace(/\D/g, "");
   if (!customerPhone) return;
 
   const body = extractText(data.message).trim() || "(no text)";
   const brand = normalizeCallCenterBrand(instance);
   const nowIso = new Date().toISOString();
-  const media = mediaDescriptorFor(data.message);
+  // Skip auto-downloading group media (a busy group would fill the disk); it is
+  // still fetched on demand when an agent opens the message.
+  const media = isGroup ? mediaDescriptorFor(data.message) : mediaDescriptorFor(data.message);
 
   const result = await insertWhatsAppMessage({
     customer_phone: customerPhone,
@@ -64,6 +79,7 @@ async function handleUpsert(instance: string, data: EvoMessage) {
       source: "evolution",
       instance,
       pushName: data.pushName || null,
+      ...(isGroup ? { jid: remoteJid, jid_kind: "group" } : {}),
       // Flag replies that came from outside the system (phone / auto-responder)
       // so the UI can mark them if wanted; system sends are deduped out entirely.
       ...(outbound ? { external: true } : {}),
@@ -75,8 +91,9 @@ async function handleUpsert(instance: string, data: EvoMessage) {
   // conversation again or re-download media.
   if ((result as { duplicate?: boolean })?.duplicate) return;
 
-  // Pull the file down now — WhatsApp will not serve it forever.
-  captureMediaInBackground(instance, data.key?.id, media);
+  // Pull the file down now — WhatsApp will not serve it forever. Skip for groups
+  // (on-demand fetch keeps group media off the disk unless someone opens it).
+  if (!isGroup) captureMediaInBackground(instance, data.key?.id, media);
 
   await upsertWhatsAppConversation({
     customer_phone: customerPhone,
@@ -84,6 +101,7 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     last_message_at: nowIso,
     // Our own reply shouldn't mark the conversation unread for the team.
     incrementUnread: !outbound,
+    isGroup,
     // Carry the number through: this is what scopes the conversation to a line
     // (and keeps the Birdie Tech Support inbox separate from the sales inboxes).
     instance,
@@ -100,12 +118,31 @@ export async function POST(request: NextRequest) {
     if (!payload) return NextResponse.json({ ok: true, skipped: "no-body" });
 
     const event = String(payload.event || "").toLowerCase().replace(/_/g, ".");
+    const instance = String(payload.instance || "").trim().toLowerCase();
+    const items = Array.isArray(payload.data) ? payload.data : payload.data ? [payload.data] : [];
+
+    // Delivery receipts: WhatsApp reports when our sent message is delivered (✓✓)
+    // and read (blue). Advance the stored status so the UI can show the ticks.
+    if (event === "messages.update" || event === "messages.edit") {
+      let updated = 0;
+      for (const raw of items as StatusUpdate[]) {
+        const waId = raw.keyId || raw.key?.id || raw.messageId || null;
+        const status = raw.status || raw.update?.status || null;
+        if (waId && status) {
+          try {
+            await updateMessageStatusByWaId(String(waId), String(status));
+            updated++;
+          } catch {
+            /* best effort */
+          }
+        }
+      }
+      return NextResponse.json({ ok: true, statusUpdated: updated });
+    }
+
     if (event && event !== "messages.upsert") {
       return NextResponse.json({ ok: true, skipped: event });
     }
-
-    const instance = String(payload.instance || "").trim().toLowerCase();
-    const items = Array.isArray(payload.data) ? payload.data : payload.data ? [payload.data] : [];
 
     for (const item of items) {
       try {
