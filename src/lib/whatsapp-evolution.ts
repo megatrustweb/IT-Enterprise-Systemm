@@ -165,7 +165,9 @@ export async function setInstanceWebhook(instance: string, url: string): Promise
   const res = await evoFetch(`/webhook/set/${instance}`, {
     method: "POST",
     body: JSON.stringify({
-      webhook: { enabled: true, url, webhookByEvents: false, webhookBase64: false, events: ["MESSAGES_UPSERT"] },
+      // MESSAGES_UPSERT = new messages; MESSAGES_UPDATE = delivery/read receipts
+      // (drives the ✓✓ grey → blue ticks).
+      webhook: { enabled: true, url, webhookByEvents: false, webhookBase64: false, events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE"] },
     }),
   });
   return res.ok;

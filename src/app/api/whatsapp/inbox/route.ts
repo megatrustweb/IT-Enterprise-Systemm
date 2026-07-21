@@ -28,6 +28,8 @@ export type InboxConversation = {
   owner_name: string | null;
   line_brand: string | null;
   instance: string | null;
+  /** WhatsApp group chat — shown in the Groups tab, not the individual chats. */
+  is_group: boolean;
   /** Live viewer, if another agent currently has this conversation open. */
   locked_by: string | null;
   locked_by_name: string | null;
@@ -102,7 +104,7 @@ export async function GET(request: NextRequest) {
     let convQuery = supabase
       .from("whatsapp_conversations")
       .select(
-        "customer_phone, customer_name, last_message, last_message_at, unread_count, status, updated_at, instance",
+        "customer_phone, customer_name, last_message, last_message_at, unread_count, status, updated_at, instance, is_group",
       )
       .order("last_message_at", { ascending: false })
       .limit(limit);
@@ -198,6 +200,7 @@ export async function GET(request: NextRequest) {
         owner_name: owner?.owner_name ?? null,
         line_brand: owner?.line_brand ?? null,
         instance: (r.instance as string) ?? null,
+        is_group: Boolean(r.is_group),
       };
     });
 

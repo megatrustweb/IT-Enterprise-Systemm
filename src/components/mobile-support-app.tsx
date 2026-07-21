@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Users,
 } from "lucide-react";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
@@ -50,6 +51,7 @@ type Conversation = {
   unread_count: number;
   instance?: string | null;
   line_brand?: string | null;
+  is_group?: boolean;
   locked_by?: string | null;
   locked_by_name?: string | null;
 };
@@ -113,6 +115,7 @@ export function MobileSupportApp() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [search, setSearch] = useState("");
+  const [listTab, setListTab] = useState<"chats" | "groups">("chats");
 
   // chat
   const [active, setActive] = useState<Conversation | null>(null);
@@ -437,13 +440,17 @@ export function MobileSupportApp() {
 
   if (!me) return <LoginScreen {...{ username, setUsername, password, setPassword, loginBusy, loginError, doLogin }} />;
 
+  // Split individual chats from group chats (WhatsApp-style tabs). Search looks
+  // across whichever tab is active.
+  const inTab = conversations.filter((c) => (listTab === "groups" ? c.is_group : !c.is_group));
+  const groupCount = conversations.filter((c) => c.is_group).length;
   const filtered = search.trim()
-    ? conversations.filter(
+    ? inTab.filter(
         (c) =>
           c.phone.includes(search.replace(/\D/g, "")) ||
           (c.customer_name || "").toLowerCase().includes(search.trim().toLowerCase()),
       )
-    : conversations;
+    : inTab;
 
   if (screen === "chat" && active) {
     return (
@@ -456,7 +463,8 @@ export function MobileSupportApp() {
 
   return (
     <ListScreen
-      {...{ me, teamTitle: scopeFor(me).title, conversations: filtered, loadingList, search, setSearch, openChat, reload: loadList, doLogout }}
+      {...{ me, teamTitle: scopeFor(me).title, conversations: filtered, loadingList, search, setSearch,
+        listTab, setListTab, groupCount, openChat, reload: loadList, doLogout }}
     />
   );
 }
@@ -521,6 +529,7 @@ function LoginScreen(props: {
 function ListScreen(props: {
   me: Me; teamTitle: string; conversations: Conversation[]; loadingList: boolean;
   search: string; setSearch: (v: string) => void;
+  listTab: "chats" | "groups"; setListTab: (t: "chats" | "groups") => void; groupCount: number;
   openChat: (c: Conversation) => void; reload: () => void; doLogout: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -553,7 +562,7 @@ function ListScreen(props: {
       </header>
 
       {/* Search */}
-      <div className="bg-[#0b3d2e] px-3 pb-3">
+      <div className="bg-[#0b3d2e] px-3 pb-2">
         <div className="flex items-center gap-2 rounded-full bg-white/95 px-3 py-2">
           <Search className="h-4 w-4 text-slate-400" />
           <input
@@ -565,13 +574,30 @@ function ListScreen(props: {
         </div>
       </div>
 
+      {/* Chats / Groups tabs (like WhatsApp) */}
+      <div className="flex bg-[#0b3d2e]">
+        {(["chats", "groups"] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => props.setListTab(tab)}
+            className={`flex-1 border-b-[3px] py-2.5 text-sm font-bold transition ${
+              props.listTab === tab
+                ? "border-emerald-300 text-white"
+                : "border-transparent text-emerald-200/60"
+            }`}
+          >
+            {tab === "chats" ? "المحادثات" : `الجروبات${props.groupCount ? ` (${props.groupCount})` : ""}`}
+          </button>
+        ))}
+      </div>
+
       {/* List */}
       <div className="flex-1 overflow-y-auto bg-white">
         {props.loadingList ? (
           <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-emerald-700" /></div>
         ) : props.conversations.length === 0 ? (
           <div className="flex h-40 flex-col items-center justify-center gap-2 text-slate-400">
-            <p className="text-sm font-bold">لا توجد محادثات</p>
+            <p className="text-sm font-bold">{props.listTab === "groups" ? "لا توجد جروبات" : "لا توجد محادثات"}</p>
           </div>
         ) : (
           props.conversations.map((c) => {
@@ -585,9 +611,9 @@ function ListScreen(props: {
               >
                 <div
                   className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-black text-white"
-                  style={{ background: avatarColor(c.phone) }}
+                  style={{ background: c.is_group ? "#4a6572" : avatarColor(c.phone) }}
                 >
-                  {title.slice(0, 1).toUpperCase()}
+                  {c.is_group ? <Users className="h-6 w-6" /> : title.slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -679,7 +705,9 @@ function ChatScreen(props: {
                     {timeLabel(m.created_at)}
                     {out && m.status === "sending" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                     {out && m.status === "failed" && <span className="text-rose-500">✕</span>}
-                    {out && (m.status === "sent" || m.status === "delivered") && <Check className="h-3 w-3" />}
+                    {/* sent = single ✓ · delivered = grey ✓✓ · read = blue ✓✓ */}
+                    {out && m.status === "sent" && <Check className="h-3 w-3" />}
+                    {out && m.status === "delivered" && <CheckCheck className="h-3 w-3" />}
                     {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-500" />}
                   </p>
                 </div>
