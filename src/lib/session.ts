@@ -132,6 +132,17 @@ export function canReadSupport(session: SessionPayload | null): boolean {
   return String(session.r || "").toLowerCase() === "admin";
 }
 
+/**
+ * May this caller manage the whole Call Center (the manager dashboard, agent
+ * pause/activate, ownership reassignment)? True for an agent whose
+ * call_center_agents.role is "manager", or the system admin.
+ */
+export function canManageCallCenter(session: SessionPayload | null): boolean {
+  if (!session) return false;
+  if (String(session.ar || "").toLowerCase() === "manager") return true;
+  return String(session.r || "").toLowerCase() === "admin";
+}
+
 /** Cookie options for Set-Cookie. httpOnly keeps it out of reach of page scripts. */
 export function sessionCookieOptions(secure: boolean) {
   return {

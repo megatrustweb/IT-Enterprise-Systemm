@@ -83,6 +83,29 @@ async function evoFetch(path: string, init?: RequestInit) {
   return { ok: res.ok, status: res.status, json: json as Record<string, unknown> | null };
 }
 
+/**
+ * The subject (display name) of a WhatsApp group, straight from Evolution.
+ * Group message webhooks carry only the SENDER's pushName, never the group's
+ * own name, so the inbox falls back to the raw group id until we fetch this.
+ * Returns null when Evolution is unreachable or the group is unknown.
+ */
+export async function fetchGroupSubject(
+  instance: string,
+  groupJid: string,
+): Promise<string | null> {
+  try {
+    const jid = groupJid.includes("@") ? groupJid : `${groupJid}@g.us`;
+    const res = await evoFetch(
+      `/group/findGroupInfos/${instance}?groupJid=${encodeURIComponent(jid)}`,
+    );
+    if (!res.ok || !res.json) return null;
+    const subject = (res.json as { subject?: string }).subject;
+    return subject && subject.trim() ? subject.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** connectionStatus from the instance record (more reliable than connectionState). */
 async function fetchInstanceRecordStatus(
   instance: string,

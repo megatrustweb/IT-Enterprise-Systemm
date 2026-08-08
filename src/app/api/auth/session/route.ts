@@ -62,13 +62,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: "Supabase is not configured" }, { status: 500 });
     }
 
-    const { data: employee } = await supabase
-      .from("employees")
-      .select("id, username, full_name, job_title, password")
-      .eq("username", username)
-      .maybeSingle();
+    // Verify SERVER-SIDE against the bcrypt hash (with a plaintext fallback during
+    // the migration). The password is never compared in the browser anymore.
+    const { data: rows } = await supabase.rpc("verify_employee_login", {
+      p_username: normalized,
+      p_password: password,
+    });
+    const employee = Array.isArray(rows) && rows.length ? (rows[0] as { id: number; username: string; full_name: string; job_title: string }) : null;
 
-    if (!employee || String(employee.password || "") !== password) {
+    if (!employee) {
       // Same message either way — don't reveal whether the username exists.
       return NextResponse.json({ ok: false, error: "Invalid credentials" }, { status: 401 });
     }

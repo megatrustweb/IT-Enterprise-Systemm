@@ -405,3 +405,29 @@ export async function upsertWhatsAppConversation(params: {
     .select("*")
     .single();
 }
+
+/**
+ * Fill in a conversation's display name only when it is still blank. Used for
+ * WhatsApp groups, whose name (subject) is fetched from Evolution after the
+ * first message lands — without this a group shows as its raw numeric id.
+ */
+export async function setConversationNameIfEmpty(
+  customerPhone: string,
+  instance: string | null,
+  name: string,
+) {
+  const supabase = getSupabaseAdmin();
+  const clean = String(name || "").trim();
+  if (!supabase || !clean) return;
+  const phone =
+    normalizeWhatsAppPhone(customerPhone) || String(customerPhone || "").trim();
+  if (!phone) return;
+  const inst = String(instance || "").trim().toLowerCase() || null;
+  let q = supabase
+    .from("whatsapp_conversations")
+    .update({ customer_name: clean })
+    .eq("customer_phone", phone)
+    .is("customer_name", null);
+  q = inst ? q.eq("instance", inst) : q.is("instance", null);
+  await q;
+}

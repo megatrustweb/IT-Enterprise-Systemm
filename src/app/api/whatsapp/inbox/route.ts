@@ -33,6 +33,10 @@ export type InboxConversation = {
   /** Live viewer, if another agent currently has this conversation open. */
   locked_by: string | null;
   locked_by_name: string | null;
+  /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
+  hot_lead: boolean;
+  /** Name of the campaign this customer replied from (badge), or null. */
+  source_campaign: string | null;
 };
 
 const empty = () => NextResponse.json({ ok: true, conversations: [], count: 0 });
@@ -142,12 +146,12 @@ export async function GET(request: NextRequest) {
     // ---- 4) Ownership map -----------------------------------------------------
     const ownerMap = new Map<
       string,
-      { owner_username: string | null; owner_name: string | null; line_brand: string | null; customer_name: string | null }
+      { owner_username: string | null; owner_name: string | null; line_brand: string | null; customer_name: string | null; hot_lead: boolean; source_campaign: string | null }
     >();
     if (phones.length) {
       const { data: owners } = await supabase
         .from("customer_owners")
-        .select("customer_phone, owner_username, owner_name, line_brand, customer_name")
+        .select("customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign")
         .in("customer_phone", phones);
       for (const o of owners || []) {
         ownerMap.set(normalizeWhatsAppPhone(String(o.customer_phone || "")), {
@@ -155,6 +159,8 @@ export async function GET(request: NextRequest) {
           owner_name: o.owner_name ?? null,
           line_brand: o.line_brand ?? null,
           customer_name: o.customer_name ?? null,
+          hot_lead: Boolean((o as { hot_lead?: boolean }).hot_lead),
+          source_campaign: (o as { source_campaign?: string }).source_campaign ?? null,
         });
       }
     }
@@ -201,6 +207,8 @@ export async function GET(request: NextRequest) {
         line_brand: owner?.line_brand ?? null,
         instance: (r.instance as string) ?? null,
         is_group: Boolean(r.is_group),
+        hot_lead: owner?.hot_lead ?? false,
+        source_campaign: owner?.source_campaign ?? null,
       };
     });
 
@@ -224,9 +232,19 @@ export async function GET(request: NextRequest) {
       const teamUsernames = new Set(
         (teamAgents || []).map((a) => String((a as { username: string }).username || "").toLowerCase()),
       );
-      conversations = conversations.filter((c) =>
-        teamUsernames.has((c.owner_username || "").toLowerCase()),
-      );
+      if (team === "call_center") {
+        // The Call Center manager also needs UNASSIGNED numbers, to hand them to an
+        // agent — so keep team-owned OR unassigned (support numbers were filtered
+        // out above; moderation-owned stay excluded, since they're another team).
+        conversations = conversations.filter((c) => {
+          const owner = (c.owner_username || "").toLowerCase();
+          return !owner || teamUsernames.has(owner);
+        });
+      } else {
+        conversations = conversations.filter((c) =>
+          teamUsernames.has((c.owner_username || "").toLowerCase()),
+        );
+      }
     }
 
     return NextResponse.json({ ok: true, conversations, count: conversations.length });

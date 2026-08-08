@@ -1,15 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { MessageCircle, PhoneCall } from "lucide-react";
+import { Briefcase, MessageCircle, PhoneCall } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-type View = "whatsapp" | "calls";
+type View = "whatsapp" | "calls" | "odoo";
 
 /**
- * Lets an agent flip between their two workspaces:
- *   💬 WhatsApp inbox  ⟷  📞 Calls (call-center)
- * `callsPath` differs per region (Sanad EGY vs Birdie KSA).
+ * Lets an agent flip between their workspaces:
+ *   💬 WhatsApp inbox  ⟷  📞 Calls (call-center)  ⟷  🗂️ Odoo (their own CRM)
+ * `callsPath` differs per region (Sanad EGY vs Birdie KSA vs Melsya).
  */
 export function AgentViewSwitcher({
   current,
@@ -23,13 +23,20 @@ export function AgentViewSwitcher({
   const isAr = language === "ar";
 
   function go(view: View) {
-    const target = view === "calls" ? callsPath : "/dashboard/agent-desk";
-    if (view !== current) router.push(target);
+    if (view === current) return;
+    const target =
+      view === "calls"
+        ? callsPath
+        : view === "odoo"
+          ? "/dashboard/agent-crm"
+          : "/dashboard/agent-desk";
+    router.push(target);
   }
 
   const items: { key: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { key: "whatsapp", label: isAr ? "واتساب" : "WhatsApp", icon: MessageCircle },
     { key: "calls", label: isAr ? "المكالمات" : "Calls", icon: PhoneCall },
+    { key: "odoo", label: isAr ? "أودو (حسابي)" : "Odoo (mine)", icon: Briefcase },
   ];
 
   return (

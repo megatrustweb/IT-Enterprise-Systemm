@@ -35,6 +35,8 @@ export type PushPayload = {
   url?: string;
   /** Groups notifications for the same chat so they collapse instead of stacking. */
   tag?: string;
+  /** "call" makes the service worker alert it like an incoming call (vibrate, sticky). */
+  kind?: "message" | "call";
 };
 
 /** Send one payload to a set of subscriptions; prune the ones WhatsApp/FCM rejects. */

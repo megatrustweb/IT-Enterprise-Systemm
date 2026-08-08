@@ -109,13 +109,17 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Fetch the NEWEST 500 messages (descending), then reverse for display.
+    // A busy WhatsApp group can hold thousands of messages; ordering ascending
+    // and capping at 500 would return the OLDEST 500 and hide every recent one
+    // (the thread would freeze months in the past). Descending keeps it live.
     let query = supabase
       .from("whatsapp_messages")
       .select(
         "id, customer_phone, body, created_at, conversation_id, direction, status, wa_message_id, raw_payload",
       )
       .or(orFilter)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(500);
     if (brand) {
       query = query.eq("raw_payload->>brand", brand);
@@ -137,6 +141,9 @@ export async function GET(req: NextRequest) {
     } else if (!supportAllowed) {
       messages = messages.filter((m) => !isSupportInstance(instanceOf(m)));
     }
+
+    // DB gave us newest-first; flip to chronological order for the thread UI.
+    messages.reverse();
 
     return NextResponse.json({
       ok: true,

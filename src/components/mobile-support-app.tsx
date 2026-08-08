@@ -10,16 +10,20 @@
  * per-conversation lock apply here exactly as they do on desktop.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   ArrowRight,
+  Bell,
   Check,
   CheckCheck,
+  Contact,
   Loader2,
   Lock,
   LogOut,
   Paperclip,
+  Phone,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -28,6 +32,8 @@ import {
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
+import { InboundCallReceiver, sipExtensionForUsername } from "@/components/inbound-call-receiver";
+import { normalizeSupportSaudiDial } from "@/lib/support-dial";
 
 const SUPPORT_TEAM = "birdie_support";
 
@@ -93,6 +99,41 @@ function timeLabel(iso: string | null): string {
   return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "2-digit" });
 }
 
+/** Stable per-day key for grouping messages under date separators. */
+function dayKey(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toDateString();
+}
+
+/** WhatsApp-style date chip: اليوم / أمس / full date. */
+function dayLabel(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "اليوم";
+  const yst = new Date(now);
+  yst.setDate(now.getDate() - 1);
+  if (d.toDateString() === yst.toDateString()) return "أمس";
+  return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "long", year: "numeric" });
+}
+
+/** Make URLs in a message (e.g. a shared location's Maps link) clickable. */
+function linkify(text: string) {
+  return String(text || "")
+    .split(/(https?:\/\/[^\s]+)/g)
+    .map((part, i) =>
+      /^https?:\/\//.test(part) ? (
+        <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-bold text-sky-600 underline break-all">
+          {part}
+        </a>
+      ) : (
+        <span key={i}>{part}</span>
+      ),
+    );
+}
+
 /** VAPID public key (base64url) → the Uint8Array the Push API wants. */
 function urlBase64ToUint8Array(base64: string): Uint8Array {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -153,6 +194,9 @@ export function MobileSupportApp() {
   const [loadingList, setLoadingList] = useState(true);
   const [search, setSearch] = useState("");
   const [listTab, setListTab] = useState<"chats" | "groups">("chats");
+  // Notification permission state, so we can show an "enable" prompt (Android
+  // Chrome only shows the permission dialog on a user tap, not on load).
+  const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
 
   // chat
   const [active, setActive] = useState<Conversation | null>(null);
@@ -176,12 +220,25 @@ export function MobileSupportApp() {
     }
   }, []);
 
-  // Once signed in, ask for notification permission and subscribe to Web Push so
-  // the server can alert this device to new messages even when the app is closed.
+  // Reflect the current permission, and if it's ALREADY granted just (re)subscribe
+  // silently. If it's "default" we can't prompt without a tap — the banner does that.
   useEffect(() => {
     if (!me) return;
-    void subscribeToPush();
+    if (typeof Notification === "undefined") {
+      setNotifState("unsupported");
+      return;
+    }
+    setNotifState(Notification.permission as "default" | "granted" | "denied");
+    if (Notification.permission === "granted") void subscribeToPush();
   }, [me]);
+
+  // Triggered by the "enable notifications" button (a real user gesture).
+  async function enableNotifications() {
+    await subscribeToPush();
+    if (typeof Notification !== "undefined") {
+      setNotifState(Notification.permission as "default" | "granted" | "denied");
+    }
+  }
 
   /* --------------------------------- auth --------------------------------- */
 
@@ -335,6 +392,16 @@ export function MobileSupportApp() {
     setSendError("");
     setLock(null);
     setConversations((prev) => prev.map((x) => (x.phone === c.phone ? { ...x, unread_count: 0 } : x)));
+    // Mark "seen": clears the unread badge everywhere (app + desktop stay in sync)
+    // and sends the blue ✓✓ read receipt to the customer — like WhatsApp + Web.
+    void fetch("/api/whatsapp/mark-read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phone: c.phone,
+        brand: me && scopeFor(me).isSupport ? SUPPORT_TEAM : c.line_brand || me?.brand || undefined,
+      }),
+    }).catch(() => null);
     void loadThread(c.phone);
     void callLock(c.phone, c.instance || "", "acquire").then((r) => {
       if (activePhoneRef.current === c.phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
@@ -486,11 +553,111 @@ export function MobileSupportApp() {
     }
   }
 
+  /* ------------------------------ new chat ------------------------------ */
+
+  // Start a chat with a number that isn't in the list yet (or open it if it is).
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [contactsSupported, setContactsSupported] = useState(false);
+  useEffect(() => {
+    setContactsSupported(
+      typeof navigator !== "undefined" &&
+        "contacts" in navigator &&
+        typeof (navigator as unknown as { contacts?: { select?: unknown } }).contacts?.select === "function",
+    );
+  }, []);
+
+  function startChatWith(rawPhone: string, name?: string) {
+    const phone = String(rawPhone || "").replace(/\D/g, "");
+    if (phone.length < 8) return;
+    setNewChatOpen(false);
+    const existing = conversations.find((c) => c.phone.replace(/\D/g, "") === phone);
+    if (existing) {
+      openChat(existing);
+      return;
+    }
+    openChat({
+      phone,
+      customer_name: name?.trim() || null,
+      last_message: "",
+      last_message_at: new Date().toISOString(),
+      unread_count: 0,
+      instance: null,
+      line_brand: me?.brand || null,
+      is_group: false,
+      locked_by: null,
+      locked_by_name: null,
+    });
+  }
+
+  // Pull selected contacts (name + number) from the device — Contact Picker API.
+  // The web can only read what the user PICKS, never the whole address book.
+  async function pickContacts(): Promise<{ name: string; tel: string }[]> {
+    try {
+      const c = (
+        navigator as unknown as {
+          contacts?: {
+            select?: (props: string[], opts: { multiple: boolean }) => Promise<Array<{ name?: string[]; tel?: string[] }>>;
+          };
+        }
+      ).contacts;
+      if (!c?.select) return [];
+      const selected = await c.select(["name", "tel"], { multiple: true });
+      return selected
+        .map((s) => ({ name: (s.name?.[0] || "").trim(), tel: (s.tel?.[0] || "").replace(/[^\d+]/g, "") }))
+        .filter((x) => x.tel);
+    } catch {
+      return [];
+    }
+  }
+
+  /* ------------------------------- calling ------------------------------ */
+
+  // Feed the SIP engine (InboundCallReceiver) the signed-in agent, so it
+  // registers THIS user's call-center extension for making/receiving calls.
+  useEffect(() => {
+    if (!me) return;
+    try {
+      localStorage.setItem("ops_matrix_username", me.username.toLowerCase());
+      if (me.brand) localStorage.setItem("ops_matrix_brand", me.brand);
+    } catch {
+      /* ignore */
+    }
+  }, [me]);
+
+  // Only offer the Call button once the agent's extension is actually registered.
+  const [canCall, setCanCall] = useState(false);
+  useEffect(() => {
+    const onStatus = (e: Event) => {
+      const d = (e as CustomEvent<{ registered?: boolean }>).detail;
+      setCanCall(Boolean(d?.registered));
+    };
+    window.addEventListener("ops:sip-registration-status", onStatus);
+    return () => window.removeEventListener("ops:sip-registration-status", onStatus);
+  }, []);
+
+  function callCustomer(phone: string, name?: string | null) {
+    let ext = String(phone || "").replace(/\D/g, "");
+    if (!ext) return;
+    // Conversations store Egyptian numbers international ("20…"), which the dialer
+    // forwards as-is (no outbound route) so the PBX drops the call. The PBX routes
+    // Egyptian calls as "8" + the local number, so swap the leading country-code
+    // "2" for the "8" prefix right here — the site's main dial settings stay as they
+    // are (this affects the app only), so nothing else is disrupted.
+    if (ext.startsWith("20")) {
+      ext = `8${ext.slice(1)}`; // Egypt: 20XXXXXXXXXX -> 80XXXXXXXXXX
+    } else if (ext.startsWith("966") || ext.startsWith("05")) {
+      // KSA technical support: the gateway wants 00 + subscriber, so drop the
+      // 966 country code (or the local trunk 0) and prefix 00.
+      ext = normalizeSupportSaudiDial(ext); // 966XXXXXXXXX / 05XXXXXXXX -> 00XXXXXXXXX
+    }
+    window.dispatchEvent(new CustomEvent("ops:sip-outbound-call", { detail: { ext, name: name || ext } }));
+  }
+
   /* ------------------------------- rendering ------------------------------ */
 
   if (booting) {
     return (
-      <div className="flex h-[100dvh] items-center justify-center bg-[#0b3d2e]">
+      <div className="flex h-[100dvh] items-center justify-center bg-[#0f2c52]">
         <Loader2 className="h-8 w-8 animate-spin text-white/80" />
       </div>
     );
@@ -510,20 +677,34 @@ export function MobileSupportApp() {
       )
     : inTab;
 
-  if (screen === "chat" && active) {
-    return (
-      <ChatScreen
-        {...{ active, messages, loadingThread, composer, setComposer, attachment, setAttachment, sending, sendError,
-          lock, lockedByOther, threadRef, fileRef, send, sendVoiceNote, closeChat }}
-      />
-    );
-  }
-
-  return (
+  const screenEl = newChatOpen ? (
+    <NewChatScreen
+      {...{ contactsSupported, conversations, pickContacts, startChatWith, onClose: () => setNewChatOpen(false) }}
+    />
+  ) : screen === "chat" && active ? (
+    <ChatScreen
+      {...{ active, messages, loadingThread, composer, setComposer, attachment, setAttachment, sending, sendError,
+        lock, lockedByOther, threadRef, fileRef, send, sendVoiceNote, closeChat, canCall,
+        onCall: () => callCustomer(active.phone, active.customer_name) }}
+    />
+  ) : (
     <ListScreen
       {...{ me, teamTitle: scopeFor(me).title, conversations: filtered, loadingList, search, setSearch,
-        listTab, setListTab, groupCount, openChat, reload: loadList, doLogout }}
+        listTab, setListTab, groupCount, notifState, enableNotifications, openChat, reload: loadList, doLogout,
+        onNewChat: () => setNewChatOpen(true) }}
     />
+  );
+
+  return (
+    <>
+      {/* SIP engine — registers this agent's extension and handles inbound +
+          outbound call-center calls. Kept mounted across every screen so a call
+          survives navigation. Only for users who actually have a call extension. */}
+      {sipExtensionForUsername(me.username) && (
+        <InboundCallReceiver showPanel incomingEnabled inboundModalVariant="dark" />
+      )}
+      {screenEl}
+    </>
   );
 }
 
@@ -535,13 +716,13 @@ function LoginScreen(props: {
   loginBusy: boolean; loginError: string; doLogin: (e: React.FormEvent) => void;
 }) {
   return (
-    <div dir="rtl" className="flex min-h-[100dvh] flex-col items-center justify-center bg-gradient-to-b from-[#0b3d2e] to-[#08281f] px-6 text-white">
+    <div dir="rtl" className="flex min-h-[100dvh] flex-col items-center justify-center bg-gradient-to-b from-[#0f2c52] to-[#0a1f3c] px-6 text-white">
       <div className="mb-8 flex flex-col items-center gap-3">
         <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-white p-3 shadow-2xl">
           <Image src="/mega-trust-logo.png" alt="MegaTrust" width={80} height={80} className="object-contain" />
         </div>
-        <h1 className="text-2xl font-black tracking-tight">ميجا تراست</h1>
-        <p className="text-sm font-medium text-emerald-200/80">سجّل الدخول لمتابعة محادثاتك</p>
+        <h1 dir="ltr" className="text-3xl font-black tracking-tight">Mega <span className="text-[#c9a24b]">Chat</span></h1>
+        <p className="text-sm font-medium text-blue-200/80">سجّل الدخول لمتابعة محادثاتك</p>
       </div>
 
       <form onSubmit={props.doLogin} className="w-full max-w-sm space-y-3">
@@ -552,7 +733,7 @@ function LoginScreen(props: {
           autoCapitalize="none"
           autoCorrect="off"
           dir="ltr"
-          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-emerald-300"
+          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-[#c9a24b]"
         />
         <input
           value={props.password}
@@ -560,7 +741,7 @@ function LoginScreen(props: {
           type="password"
           placeholder="كلمة المرور"
           dir="ltr"
-          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-emerald-300"
+          className="w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-center text-sm font-bold text-white placeholder:text-white/50 outline-none focus:border-[#c9a24b]"
         />
         {props.loginError && (
           <p className="rounded-xl bg-rose-500/20 px-3 py-2 text-center text-xs font-bold text-rose-200">{props.loginError}</p>
@@ -568,16 +749,17 @@ function LoginScreen(props: {
         <button
           type="submit"
           disabled={props.loginBusy}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3.5 text-sm font-black text-white shadow-lg transition active:scale-[0.98] disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#c9a24b] px-4 py-3.5 text-sm font-black text-[#0f2c52] shadow-lg transition active:scale-[0.98] disabled:opacity-60"
         >
           {props.loginBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           دخول
         </button>
       </form>
 
-      <p className="mt-10 text-center text-[11px] font-semibold text-emerald-200/50">
-        تطبيق خاص — ملك شركة ميجا تراست © {new Date().getFullYear()}
-      </p>
+      <div className="mt-10 text-center leading-relaxed">
+        <p className="text-[11px] font-semibold text-blue-200/50">تطبيق — خاص بمجموعة ميجا تراست جروب</p>
+        <p className="mt-1 text-[11px] font-bold text-[#c9a24b]">تصميم وتنفيذ م / أحمد عشرى</p>
+      </div>
     </div>
   );
 }
@@ -588,19 +770,21 @@ function ListScreen(props: {
   me: Me; teamTitle: string; conversations: Conversation[]; loadingList: boolean;
   search: string; setSearch: (v: string) => void;
   listTab: "chats" | "groups"; setListTab: (t: "chats" | "groups") => void; groupCount: number;
+  notifState: "default" | "granted" | "denied" | "unsupported"; enableNotifications: () => void;
   openChat: (c: Conversation) => void; reload: () => void; doLogout: () => void;
+  onNewChat: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
-    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
+    <div dir="rtl" className="relative flex h-[100dvh] flex-col bg-[#efeae2]">
       {/* Header */}
-      <header className="flex items-center gap-3 bg-[#0b3d2e] px-4 pb-3 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
+      <header className="flex items-center gap-3 bg-[#0f2c52] px-4 pb-3 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white p-1">
           <Image src="/mega-trust-logo.png" alt="" width={28} height={28} className="object-contain" />
         </div>
         <div className="flex-1">
-          <h1 className="text-base font-black leading-tight">ميجا تراست — {props.teamTitle}</h1>
-          <p className="text-[11px] font-medium text-emerald-200/70">{props.me.displayName}</p>
+          <h1 className="text-base font-black leading-tight"><span dir="ltr">Mega Chat</span> — {props.teamTitle}</h1>
+          <p className="text-[11px] font-medium text-blue-200/70">{props.me.displayName}</p>
         </div>
         <button onClick={props.reload} className="rounded-full p-2 active:bg-white/10" aria-label="تحديث">
           <RefreshCw className="h-5 w-5" />
@@ -610,7 +794,14 @@ function ListScreen(props: {
             <LogOut className="h-5 w-5" />
           </button>
           {menuOpen && (
-            <div className="absolute end-0 top-11 z-10 w-40 overflow-hidden rounded-xl bg-white text-slate-800 shadow-xl">
+            <div className="absolute end-0 top-11 z-10 w-52 overflow-hidden rounded-xl bg-white text-slate-800 shadow-xl">
+              <button
+                onClick={() => { setMenuOpen(false); props.enableNotifications(); }}
+                className="flex w-full items-center gap-2 border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#0f2c52] active:bg-blue-50"
+              >
+                <Bell className="h-4 w-4" />
+                {props.notifState === "granted" ? "الإشعارات مفعّلة ✓" : "تفعيل الإشعارات"}
+              </button>
               <button onClick={props.doLogout} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-bold text-rose-600 active:bg-rose-50">
                 <LogOut className="h-4 w-4" />تسجيل الخروج
               </button>
@@ -620,7 +811,7 @@ function ListScreen(props: {
       </header>
 
       {/* Search */}
-      <div className="bg-[#0b3d2e] px-3 pb-2">
+      <div className="bg-[#0f2c52] px-3 pb-2">
         <div className="flex items-center gap-2 rounded-full bg-white/95 px-3 py-2">
           <Search className="h-4 w-4 text-slate-400" />
           <input
@@ -633,15 +824,15 @@ function ListScreen(props: {
       </div>
 
       {/* Chats / Groups tabs (like WhatsApp) */}
-      <div className="flex bg-[#0b3d2e]">
+      <div className="flex bg-[#0f2c52]">
         {(["chats", "groups"] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => props.setListTab(tab)}
             className={`flex-1 border-b-[3px] py-2.5 text-sm font-bold transition ${
               props.listTab === tab
-                ? "border-emerald-300 text-white"
-                : "border-transparent text-emerald-200/60"
+                ? "border-[#c9a24b] text-white"
+                : "border-transparent text-blue-200/60"
             }`}
           >
             {tab === "chats" ? "المحادثات" : `الجروبات${props.groupCount ? ` (${props.groupCount})` : ""}`}
@@ -649,10 +840,28 @@ function ListScreen(props: {
         ))}
       </div>
 
+      {/* Enable-notifications banner — Android shows the permission dialog only on a tap. */}
+      {(props.notifState === "default" || props.notifState === "denied") && (
+        <button
+          onClick={props.enableNotifications}
+          className="flex w-full items-center gap-2 bg-blue-50 px-4 py-2.5 text-start active:bg-blue-100"
+        >
+          <Bell className="h-4 w-4 shrink-0 text-[#c9a24b]" />
+          <span className="flex-1 text-xs font-bold text-[#0f2c52]">
+            {props.notifState === "denied"
+              ? "الإشعارات مرفوضة — فعّلها من إعدادات المتصفح/التطبيق"
+              : "فعّل الإشعارات عشان توصلك الرسايل والتطبيق مقفول"}
+          </span>
+          {props.notifState === "default" && (
+            <span className="rounded-full bg-[#c9a24b] px-3 py-1 text-[11px] font-black text-[#0f2c52]">تفعيل</span>
+          )}
+        </button>
+      )}
+
       {/* List */}
       <div className="flex-1 overflow-y-auto bg-white">
         {props.loadingList ? (
-          <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-emerald-700" /></div>
+          <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[#0f2c52]" /></div>
         ) : props.conversations.length === 0 ? (
           <div className="flex h-40 flex-col items-center justify-center gap-2 text-slate-400">
             <p className="text-sm font-bold">{props.listTab === "groups" ? "لا توجد جروبات" : "لا توجد محادثات"}</p>
@@ -682,7 +891,7 @@ function ListScreen(props: {
                     <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-500">{c.last_message}</p>
                     {busy && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
                     {c.unread_count > 0 && (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-black text-white">
+                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c9a24b] px-1.5 text-[11px] font-black text-[#0f2c52]">
                         {c.unread_count}
                       </span>
                     )}
@@ -693,6 +902,16 @@ function ListScreen(props: {
           })
         )}
       </div>
+
+      {/* New-chat FAB (like WhatsApp) — start a chat with any number. */}
+      <button
+        onClick={props.onNewChat}
+        className="absolute bottom-16 end-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#c9a24b] text-[#0f2c52] shadow-lg transition active:scale-95"
+        style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+        aria-label="محادثة جديدة"
+      >
+        <Plus className="h-7 w-7" strokeWidth={2.6} />
+      </button>
 
       <footer className="bg-[#efeae2] py-2 text-center text-[10px] font-bold text-slate-400">
         ملك شركة ميجا تراست © {new Date().getFullYear()}
@@ -711,13 +930,14 @@ function ChatScreen(props: {
   lock: { held: boolean; byName: string | null } | null; lockedByOther: boolean;
   threadRef: React.RefObject<HTMLDivElement | null>; fileRef: React.RefObject<HTMLInputElement | null>;
   send: () => void; sendVoiceNote: (base64: string, mime: string) => Promise<void>; closeChat: () => void;
+  canCall: boolean; onCall: () => void;
 }) {
   const { active } = props;
   const title = active.customer_name || active.phone;
   return (
     <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
       {/* Header */}
-      <header className="flex items-center gap-2 bg-[#0b3d2e] px-2 pb-2 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 8px)" }}>
+      <header className="flex items-center gap-2 bg-[#0f2c52] px-2 pb-2 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 8px)" }}>
         <button onClick={props.closeChat} className="rounded-full p-2 active:bg-white/10" aria-label="رجوع">
           <ArrowRight className="h-5 w-5" />
         </button>
@@ -726,8 +946,14 @@ function ChatScreen(props: {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold" dir="ltr">{title}</p>
-          <p className="truncate text-[11px] font-medium text-emerald-200/70" dir="ltr">{active.phone}</p>
+          <p className="truncate text-[11px] font-medium text-blue-200/70" dir="ltr">{active.phone}</p>
         </div>
+        {/* Call the customer via the call-center line (WebRTC) — like WhatsApp's call icon. */}
+        {props.canCall && !active.is_group && (
+          <button onClick={props.onCall} className="rounded-full p-2 active:bg-white/10" aria-label="اتصال">
+            <Phone className="h-5 w-5" />
+          </button>
+        )}
       </header>
 
       {/* Thread */}
@@ -737,15 +963,23 @@ function ChatScreen(props: {
         style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 39h40M39 0v40' stroke='%23d9d2c7' stroke-width='.5' opacity='.4'/%3E%3C/svg%3E\")" }}
       >
         {props.loadingThread && props.messages.length === 0 ? (
-          <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-emerald-700" /></div>
+          <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[#0f2c52]" /></div>
         ) : (
-          props.messages.map((m) => {
+          props.messages.map((m, idx) => {
             const out = String(m.direction || "").toLowerCase() !== "inbound";
             const hasMedia = Boolean(m.raw_payload?.media);
             const isPlaceholder = /^\[.+\]$/.test((m.body || "").trim());
+            const prev = props.messages[idx - 1];
+            const showDate = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
             return (
-              <div key={m.id} className={`flex ${out ? "justify-start" : "justify-end"}`}>
-                <div className={`max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm ${out ? "rounded-tr-sm bg-[#d9fdd3]" : "rounded-tl-sm bg-white"}`}>
+              <Fragment key={m.id}>
+                {showDate && (
+                  <div className="my-2 flex justify-center">
+                    <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-bold text-slate-500 shadow-sm">{dayLabel(m.created_at)}</span>
+                  </div>
+                )}
+                <div className={`flex ${out ? "justify-start" : "justify-end"}`}>
+                <div className={`max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm ${out ? "rounded-tr-sm bg-[#dbe7fb]" : "rounded-tl-sm bg-white"}`}>
                   {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
                     <audio controls src={m.raw_payload.media_data_url} className="h-9 max-w-[210px]" />
                   ) : hasMedia ? (
@@ -757,9 +991,9 @@ function ChatScreen(props: {
                       isAr
                     />
                   ) : (
-                    <p className="whitespace-pre-wrap break-words text-[14.5px] font-medium leading-6 text-slate-800">{m.body}</p>
+                    <p className="whitespace-pre-wrap break-words text-[14.5px] font-medium leading-6 text-slate-800">{linkify(m.body)}</p>
                   )}
-                  <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-emerald-700/70" : "text-slate-400"}`}>
+                  <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-[#0f2c52]/70" : "text-slate-400"}`}>
                     {timeLabel(m.created_at)}
                     {out && m.status === "sending" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                     {out && m.status === "failed" && <span className="text-rose-500">✕</span>}
@@ -769,7 +1003,8 @@ function ChatScreen(props: {
                     {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-500" />}
                   </p>
                 </div>
-              </div>
+                </div>
+              </Fragment>
             );
           })
         )}
@@ -788,7 +1023,7 @@ function ChatScreen(props: {
         )}
         {props.attachment && (
           <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-white px-2.5 py-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-100 text-[9px] font-black text-emerald-700">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-100 text-[9px] font-black text-[#0f2c52]">
               {props.attachment.mimeType.startsWith("image/") ? "IMG" : props.attachment.mimeType.startsWith("video/") ? "VID" : "FILE"}
             </div>
             <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-700">{props.attachment.filename}</span>
@@ -837,11 +1072,150 @@ function ChatScreen(props: {
           <button
             onClick={props.send}
             disabled={props.sending || props.lockedByOther || (!props.composer.trim() && !props.attachment)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md transition active:scale-95 disabled:opacity-40"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#c9a24b] text-[#0f2c52] shadow-md transition active:scale-95 disabled:opacity-40"
             aria-label="إرسال"
           >
             {props.sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================= New-chat screen ============================= */
+
+function NewChatScreen(props: {
+  contactsSupported: boolean;
+  conversations: Conversation[];
+  pickContacts: () => Promise<{ name: string; tel: string }[]>;
+  startChatWith: (phone: string, name?: string) => void;
+  onClose: () => void;
+}) {
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [picked, setPicked] = useState<{ name: string; tel: string }[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [q, setQ] = useState("");
+
+  async function doPick() {
+    setPicking(true);
+    try {
+      setPicked(await props.pickContacts());
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  const existing = props.conversations
+    .filter((c) => !c.is_group)
+    .filter((c) =>
+      !q.trim()
+        ? true
+        : c.phone.includes(q.replace(/\D/g, "")) || (c.customer_name || "").toLowerCase().includes(q.trim().toLowerCase()),
+    );
+
+  return (
+    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
+      <header className="flex items-center gap-3 bg-[#0f2c52] px-3 pb-3 text-white" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
+        <button onClick={props.onClose} className="rounded-full p-2 active:bg-white/10" aria-label="رجوع"><ArrowRight className="h-5 w-5" /></button>
+        <h1 className="text-base font-black">محادثة جديدة</h1>
+      </header>
+
+      <div className="flex-1 overflow-y-auto">
+        {/* Manual number */}
+        <div className="bg-white p-4">
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-black text-slate-500">رقم الواتساب (بمفتاح الدولة)</span>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, ""))}
+              placeholder="2010xxxxxxxx"
+              dir="ltr"
+              inputMode="tel"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-center font-mono text-sm font-bold text-slate-800 outline-none focus:border-[#c9a24b]"
+            />
+          </label>
+          <label className="mt-2 block">
+            <span className="mb-1 block text-[11px] font-black text-slate-500">الاسم (اختياري)</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="اسم العميل"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-bold text-slate-800 outline-none focus:border-[#c9a24b]"
+            />
+          </label>
+          <button
+            onClick={() => props.startChatWith(phone, name)}
+            disabled={phone.replace(/\D/g, "").length < 8}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#c9a24b] py-3 text-sm font-black text-[#0f2c52] transition active:scale-[0.98] disabled:opacity-40"
+          >
+            <Send className="h-4 w-4" /> ابدأ المحادثة
+          </button>
+
+          {props.contactsSupported && (
+            <button
+              onClick={doPick}
+              disabled={picking}
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-[#0f2c52]/20 py-3 text-sm font-bold text-[#0f2c52] active:bg-blue-50 disabled:opacity-50"
+            >
+              {picking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Contact className="h-4 w-4" />} اختر من جهات الاتصال
+            </button>
+          )}
+          {!props.contactsSupported && (
+            <p className="mt-2 text-center text-[11px] font-semibold text-slate-400">
+              اكتب الرقم يدوياً — قراءة جهات الاتصال متاحة على متصفح Chrome
+            </p>
+          )}
+        </div>
+
+        {/* Picked contacts */}
+        {picked.length > 0 && (
+          <div className="mt-2 bg-white">
+            <p className="px-4 pt-3 text-[11px] font-black text-slate-400">من جهات الاتصال</p>
+            {picked.map((c, i) => (
+              <button
+                key={`${c.tel}-${i}`}
+                onClick={() => props.startChatWith(c.tel, c.name)}
+                className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-start active:bg-slate-50"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-black text-white" style={{ background: avatarColor(c.tel) }}>
+                  {(c.name || c.tel).slice(0, 1).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-bold text-slate-900">{c.name || c.tel}</p>
+                  <p className="truncate text-[12px] text-slate-400" dir="ltr">{c.tel}</p>
+                </span>
+                <Phone className="h-4 w-4 shrink-0 text-[#c9a24b]" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Existing conversations — quick jump */}
+        <div className="mt-2 bg-white">
+          <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث في المحادثات" className="flex-1 bg-transparent py-1 text-sm font-semibold text-slate-700 outline-none" />
+          </div>
+          {existing.map((c) => {
+            const title = c.customer_name || c.phone;
+            return (
+              <button
+                key={c.phone}
+                onClick={() => props.startChatWith(c.phone, c.customer_name || undefined)}
+                className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-start active:bg-slate-50"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-black text-white" style={{ background: avatarColor(c.phone) }}>
+                  {title.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-bold text-slate-900">{title}</p>
+                  <p className="truncate text-[12px] text-slate-400" dir="ltr">{c.phone}</p>
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
