@@ -51,6 +51,16 @@ const modules: DepartmentModule[] = [
       en: "Technical-support chats on the dedicated Saudi number — visible to the support team only, isolated from every other line.",
     },
   },
+  {
+    href: "/dashboard/call-center/manager",
+    badge: "CALL CENTER MANAGER",
+    icon: "monitoring",
+    title: { ar: "لوحة مدير الكول سنتر", en: "Call Center Manager" },
+    description: {
+      ar: "لوحة المدير الشاملة — مؤشرات الأداء، اللوحة المباشرة، سجل المكالمات، التسجيلات، إدارة الأجنت، وتحكّم الواتساب في مكان واحد.",
+      en: "The all-in-one manager dashboard — KPIs, live board, call log, recordings, agent management, and WhatsApp control in one place.",
+    },
+  },
 ];
 
 export default function OmnichannelSectionPage() {

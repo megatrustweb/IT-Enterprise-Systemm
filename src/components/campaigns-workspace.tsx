@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
+  Calculator,
   Eye,
   Loader2,
   Megaphone,
@@ -13,7 +14,8 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-type Brand = "sanad" | "birdie" | "uae";
+// Campaigns run on the official product numbers only (KSA). Sanad (charity) is excluded.
+type Brand = "birdie" | "melsya";
 
 type Campaign = {
   id: string;
@@ -27,7 +29,12 @@ type Campaign = {
   created_at?: string;
 };
 
-const brandLabel: Record<string, string> = { sanad: "🇪🇬 Sanad", birdie: "🇸🇦 Birdie", uae: "🇦🇪 UAE" };
+const brandLabel: Record<string, string> = { birdie: "🇸🇦 Birdie", melsya: "🇸🇦 Melsya", sanad: "🇪🇬 Sanad", uae: "🇦🇪 UAE" };
+
+type Estimate = {
+  total: number; newCount: number; existingCount: number;
+  rateUsd: number; market: string; costUsd: number; costEgp: number; costSar: number;
+};
 
 export function CampaignsWorkspace() {
   const { language } = useLanguage();
@@ -35,8 +42,11 @@ export function CampaignsWorkspace() {
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
   const [name, setName] = useState("");
-  const [brand, setBrand] = useState<Brand>("sanad");
-  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق سند.");
+  const [brand, setBrand] = useState<Brand>("birdie");
+  const [strategy, setStrategy] = useState<"session_first" | "template_all">("session_first");
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق المبيعات.");
   const [recipientsText, setRecipientsText] = useState("");
   const [preview, setPreview] = useState<{ totalVariations: number; samples: string[] } | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -94,6 +104,32 @@ export function CampaignsWorkspace() {
     return () => window.clearInterval(timer);
   }, [loadCampaigns]);
 
+  // Live cost estimate at Meta's per-market rate (debounced) whenever the audience,
+  // line, or strategy changes.
+  useEffect(() => {
+    const phones = recipientsText
+      .split("\n")
+      .map((l) => l.split(/[,\t]/)[0].trim())
+      .filter(Boolean);
+    if (!phones.length) {
+      setEstimate(null);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setEstimating(true);
+      fetch("/api/whatsapp/campaign/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brand, recipients: phones, strategy }),
+      })
+        .then((r) => r.json())
+        .then((j) => { if (j.ok) setEstimate(j); })
+        .catch(() => {})
+        .finally(() => setEstimating(false));
+    }, 600);
+    return () => window.clearTimeout(handle);
+  }, [recipientsText, brand, strategy]);
+
   async function doPreview() {
     setPreviewing(true);
     try {
@@ -134,8 +170,8 @@ export function CampaignsWorkspace() {
       const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
       const payload =
         sendMode === "template"
-          ? { name: name.trim(), brand, createdBy: username, recipients, templateName, templateLang }
-          : { name: name.trim(), brand, template, createdBy: username, recipients };
+          ? { name: name.trim(), brand, createdBy: username, recipients, templateName, templateLang, strategy }
+          : { name: name.trim(), brand, template, createdBy: username, recipients, strategy };
       const res = await fetch("/api/whatsapp/campaign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -198,9 +234,8 @@ export function CampaignsWorkspace() {
                   onChange={(e) => setBrand(e.target.value as Brand)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
-                  <option value="sanad">🇪🇬 Sanad</option>
                   <option value="birdie">🇸🇦 Birdie</option>
-                  <option value="uae">🇦🇪 UAE</option>
+                  <option value="melsya">🇸🇦 Melsya</option>
                 </select>
               </label>
             </div>
@@ -310,6 +345,66 @@ export function CampaignsWorkspace() {
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
               />
             </label>
+
+            {/* Strategy */}
+            <div>
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("استراتيجية الإرسال", "Sending strategy")}</span>
+              <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setStrategy("session_first")}
+                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "session_first" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+                >
+                  {t("الأرخص — القدامى مجانًا", "Cheapest — warm free")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStrategy("template_all")}
+                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "template_all" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+                >
+                  {t("قالب للكل — أوسع وصول", "Template all — max reach")}
+                </button>
+              </div>
+            </div>
+
+            {/* Live cost estimate (Meta rate for today) */}
+            <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-violet-700">
+                  <Calculator className="h-4 w-4" />{t("تكلفة الحملة التقديرية", "Estimated campaign cost")}
+                </span>
+                {estimating && <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-500" />}
+              </div>
+              {estimate ? (
+                <>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">${estimate.costUsd.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">USD</p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">{estimate.costEgp.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">{t("ج.م", "EGP")}</p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">{estimate.costSar.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">{t("ر.س", "SAR")}</p>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold">
+                    <span className="text-slate-600">{t("الإجمالي", "Total")}: {estimate.total}</span>
+                    <span className="text-emerald-600">{t("قدامى (مجاني)", "Warm (free)")}: {estimate.existingCount}</span>
+                    <span className="text-violet-600">{t("جدد (مدفوع)", "New (billed)")}: {estimate.newCount}</span>
+                    <span className="ms-auto text-slate-400">{t(`سعر ميتا/رسالة: $${estimate.rateUsd} (${estimate.market})`, `Meta/msg: $${estimate.rateUsd} (${estimate.market})`)}</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs font-semibold text-slate-400">{t("أضف أرقام لحساب التكلفة تلقائيًا قبل الإطلاق.", "Add recipients to auto-calculate the cost before launch.")}</p>
+              )}
+              <p className="mt-2 text-[10px] font-medium text-slate-400">
+                {t("سعر الصرف يتحدّث يوميًا. القدامى (راسلوك خلال ٢٤ ساعة) رسالتهم مجانية على ميتا؛ الجدد بتكلفة قالب تسويقي.", "FX updates daily. Warm recipients (messaged you within 24h) are free on Meta; new numbers cost a marketing template.")}
+              </p>
+            </div>
 
             {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
             {result && (

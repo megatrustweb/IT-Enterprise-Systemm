@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { KanbanSquare, MessagesSquare, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { KanbanSquare, Megaphone, MessagesSquare, ShieldCheck } from "lucide-react";
 import { OmnichannelInboxWorkspace } from "@/components/omnichannel-inbox-workspace";
 import { ModerationManagerPanel } from "@/components/moderation-manager-panel";
+import { CampaignsWorkspace } from "@/components/campaigns-workspace";
 import { OdooEmbed } from "@/components/odoo-embed";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -11,7 +12,13 @@ export default function ModerationWorkspacePage() {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
-  const [tab, setTab] = useState<"chats" | "pipeline">("chats");
+  const [tab, setTab] = useState<"chats" | "pipeline" | "campaigns">("chats");
+  const [isManager, setIsManager] = useState(false);
+  useEffect(() => {
+    const role = (localStorage.getItem("user_role") || "").toLowerCase();
+    const title = (localStorage.getItem("ops_matrix_display_title") || "").toLowerCase();
+    setIsManager(role === "admin" || title.includes("manager") || title.includes("مدير"));
+  }, []);
 
   return (
     <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
@@ -47,7 +54,18 @@ export default function ModerationWorkspacePage() {
         >
           <KanbanSquare className="h-4 w-4" />{t("Pipeline (أودو)", "Pipeline (Odoo)")}
         </button>
+        {isManager && (
+          <button
+            onClick={() => setTab("campaigns")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-black transition ${tab === "campaigns" ? "bg-violet-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+          >
+            <Megaphone className="h-4 w-4" />{t("حملات واتساب", "WhatsApp Campaigns")}
+          </button>
+        )}
       </div>
+
+      {/* WhatsApp Campaigns — manager-only; the moderation manager owns campaigns. */}
+      {tab === "campaigns" && isManager && <CampaignsWorkspace />}
 
       {/* Chat-only inbox scoped to the moderation team; managers see everyone. */}
       <div className={tab === "chats" ? "" : "hidden"}>

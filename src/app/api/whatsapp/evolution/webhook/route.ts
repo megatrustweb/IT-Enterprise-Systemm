@@ -7,6 +7,7 @@ import { captureMediaInBackground, mediaDescriptorFor } from "@/lib/whatsapp-med
 import { pushNewMessageAlert } from "@/lib/whatsapp-push-alert";
 import { isSupportInstance, SUPPORT_DEFAULT_AGENT } from "@/lib/whatsapp-support";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
+import { attributeCampaignReply } from "@/lib/campaign-attribution";
 import { ensureOdooLeadForWhatsApp, ensureOdooSupportTicket, ensureSanadLeadForWhatsApp } from "@/lib/odoo";
 import { sendSupportText } from "@/lib/whatsapp-support-send";
 import { recordCsatReply } from "@/lib/support-csat";
@@ -231,6 +232,9 @@ async function handleUpsert(instance: string, data: EvoMessage) {
         // Fully background + idempotent (dedups by phone in Odoo).
         void ensureOdooLeadForWhatsApp({ phone: customerPhone, name: data.pushName || null, brand, message: body });
       }
+      // If this reply is to a campaign message, tag it "from campaign X" and
+      // auto-distribute the new number (round-robin) to moderation + sales.
+      void attributeCampaignReply(customerPhone);
     }
     pushNewMessageAlert({ instance, customerPhone, pushName: data.pushName || null, body });
   }

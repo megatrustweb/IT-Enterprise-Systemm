@@ -64,6 +64,8 @@ type InboxConversation = {
   is_group?: boolean;
   /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
   hot_lead?: boolean;
+  /** Campaign this customer replied from (badge), or null. */
+  source_campaign?: string | null;
 };
 
 type ThreadMessage = {
@@ -1142,6 +1144,11 @@ export function OmnichannelInboxWorkspace({
                         {busyBy && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                             <Lock className="h-2.5 w-2.5" />{busyBy.split(" ")[0]}
+                          </span>
+                        )}
+                        {c.source_campaign && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700" title={t(`من كامبين: ${c.source_campaign}`, `From campaign: ${c.source_campaign}`)}>
+                            <Sparkles className="h-2.5 w-2.5" />{t("كامبين", "Campaign")}
                           </span>
                         )}
                         {c.unread_count > 0 && (

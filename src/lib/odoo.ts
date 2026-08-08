@@ -184,6 +184,25 @@ export async function ensureOdooPartner(phone: string, name?: string | null): Pr
   return (await odooExecute("res.partner", "create", [{ name: (name || "").trim() || p, phone: p, mobile: p }], { context: NO_MAIL_CTX })) as number;
 }
 
+/** List Odoo HR employees (for onboarding sync → system login accounts). */
+export async function odooListEmployees(): Promise<Array<{ id: number; name: string; work_email: string | null; work_phone: string | null; department: string | null; job_title: string | null }>> {
+  if (!isOdooConfigured()) return [];
+  const rows = (await odooExecute(
+    "hr.employee",
+    "search_read",
+    [[], ["name", "work_email", "work_phone", "department_id", "job_title"]],
+    { limit: 5000 },
+  )) as Array<{ id: number; name: string; work_email: string | false; work_phone: string | false; department_id: [number, string] | false; job_title: string | false }>;
+  return (rows || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    work_email: r.work_email || null,
+    work_phone: r.work_phone || null,
+    department: Array.isArray(r.department_id) ? r.department_id[1] : null,
+    job_title: r.job_title || null,
+  }));
+}
+
 /**
  * Set the customer's display name in Odoo for a phone: renames their partner and
  * every CRM lead on that number. Keeps the WhatsApp inbox and Odoo showing the
