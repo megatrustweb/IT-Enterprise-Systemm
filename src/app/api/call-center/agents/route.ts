@@ -17,6 +17,12 @@ import {
   type AgentTeam,
 } from "@/lib/call-center-agents-db";
 import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
+import {
+  isPbxProvisioningEnabled,
+  provisionPbxExtension,
+  PBX_EXTENSION_SECRET,
+  type PbxProvisionResult,
+} from "@/lib/pbx-provision";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -107,6 +113,7 @@ export async function POST(request: NextRequest) {
       email?: string;
       username?: string;
       brand?: AgentBrand;
+      products?: string[];
       region?: AgentRegion;
       team?: AgentTeam;
       sip_extension?: string;
@@ -224,43 +231,56 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      const departmentId =
+      let departmentId =
         body.department_id === undefined || body.department_id === null || body.department_id === ""
           ? null
           : Number(body.department_id);
 
-      if (departmentId === null) {
-        loginSkippedReason =
-          "department_id was not provided, so the employees login row was not created. The agent record was still saved.";
-      } else {
-        const { data: inserted, error: insertError } = await supabase
-          .from("employees")
-          .insert({
-            full_name: fullName,
-            job_title:
-              team === "moderation"
-                ? role === "manager"
-                  ? "Moderation Manager"
-                  : "Moderation Agent"
-                : role === "manager"
-                  ? "Call Center Manager"
-                  : "Call Center Agent",
-            department_id: departmentId,
-            emails: email ? [{ type: "company", value: email }] : [],
-            phones: [],
-            whatsapps: [],
-            username: resolvedUsername,
-            password: DEFAULT_AGENT_PASSWORD,
-          })
-          .select("id")
-          .single();
+      // Register the new person in the HR directory (employees) even when no
+      // department was picked — this is what "type a new name -> save it into
+      // HR" needs. When possible we attach the matching Support/Moderation
+      // department (by name) so the HR list stays tidy; otherwise the row is
+      // created with a null department.
+      if (departmentId === null && (team === "birdie_support" || team === "moderation")) {
+        const namePattern = team === "birdie_support" ? SUPPORT_DEPARTMENT_PATTERN : /moderation|موديريشن/i;
+        const { data: depts } = await supabase.from("departments").select("id, name").limit(300);
+        const match = (depts || []).find((d) => namePattern.test(String((d as { name?: string }).name || "")));
+        if (match) departmentId = Number((match as { id: number | string }).id);
+      }
 
-        if (insertError) {
-          return NextResponse.json(
-            { ok: false, message: `Failed to create login: ${insertError.message}` },
-            { status: 502 },
-          );
-        }
+      const jobTitle =
+        team === "birdie_support"
+          ? role === "manager"
+            ? "Technical Support Manager"
+            : "Technical Support Agent"
+          : team === "moderation"
+            ? role === "manager"
+              ? "Moderation Manager"
+              : "Moderation Agent"
+            : role === "manager"
+              ? "Call Center Manager"
+              : "Call Center Agent";
+
+      const { data: inserted, error: insertError } = await supabase
+        .from("employees")
+        .insert({
+          full_name: fullName,
+          job_title: jobTitle,
+          department_id: departmentId,
+          emails: email ? [{ type: "company", value: email }] : [],
+          phones: [],
+          whatsapps: [],
+          username: resolvedUsername,
+          password: DEFAULT_AGENT_PASSWORD,
+        })
+        .select("id")
+        .single();
+
+      if (insertError) {
+        // Don't fail the whole onboarding if HR insert is rejected (e.g. a
+        // NOT NULL department constraint) — the agent record is still created.
+        loginSkippedReason = `HR employee row was not created: ${insertError.message}`;
+      } else {
         loginCreated = true;
         employeeId = inserted?.id ? String(inserted.id) : null;
       }
@@ -283,6 +303,7 @@ export async function POST(request: NextRequest) {
       employee_id: employeeId,
       region: region ?? null,
       brand: brand ?? null,
+      products: Array.isArray(body.products) ? body.products.filter(Boolean).map(String) : [],
       team,
       sip_extension: sipExtension || null,
       suitecrm_user_id: body.suitecrm_user_id ?? null,
@@ -298,13 +319,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ------------------------------------------------------------------
+    // 3) Auto-provision the SIP extension on the office FreePBX (no human
+    //    step): create a WebRTC PJSIP extension with the standard secret,
+    //    reload, and verify — so the agent can call the moment they log in.
+    //    Non-fatal: the agent is created regardless; we just report status.
+    // ------------------------------------------------------------------
+    let pbx: PbxProvisionResult | null = null;
+    if (sipExtension && isPbxProvisioningEnabled()) {
+      pbx = await provisionPbxExtension(sipExtension, displayName, PBX_EXTENSION_SECRET);
+    }
+
     return NextResponse.json({
       ok: true,
       agent,
+      pbx,
       credentials: {
         username: resolvedUsername,
         password: DEFAULT_AGENT_PASSWORD,
         sip_extension: sipExtension || null,
+        sip_secret: sipExtension ? PBX_EXTENSION_SECRET : null,
       },
       displayName,
       loginCreated,

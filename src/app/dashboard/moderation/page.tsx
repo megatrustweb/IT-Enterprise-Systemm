@@ -1,13 +1,17 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { KanbanSquare, MessagesSquare, ShieldCheck } from "lucide-react";
 import { OmnichannelInboxWorkspace } from "@/components/omnichannel-inbox-workspace";
 import { ModerationManagerPanel } from "@/components/moderation-manager-panel";
+import { OdooEmbed } from "@/components/odoo-embed";
 import { useLanguage } from "@/context/LanguageContext";
 
 export default function ModerationWorkspacePage() {
   const { language } = useLanguage();
   const isAr = language === "ar";
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const [tab, setTab] = useState<"chats" | "pipeline">("chats");
 
   return (
     <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
@@ -21,16 +25,43 @@ export default function ModerationWorkspacePage() {
         </h1>
         <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
           {isAr
-            ? "بيع منتجات بيردي وميليسا عبر الواتساب (بدون مكالمات). الليدز والمبيعات تُتابَع بشكل مستقل عن الكول سنتر."
-            : "Sell Birdie & Melsya products over WhatsApp (no calls). Leads and sales are tracked separately from the call center."}
+            ? "بيع منتجات بيردي وميليسا عبر الواتساب — الليدز والصفقات تُدار كـ pipeline كامل في أودو (فرصة ← عرض سعر ← فاتورة)."
+            : "Sell Birdie & Melsya over WhatsApp — leads & deals run as a full Odoo pipeline (opportunity → quotation → invoice)."}
         </p>
       </section>
 
-      {/* Manager-only: create/assign leads + sales report (hidden for moderators). */}
+      {/* Manager-only: assign leads + report + targets (hidden for moderators). */}
       <ModerationManagerPanel />
 
+      {/* Chats / Pipeline tabs. */}
+      <div className="inline-flex items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
+        <button
+          onClick={() => setTab("chats")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-black transition ${tab === "chats" ? "bg-violet-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+        >
+          <MessagesSquare className="h-4 w-4" />{t("المحادثات", "Chats")}
+        </button>
+        <button
+          onClick={() => setTab("pipeline")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-black transition ${tab === "pipeline" ? "bg-violet-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+        >
+          <KanbanSquare className="h-4 w-4" />{t("Pipeline (أودو)", "Pipeline (Odoo)")}
+        </button>
+      </div>
+
       {/* Chat-only inbox scoped to the moderation team; managers see everyone. */}
-      <OmnichannelInboxWorkspace teamScope="moderation" defaultBrand="birdie" embedded enableCalling={false} />
+      <div className={tab === "chats" ? "" : "hidden"}>
+        <OmnichannelInboxWorkspace teamScope="moderation" defaultBrand="birdie" embedded enableCalling={false} />
+      </div>
+
+      {/* Odoo CRM pipeline — the full sales funnel, auto-logged-in as this user. */}
+      {tab === "pipeline" && (
+        <OdooEmbed
+          path="/web#action=crm.crm_lead_action_pipeline"
+          title="Odoo CRM Pipeline"
+          note={t("خط أنابيب المبيعات (Odoo CRM) — فلتر على فريق «المودريشن» لعرض صفقاتك.", "Sales pipeline (Odoo CRM) — filter by the “Moderation” team.")}
+        />
+      )}
     </div>
   );
 }

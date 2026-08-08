@@ -23,6 +23,7 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_748: "10010",
   m_518: "518",
   m_4085: "10",
+  m_281: "50",
 };
 
 const createParticles = () => Array.from({ length: 60 }, (_, index) => ({

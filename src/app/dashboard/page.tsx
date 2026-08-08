@@ -12,12 +12,13 @@ import {
   CreditCard,
   Database,
   FileText,
-  Gauge,
   Headphones,
+  LayoutGrid,
   PackageCheck,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  TrendingDown,
+  TrendingUp,
   Users,
   Wallet,
 } from "lucide-react";
@@ -118,7 +119,12 @@ function isWarehouseAsset(asset: AssetRow) {
   );
 }
 
-function MovementGauge({
+/**
+ * A clean enterprise KPI readout: the value, a trend delta, and a slim animated
+ * progress bar. Colours are set inline so the light-theme override can't flatten
+ * them; structural colours use arbitrary hex to escape it too.
+ */
+function StatReadout({
   value,
   previousValue,
   maxHint,
@@ -137,60 +143,52 @@ function MovementGauge({
 }) {
   const maxValue = Math.max(maxHint, value, previousValue, 1);
   const percent = Math.min(100, Math.round((value / maxValue) * 100));
-  const needleRotation = -118 + percent * 2.36;
   const delta = value - previousValue;
 
   return (
-    <div className="relative mt-5">
-      <div className="relative mx-auto h-32 w-full max-w-[230px]">
-        <div
-          className="absolute inset-x-0 bottom-0 mx-auto h-28 w-56 rounded-t-full border border-white/10 shadow-[inset_0_1px_16px_rgba(255,255,255,0.08)]"
-          style={{
-            background: `conic-gradient(from 225deg at 50% 100%, ${color} 0deg, ${color} ${percent * 1.8}deg, rgba(51,65,85,0.55) ${percent * 1.8}deg, rgba(15,23,42,0.95) 180deg, transparent 181deg)`,
-          }}
-        />
-        <div className="absolute inset-x-0 bottom-0 mx-auto h-20 w-40 rounded-t-full border border-slate-800 bg-slate-950/95 shadow-[0_-18px_50px_rgba(2,6,23,0.8)]" />
-        <motion.div
-          className="absolute bottom-[18px] left-1/2 h-[76px] w-1 origin-bottom rounded-full"
-          style={{
-            background: `linear-gradient(to top, ${color}, #ffffff)`,
-            boxShadow: `0 0 18px ${softColor}`,
-          }}
-          animate={{ rotate: needleRotation }}
-          transition={{ type: "spring", stiffness: 120, damping: 18 }}
-        />
-        <div
-          className="absolute bottom-[13px] left-1/2 h-5 w-5 -translate-x-1/2 rounded-full border border-white/30 bg-slate-950"
-          style={{ boxShadow: `0 0 22px ${softColor}` }}
-        />
-        <div className="absolute inset-x-0 bottom-7 text-center">
-          <motion.p
-            key={value}
-            initial={{ scale: 0.82, opacity: 0.4 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="text-4xl font-black tracking-tight text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.2)]"
-          >
-            {formatCount(value)}
-          </motion.p>
-        </div>
-      </div>
-
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-100">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.9)]" />
-          {isAr ? "حي مباشر" : "Live"}
-        </span>
+    <div className="mt-4">
+      <div className="flex items-end justify-between gap-3">
+        <motion.p
+          key={value}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-[42px] font-black leading-none tracking-tight text-[#0f172a]"
+          style={{ fontVariantNumeric: "tabular-nums" }}
+        >
+          {formatCount(value)}
+        </motion.p>
         <span
-          className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+          className={`mb-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
             delta > 0
-              ? "border-emerald-300/25 bg-emerald-500/10 text-emerald-100"
+              ? "bg-emerald-50 text-emerald-700"
               : delta < 0
-                ? "border-rose-300/25 bg-rose-500/10 text-rose-100"
-                : "border-slate-600/40 bg-slate-900/70 text-slate-300"
+                ? "bg-rose-50 text-rose-700"
+                : "bg-slate-100 text-slate-500"
           }`}
         >
+          {delta > 0 ? <TrendingUp className="h-3 w-3" /> : delta < 0 ? <TrendingDown className="h-3 w-3" /> : null}
           {delta > 0 ? "+" : ""}
-          {formatCount(delta)} {isAr ? "آخر حركة" : "last move"}
+          {formatCount(delta)}
+        </span>
+      </div>
+
+      <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#eef2f7]">
+        <motion.div
+          className="h-full rounded-full"
+          style={{ background: color, boxShadow: `0 0 10px ${softColor}` }}
+          initial={{ width: 0 }}
+          animate={{ width: `${percent}%` }}
+          transition={{ type: "spring", stiffness: 70, damping: 20 }}
+        />
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-between text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-[#64748b]">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: color, boxShadow: `0 0 8px ${softColor}` }} />
+          {isAr ? "مباشر" : "Live"}
+        </span>
+        <span className="font-semibold text-[#94a3b8]" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {isAr ? `آخر حركة ${delta > 0 ? "+" : ""}${formatCount(delta)}` : `${percent}% of peak`}
         </span>
       </div>
     </div>
@@ -287,275 +285,121 @@ export default function DashboardPage() {
 
   const totalMovements = Object.values(counters).reduce((total, value) => total + value, 0);
   const previousTotalMovements = Object.values(previousCounters).reduce((total, value) => total + value, 0);
+  const pulseDelta = totalMovements - previousTotalMovements;
   const biggestCounter = Math.max(...Object.values(counters), 1);
 
   const movementCards: GaugeCard[] = useMemo(
     () => [
-      {
-        keyName: "employees",
-        title: isAr ? "الموظفين" : "Employees",
-        label: isAr ? "حركة ملفات الموظفين" : "Employee records",
-        value: counters.employees,
-        previousValue: previousCounters.employees,
-        href: "/dashboard/employees",
-        icon: Users,
-        color: "#22d3ee",
-        softColor: "rgba(34,211,238,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "departments",
-        title: isAr ? "الإدارات" : "Departments",
-        label: isAr ? "هيكل إداري نشط" : "Active org units",
-        value: counters.departments,
-        previousValue: previousCounters.departments,
-        href: "/dashboard/departments",
-        icon: Building2,
-        color: "#a78bfa",
-        softColor: "rgba(167,139,250,0.55)",
-        maxHint: Math.max(8, biggestCounter),
-      },
-      {
-        keyName: "totalAssets",
-        title: isAr ? "إجمالي المخازن" : "Inventory Total",
-        label: isAr ? "كل الأصول المسجلة" : "Registered assets",
-        value: counters.totalAssets,
-        previousValue: previousCounters.totalAssets,
-        href: "/dashboard/assets",
-        icon: Boxes,
-        color: "#34d399",
-        softColor: "rgba(52,211,153,0.55)",
-        maxHint: Math.max(20, biggestCounter),
-      },
-      {
-        keyName: "warehouseAssets",
-        title: isAr ? "متاح بالمخزن" : "Warehouse Stock",
-        label: isAr ? "أصول غير مسندة" : "Unassigned assets",
-        value: counters.warehouseAssets,
-        previousValue: previousCounters.warehouseAssets,
-        href: "/dashboard/assets",
-        icon: PackageCheck,
-        color: "#38bdf8",
-        softColor: "rgba(56,189,248,0.55)",
-        maxHint: Math.max(15, biggestCounter),
-      },
-      {
-        keyName: "basicCustodies",
-        title: isAr ? "العهد الأساسية" : "Primary Custodies",
-        label: isAr ? "أصول مسلمة للموظفين" : "Assigned employee assets",
-        value: counters.basicCustodies,
-        previousValue: previousCounters.basicCustodies,
-        href: "/dashboard/assets",
-        icon: ShieldCheck,
-        color: "#c084fc",
-        softColor: "rgba(192,132,252,0.55)",
-        maxHint: Math.max(15, biggestCounter),
-      },
-      {
-        keyName: "temporaryCustodies",
-        title: isAr ? "العهد المؤقتة" : "Temporary Custodies",
-        label: isAr ? "تسليمات قصيرة المدى" : "Short-term borrows",
-        value: counters.temporaryCustodies,
-        previousValue: previousCounters.temporaryCustodies,
-        href: "/dashboard/assets",
-        icon: Clock3,
-        color: "#f59e0b",
-        softColor: "rgba(245,158,11,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "subscriptions",
-        title: isAr ? "الاشتراكات" : "Subscriptions",
-        label: isAr ? "اشتراكات وبرامج نشطة" : "Software and services",
-        value: counters.subscriptions,
-        previousValue: previousCounters.subscriptions,
-        href: "/dashboard/subscriptions",
-        icon: CreditCard,
-        color: "#2dd4bf",
-        softColor: "rgba(45,212,191,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "invoices",
-        title: isAr ? "الفواتير" : "Invoices",
-        label: isAr ? "حركة الفواتير المسجلة" : "Billing movements",
-        value: counters.invoices,
-        previousValue: previousCounters.invoices,
-        href: "/dashboard/subscriptions",
-        icon: FileText,
-        color: "#fb7185",
-        softColor: "rgba(251,113,133,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "budget",
-        title: isAr ? "البدجت" : "Budget",
-        label: isAr ? "بنود وموازنات مالية" : "Budget lines",
-        value: counters.budget,
-        previousValue: previousCounters.budget,
-        href: "/dashboard/subscriptions",
-        icon: Wallet,
-        color: "#a3e635",
-        softColor: "rgba(163,230,53,0.5)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "tickets",
-        title: isAr ? "الدعم الفني" : "IT Support",
-        label: isAr ? "تذاكر وبلاغات تشغيلية" : "Tickets and requests",
-        value: counters.tickets,
-        previousValue: previousCounters.tickets,
-        href: "/dashboard/support",
-        icon: Headphones,
-        color: "#fb923c",
-        softColor: "rgba(251,146,60,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "monitoring",
-        title: isAr ? "المراقبة الحية" : "Live Monitoring",
-        label: isAr ? "أحداث وأنظمة مراقبة" : "NOC events and nodes",
-        value: counters.monitoring,
-        previousValue: previousCounters.monitoring,
-        href: "/dashboard/monitoring",
-        icon: Activity,
-        color: "#4ade80",
-        softColor: "rgba(74,222,128,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
-      {
-        keyName: "integrations",
-        title: isAr ? "تكامل Taskedin" : "Taskedin Sync",
-        label: isAr ? "حركات الربط والـ API" : "API sync movements",
-        value: counters.integrations,
-        previousValue: previousCounters.integrations,
-        href: "/dashboard/taskedin-migration",
-        icon: Database,
-        color: "#818cf8",
-        softColor: "rgba(129,140,248,0.55)",
-        maxHint: Math.max(10, biggestCounter),
-      },
+      { keyName: "employees", title: isAr ? "الموظفين" : "Employees", label: isAr ? "حركة ملفات الموظفين" : "Employee records", value: counters.employees, previousValue: previousCounters.employees, href: "/dashboard/employees", icon: Users, color: "#0ea5e9", softColor: "rgba(14,165,233,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "departments", title: isAr ? "الإدارات" : "Departments", label: isAr ? "هيكل إداري نشط" : "Active org units", value: counters.departments, previousValue: previousCounters.departments, href: "/dashboard/departments", icon: Building2, color: "#8b5cf6", softColor: "rgba(139,92,246,0.35)", maxHint: Math.max(8, biggestCounter) },
+      { keyName: "totalAssets", title: isAr ? "إجمالي المخازن" : "Inventory Total", label: isAr ? "كل الأصول المسجلة" : "Registered assets", value: counters.totalAssets, previousValue: previousCounters.totalAssets, href: "/dashboard/assets", icon: Boxes, color: "#10b981", softColor: "rgba(16,185,129,0.35)", maxHint: Math.max(20, biggestCounter) },
+      { keyName: "warehouseAssets", title: isAr ? "متاح بالمخزن" : "Warehouse Stock", label: isAr ? "أصول غير مسندة" : "Unassigned assets", value: counters.warehouseAssets, previousValue: previousCounters.warehouseAssets, href: "/dashboard/assets", icon: PackageCheck, color: "#0284c7", softColor: "rgba(2,132,199,0.35)", maxHint: Math.max(15, biggestCounter) },
+      { keyName: "basicCustodies", title: isAr ? "العهد الأساسية" : "Primary Custodies", label: isAr ? "أصول مسلمة للموظفين" : "Assigned employee assets", value: counters.basicCustodies, previousValue: previousCounters.basicCustodies, href: "/dashboard/assets", icon: ShieldCheck, color: "#a855f7", softColor: "rgba(168,85,247,0.35)", maxHint: Math.max(15, biggestCounter) },
+      { keyName: "temporaryCustodies", title: isAr ? "العهد المؤقتة" : "Temporary Custodies", label: isAr ? "تسليمات قصيرة المدى" : "Short-term borrows", value: counters.temporaryCustodies, previousValue: previousCounters.temporaryCustodies, href: "/dashboard/assets", icon: Clock3, color: "#f59e0b", softColor: "rgba(245,158,11,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "subscriptions", title: isAr ? "الاشتراكات" : "Subscriptions", label: isAr ? "اشتراكات وبرامج نشطة" : "Software and services", value: counters.subscriptions, previousValue: previousCounters.subscriptions, href: "/dashboard/subscriptions", icon: CreditCard, color: "#14b8a6", softColor: "rgba(20,184,166,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "invoices", title: isAr ? "الفواتير" : "Invoices", label: isAr ? "حركة الفواتير المسجلة" : "Billing movements", value: counters.invoices, previousValue: previousCounters.invoices, href: "/dashboard/subscriptions", icon: FileText, color: "#f43f5e", softColor: "rgba(244,63,94,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "budget", title: isAr ? "البدجت" : "Budget", label: isAr ? "بنود وموازنات مالية" : "Budget lines", value: counters.budget, previousValue: previousCounters.budget, href: "/dashboard/subscriptions", icon: Wallet, color: "#65a30d", softColor: "rgba(101,163,13,0.3)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "tickets", title: isAr ? "الدعم الفني" : "IT Support", label: isAr ? "تذاكر وبلاغات تشغيلية" : "Tickets and requests", value: counters.tickets, previousValue: previousCounters.tickets, href: "/dashboard/support", icon: Headphones, color: "#ea580c", softColor: "rgba(234,88,12,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "monitoring", title: isAr ? "المراقبة الحية" : "Live Monitoring", label: isAr ? "أحداث وأنظمة مراقبة" : "NOC events and nodes", value: counters.monitoring, previousValue: previousCounters.monitoring, href: "/dashboard/monitoring", icon: Activity, color: "#22c55e", softColor: "rgba(34,197,94,0.35)", maxHint: Math.max(10, biggestCounter) },
+      { keyName: "integrations", title: isAr ? "تكامل Taskedin" : "Taskedin Sync", label: isAr ? "حركات الربط والـ API" : "API sync movements", value: counters.integrations, previousValue: previousCounters.integrations, href: "/dashboard/taskedin-migration", icon: Database, color: "#6366f1", softColor: "rgba(99,102,241,0.35)", maxHint: Math.max(10, biggestCounter) },
     ],
     [biggestCounter, counters, isAr, previousCounters],
   );
 
   return (
-    <div className="min-h-full space-y-6 text-slate-100" dir={isAr ? "rtl" : "ltr"}>
-      {/* Navigation Header */}
-      <nav className="flex items-center justify-between rounded-2xl border border-slate-700/50 bg-slate-950/60 backdrop-blur-xl p-4">
-        <div className="flex items-center gap-6">
-          <Link 
-            href="/dashboard" 
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500/20 border border-cyan-400/30 text-cyan-100 font-medium text-sm hover:bg-cyan-500/30 transition-all"
-          >
-            <Gauge className="h-4 w-4" />
-            {isAr ? "الرئيسية" : "Dashboard"}
-          </Link>
-        </div>
-        <div className="text-xs text-slate-400">
-          {isAr ? "مركز التحكم الرئيسي" : "Main Control Center"}
-        </div>
-      </nav>
-      <section className="relative overflow-hidden rounded-3xl border border-cyan-500/15 bg-slate-950/75 p-6 shadow-[0_0_70px_rgba(34,211,238,0.12)] backdrop-blur-2xl sm:p-8">
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(34,211,238,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(16,185,129,0.06)_1px,transparent_1px)] bg-[size:34px_34px] opacity-40" />
-        <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-cyan-400/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 left-8 h-80 w-80 rounded-full bg-violet-400/10 blur-3xl" />
-
-        <div className="relative grid gap-8 xl:grid-cols-[1.2fr_0.8fr] xl:items-end">
+    <div className="min-h-full space-y-6" dir={isAr ? "rtl" : "ltr"}>
+      {/* Hero / overview */}
+      <section className="overflow-hidden rounded-3xl border border-[#e6ecf5] bg-[#ffffff] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_20px_45px_-28px_rgba(15,23,42,0.25)]">
+        <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr] lg:items-center">
           <div>
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-3 py-1 font-mono text-xs uppercase tracking-[0.22em] text-cyan-100">
-              <Gauge className="h-3.5 w-3.5" />
-              {isAr ? "عدادات حركة فعلية" : "Live Motion Gauges"}
+            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-[#475569]">
+              <LayoutGrid className="h-3.5 w-3.5 text-[#0ea5e9]" />
+              {isAr ? "نظرة تشغيلية لحظية" : "Live Operations Overview"}
             </p>
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">
-              {isAr ? "مؤشرات كل حركة داخل النظام" : "Operational Gauge Command Center"}
+            <h1 className="text-[28px] font-black leading-tight tracking-tight text-[#0f172a] sm:text-4xl">
+              {isAr ? "مركز القيادة التشغيلي" : "Operations Command Center"}
             </h1>
-            <p className="mt-4 max-w-4xl text-sm leading-7 text-slate-200/90 sm:text-base">
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#64748b]">
               {isAr
-                ? "كل عداد يتحرك من بيانات Supabase الفعلية، ويتحدث تلقائياً مع أي إضافة أو تعديل أو حذف داخل الموقع، مع مؤشر فرق آخر حركة على كل كارت."
-                : "Each gauge is driven by actual Supabase records and refreshes on live inserts, updates, and deletes, with a delta indicator showing the latest movement on every card."}
+                ? "كل مؤشر مرتبط ببيانات فعلية ويتحدّث لحظياً مع أي إضافة أو تعديل أو حذف — مع فرق آخر حركة على كل بطاقة."
+                : "Every metric is wired to live data and updates instantly on inserts, updates, and deletes — with the latest delta on each card."}
             </p>
           </div>
 
-          <div className="rounded-3xl border border-emerald-300/20 bg-emerald-500/10 p-5 backdrop-blur-xl">
-            <div className="flex items-center justify-between gap-3">
+          {/* Master summary */}
+          <div className="rounded-2xl border border-[#e6ecf5] bg-gradient-to-br from-[#f8fbff] to-[#eef4fb] p-5">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-mono text-xs uppercase tracking-[0.18em] text-emerald-100/80">
-                  {isAr ? "المؤشر الرئيسي" : "Master Gauge"}
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
+                  {isAr ? "إجمالي السجلات" : "Total records"}
                 </p>
-                <p className="mt-2 text-4xl font-black tracking-tight text-white">
+                <p className="mt-2 text-5xl font-black tracking-tight text-[#0f172a]" style={{ fontVariantNumeric: "tabular-nums" }}>
                   {formatCount(totalMovements)}
-                </p>
-                <p className="mt-2 text-xs text-emerald-100/80">
-                  {lastSync
-                    ? `${isAr ? "آخر تحديث" : "Last sync"} ${lastSync.toLocaleTimeString(isAr ? "ar-EG" : "en-US", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
-                    : isAr
-                      ? "جاري المزامنة..."
-                      : "Syncing..."}
-                </p>
-                <p className="mt-2 text-xs font-semibold text-cyan-100">
-                  {totalMovements - previousTotalMovements > 0 ? "+" : ""}
-                  {formatCount(totalMovements - previousTotalMovements)} {isAr ? "فرق آخر نبضة" : "last pulse delta"}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={fetchMovementCounters}
-                className="rounded-2xl border border-emerald-300/30 bg-slate-950/60 p-3 text-emerald-100 transition hover:-translate-y-0.5 hover:bg-emerald-400/10"
-                aria-label={isAr ? "تحديث العدادات" : "Refresh counters"}
+                className="rounded-xl border border-[#e2e8f0] bg-white p-2.5 text-[#0ea5e9] shadow-sm transition hover:-translate-y-0.5 hover:border-[#0ea5e9]/40"
+                aria-label={isAr ? "تحديث" : "Refresh"}
               >
-                <RefreshCw className={`h-6 w-6 ${loading ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-5 w-5 ${loading ? "animate-spin" : ""}`} />
               </button>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]">
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold ${
+                  pulseDelta > 0 ? "bg-emerald-50 text-emerald-700" : pulseDelta < 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {pulseDelta > 0 ? <TrendingUp className="h-3.5 w-3.5" /> : pulseDelta < 0 ? <TrendingDown className="h-3.5 w-3.5" /> : null}
+                {pulseDelta > 0 ? "+" : ""}
+                {formatCount(pulseDelta)} {isAr ? "آخر نبضة" : "last pulse"}
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#64748b]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                {lastSync
+                  ? `${isAr ? "آخر تحديث" : "Synced"} ${lastSync.toLocaleTimeString(isAr ? "ar-EG" : "en-US", { hour: "2-digit", minute: "2-digit" })}`
+                  : isAr
+                    ? "جاري المزامنة..."
+                    : "Syncing..."}
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      {/* KPI grid */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {movementCards.map((card, index) => {
           const Icon = card.icon;
-
           return (
             <motion.div
               key={card.keyName}
-              initial={{ opacity: 0, y: 18, rotateX: -8 }}
-              animate={{ opacity: 1, y: 0, rotateX: 0 }}
-              transition={{ delay: index * 0.035, duration: 0.35 }}
-              className="perspective-1000"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.03, duration: 0.3 }}
             >
               <Link
                 href={card.href}
-                className="group relative block min-h-[315px] overflow-hidden rounded-3xl border border-white/10 bg-slate-950/75 p-5 shadow-[0_22px_60px_rgba(2,6,23,0.55)] backdrop-blur-2xl transition duration-300 hover:-translate-y-1 hover:rotate-[0.35deg] hover:border-cyan-300/35 hover:shadow-[0_0_40px_rgba(34,211,238,0.16)]"
+                className="group block h-full rounded-2xl border border-[#e6ecf5] bg-[#ffffff] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_32px_-24px_rgba(15,23,42,0.28)] transition duration-200 hover:-translate-y-0.5 hover:border-[#cbd5e1] hover:shadow-[0_1px_2px_rgba(15,23,42,0.05),0_24px_44px_-24px_rgba(15,23,42,0.35)]"
               >
-                <div
-                  className={`pointer-events-none absolute -top-20 ${isAr ? "-left-20" : "-right-20"} h-44 w-44 rounded-full blur-3xl transition group-hover:scale-110`}
-                  style={{ backgroundColor: card.softColor }}
-                />
-                <div className="pointer-events-none absolute inset-x-5 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-300/40 to-transparent" />
-
-                <div className="relative flex items-start justify-between gap-4">
-                  <div
-                    className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                    style={{ color: card.color }}
+                <div className="flex items-start justify-between gap-3">
+                  <span
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl"
+                    style={{ backgroundColor: `${card.color}14`, color: card.color }}
                   >
-                    <Icon className="h-6 w-6" />
-                  </div>
-                  <ArrowUpRight className="h-5 w-5 text-slate-500 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-cyan-100" />
+                    <Icon className="h-[22px] w-[22px]" />
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-[#cbd5e1] transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#0ea5e9]" />
                 </div>
 
-                <div className="relative mt-5">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
-                    {card.label}
-                  </p>
-                  <h2 className="mt-3 text-xl font-bold tracking-tight text-white">
-                    {card.title}
-                  </h2>
+                <div className="mt-4">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#94a3b8]">{card.label}</p>
+                  <h2 className="mt-1 text-[15px] font-bold text-[#1e293b]">{card.title}</h2>
                 </div>
 
-                <MovementGauge
+                <StatReadout
                   value={card.value}
                   previousValue={card.previousValue}
                   maxHint={card.maxHint}
@@ -570,25 +414,26 @@ export default function DashboardPage() {
         })}
       </section>
 
-      <section className="rounded-3xl border border-cyan-500/20 bg-slate-950/70 p-5 backdrop-blur-2xl">
+      {/* Footer CTA */}
+      <section className="overflow-hidden rounded-3xl border border-[#e6ecf5] bg-[#ffffff] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_20px_45px_-28px_rgba(15,23,42,0.25)]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-300">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0ea5e9]">
               {isAr ? "نبض الحركة" : "Movement Pulse"}
             </p>
-            <h2 className="mt-2 text-2xl font-bold text-white">
-              {isAr ? "المؤشرات تتغير مع الحركة الفعلية داخل الموقع" : "Gauges react to real platform activity"}
+            <h2 className="mt-2 text-xl font-black text-[#0f172a]">
+              {isAr ? "المؤشرات تتغيّر مع الحركة الفعلية داخل النظام" : "Metrics react to real platform activity"}
             </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-300">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-[#64748b]">
               {isAr
-                ? "أي تسجيل موظف، إضافة أصل، تسليم عهدة، تذكرة دعم، أو حركة اشتراك ستظهر مباشرة في المؤشرات بعد تحديث قاعدة البيانات."
-                : "Any employee record, asset movement, custody handover, support ticket, or subscription action is reflected as soon as the database changes."}
+                ? "أي تسجيل موظف، إضافة أصل، تسليم عهدة، تذكرة دعم، أو حركة اشتراك تظهر مباشرة في المؤشرات فور تحديث قاعدة البيانات."
+                : "Any employee record, asset movement, custody handover, support ticket, or subscription action is reflected the moment the database changes."}
             </p>
           </div>
 
           <Link
             href="/dashboard/support"
-            className="group inline-flex items-center justify-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-500/10 px-5 py-4 text-sm font-bold text-emerald-100 transition hover:-translate-y-0.5 hover:border-emerald-300/50 hover:bg-emerald-500/15"
+            className="group inline-flex shrink-0 items-center justify-center gap-2.5 rounded-xl bg-[#0ea5e9] px-5 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(14,165,233,0.7)] transition hover:-translate-y-0.5 hover:bg-[#0284c7]"
           >
             <Headphones className="h-5 w-5" />
             {isAr ? "افتح مركز الدعم والاتصال" : "Open Support & Calling Hub"}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LanguageProvider } from "../components/language-provider";
+import { VersionWatcher } from "../components/version-watcher";
 
 export const metadata: Metadata = {
   title: "IT Enterprise ERP",
@@ -24,6 +25,7 @@ export default function RootLayout({
           <div className="app-3d-scene relative z-10 min-h-screen max-w-full overflow-x-hidden">
             {children}
           </div>
+          <VersionWatcher />
         </LanguageProvider>
       </body>
     </html>

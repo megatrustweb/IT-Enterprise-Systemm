@@ -44,6 +44,7 @@ import { ManualWhatsAppBox } from "@/components/ManualWhatsAppBox";
 import { WhatsAppHistoryPanel } from "@/components/WhatsAppHistoryPanel";
 import { AgentLeadsPanel } from "@/components/AgentLeadsPanel";
 import { AgentViewSwitcher } from "@/components/agent-view-switcher";
+import { PRODUCT_CATALOG, findProduct } from "@/lib/product-catalog";
 import { scopedCallCenterStorageKey, type CallCenterBrand } from "@/lib/call-center-workspaces";
 
 type SipPhase = "idle" | "ringing" | "active";
@@ -653,11 +654,20 @@ export function CallCenterWorkspace({
     useState<CallCenterAgentProfile>(defaultAgentProfile);
   const [agentExtension, setAgentExtension] = useState(defaultAgentProfile.extension);
   const [manualDialNumber, setManualDialNumber] = useState("");
+  // "Don't annoy the customer" 7-day cooldown popup (sales brands only).
+  const [cooldownModal, setCooldownModal] = useState<{
+    open: boolean;
+    phone: string;
+    lastCallAt: string | null;
+    allowedAt: string | null;
+    agentName: string | null;
+  }>({ open: false, phone: "", lastCallAt: null, allowedAt: null, agentName: null });
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("Available");
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [callNotes, setCallNotes] = useState("");
   const [saleAmount, setSaleAmount] = useState("");
+  const [saleProduct, setSaleProduct] = useState("");
   const [isRecordingSale, setIsRecordingSale] = useState(false);
   const [saleError, setSaleError] = useState("");
   const [callsMadeToday, setCallsMadeToday] = useState(0);
@@ -680,6 +690,10 @@ export function CallCenterWorkspace({
   const [isCallMeBackDialing, setIsCallMeBackDialing] = useState(false);
   const [dbSaveError, setDbSaveError] = useState<string | null>(null);
   const currentCallConnectedRef = useRef(false);
+  // When the current call was ANSWERED (SIP became active), for talk-time math.
+  const answeredAtRef = useRef<number | null>(null);
+  // Guards a single lead-queue outcome dispatch per call.
+  const outcomeDispatchedRef = useRef<string | null>(null);
   const inboundSessionLogIdRef = useRef<string | null>(null);
   const whatsappSentForCallRef = useRef<Record<string, boolean>>({});
   const lastActiveCallForWhatsAppRef = useRef<ActiveCall | null>(null);
@@ -697,12 +711,41 @@ export function CallCenterWorkspace({
   const markCurrentCallConnected = () => {
     if (currentCallConnectedRef.current) return;
     currentCallConnectedRef.current = true;
+    answeredAtRef.current = Date.now();
     setConnectedCalls((current) => current + 1);
   };
 
   const resetCurrentCallConnectionFlag = () => {
     currentCallConnectedRef.current = false;
+    answeredAtRef.current = null;
   };
+
+  // When a call ends, tell the CRM-Leads queue how it went (once per call): a real
+  // conversation (answered ≥ 50s) completes the lead; a miss (unanswered / short)
+  // sends it to the bottom of the queue. The queue panel listens for this.
+  useEffect(() => {
+    if (!activeCall?.endedAt) return;
+    const key = String(activeCall.manualLogId || activeCall.startedAt);
+    if (outcomeDispatchedRef.current === key) return;
+    outcomeDispatchedRef.current = key;
+    const phone = String(activeCall.lead?.phone || "").replace(/\D/g, "");
+    if (!phone) return;
+    const answered = currentCallConnectedRef.current;
+    const answeredAt = answeredAtRef.current;
+    const talkSeconds = answered && answeredAt ? Math.max(0, (activeCall.endedAt - answeredAt) / 1000) : 0;
+    window.dispatchEvent(
+      new CustomEvent("ops:call-outcome", { detail: { phone, answered, talkSeconds } }),
+    );
+    // Sales brands (not Sanad): a real conversation (answered ≥ 50s) starts the
+    // 7-day "don't annoy the customer" cooldown on this number.
+    if (CALL_CENTER_BRAND !== "sanad" && answered && talkSeconds >= 50) {
+      void fetch("/api/call-center/cooldown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, brand: CALL_CENTER_BRAND, answered, talkSeconds }),
+      }).catch(() => {});
+    }
+  }, [activeCall?.endedAt, activeCall?.manualLogId, activeCall?.startedAt, activeCall?.lead?.phone, CALL_CENTER_BRAND]);
 
   const recordSessionDial = () => {
     setCallsMadeToday((current) => current + 1);
@@ -1433,6 +1476,30 @@ export function CallCenterWorkspace({
     const cleanedNumber = String(rawPhone || "").replace(/\D/g, "");
     if (!cleanedNumber || isSavingManualCall) return;
 
+    // Sales brands (not Sanad): block a re-call within the 7-day cooldown unless a
+    // WhatsApp was exchanged. Show the agent WHEN they last spoke + when it clears.
+    if (CALL_CENTER_BRAND !== "sanad") {
+      try {
+        const r = await fetch(
+          `/api/call-center/cooldown?phone=${encodeURIComponent(cleanedNumber)}&brand=${CALL_CENTER_BRAND}`,
+          { cache: "no-store" },
+        );
+        const j = await r.json();
+        if (j?.ok && j.blocked) {
+          setCooldownModal({
+            open: true,
+            phone: cleanedNumber,
+            lastCallAt: j.lastCallAt ?? null,
+            allowedAt: j.allowedAt ?? null,
+            agentName: j.agentName ?? null,
+          });
+          return;
+        }
+      } catch {
+        /* if the check fails, never block the agent from dialing */
+      }
+    }
+
     setManualDialNumber(rawPhone);
     setIsSavingManualCall(true);
 
@@ -1563,6 +1630,8 @@ export function CallCenterWorkspace({
           phone: activeCall.lead.phone || "",
           agentUsername: agentProfile.username,
           notes: callNotes.trim() || null,
+          productId: saleProduct || null,
+          productName: saleProduct ? findProduct(saleProduct)?.ar ?? null : null,
         }),
       });
       const payload = (await response.json()) as { ok: boolean; message?: string };
@@ -1571,6 +1640,7 @@ export function CallCenterWorkspace({
       }
       // Mark the call as a successful outcome and close the wrap-up.
       setSaleAmount("");
+      setSaleProduct("");
       await saveDisposition("Interested");
     } catch (error) {
       const message = error instanceof Error ? error.message : t.saleFailed;
@@ -1780,6 +1850,68 @@ export function CallCenterWorkspace({
 
       <AgentViewSwitcher current="calls" callsPath={callsPath} />
 
+      {cooldownModal.open && (() => {
+        const last = cooldownModal.lastCallAt ? new Date(cooldownModal.lastCallAt) : null;
+        const allowed = cooldownModal.allowedAt ? new Date(cooldownModal.allowedAt) : null;
+        const daysLeft = allowed ? Math.max(1, Math.ceil((allowed.getTime() - Date.now()) / 86_400_000)) : null;
+        const lastStr = last
+          ? last.toLocaleString(locale, { weekday: "long", day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit" })
+          : "";
+        const allowedStr = allowed
+          ? allowed.toLocaleDateString(locale, { weekday: "long", day: "2-digit", month: "long" })
+          : "";
+        return (
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+            dir={isAr ? "rtl" : "ltr"}
+            onClick={() => setCooldownModal((s) => ({ ...s, open: false }))}
+          >
+            <div
+              className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-3xl">
+                ⏳
+              </div>
+              <h3 className="text-lg font-black text-slate-900">
+                {isAr ? "الرقم في فترة راحة" : "Number in cooldown"}
+              </h3>
+              <p className="mt-1 font-mono text-sm font-bold text-slate-500" dir="ltr">
+                {cooldownModal.phone}
+              </p>
+              <p className="mt-4 text-sm leading-7 text-slate-700">
+                {isAr ? (
+                  <>
+                    تم الاتصال بهذا الرقم يوم <b>{lastStr}</b>
+                    {cooldownModal.agentName ? <> (بواسطة {cooldownModal.agentName})</> : null}.
+                    <br />
+                    لتجنّب إزعاج العميل، تقدر تكلّمه تاني بعد <b>{daysLeft} يوم</b> (يوم <b>{allowedStr}</b>).
+                    <br />
+                    محتاج تكلّمه دلوقتي؟ ابعتله رسالة واتساب الأول 👍
+                  </>
+                ) : (
+                  <>
+                    This number was last called on <b>{lastStr}</b>
+                    {cooldownModal.agentName ? <> (by {cooldownModal.agentName})</> : null}.
+                    <br />
+                    To avoid disturbing the customer, you can call again in <b>{daysLeft} day(s)</b> (on <b>{allowedStr}</b>).
+                    <br />
+                    Need to reach them now? Send a WhatsApp message first 👍
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setCooldownModal((s) => ({ ...s, open: false }))}
+                className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white transition hover:bg-slate-800"
+              >
+                {isAr ? "تمام" : "OK"}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {dbSaveError && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold leading-6 text-rose-900 shadow-sm">
           {dbSaveError}
@@ -1945,7 +2077,7 @@ export function CallCenterWorkspace({
         <div className="relative flex flex-col gap-4 sm:gap-6 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-3 sm:gap-4">
             <motion.div
-              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[var(--b-100)] bg-white shadow-lg shadow-[color:var(--b-100)]/80 sm:h-20 sm:w-20 sm:rounded-2xl"
+              className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-[var(--b-100)] bg-white shadow-md shadow-[color:var(--b-100)]/80 sm:h-14 sm:w-14 sm:rounded-2xl"
               whileHover={{ rotateY: 12, scale: 1.03 }}
               transition={{ type: "spring", stiffness: 180, damping: 16 }}
             >
@@ -1990,16 +2122,16 @@ export function CallCenterWorkspace({
               initial={{ opacity: 0, y: 20, rotateX: 10 }}
               animate={{ opacity: 1, y: 0, rotateX: 0 }}
               transition={{ delay: index * 0.08, duration: 0.45 }}
-              className={`max-w-full rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-xl sm:rounded-[1.5rem] sm:p-5 ${metric.glow} backdrop-blur-xl`}
+              className={`max-w-full rounded-[1.15rem] border border-white/80 bg-white/85 p-3 shadow-lg sm:rounded-[1.35rem] sm:p-4 ${metric.glow} backdrop-blur-xl`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[11px] font-bold leading-4 text-slate-800 sm:text-sm">{metric.label}</span>
-                <div className={`rounded-xl bg-gradient-to-br ${metric.accent} p-2 text-white shadow-md sm:rounded-2xl sm:p-2.5`}>
-                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                <span className="text-[11px] font-bold leading-4 text-slate-800 sm:text-xs">{metric.label}</span>
+                <div className={`rounded-lg bg-gradient-to-br ${metric.accent} p-1.5 text-white shadow-sm sm:rounded-xl sm:p-2`}>
+                  <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </div>
               </div>
-              <p className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:mt-4 sm:text-4xl">{metric.value}</p>
-              <p className="mt-1 hidden text-xs leading-5 text-slate-500 sm:mt-2 sm:block">{metric.hint}</p>
+              <p className="mt-1.5 text-2xl font-black tracking-tight text-slate-900 sm:mt-2.5 sm:text-3xl">{metric.value}</p>
+              <p className="mt-1 hidden text-[11px] leading-5 text-slate-500 sm:mt-1.5 sm:block">{metric.hint}</p>
               <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--b-100)] bg-[var(--b-50)] px-2 py-0.5 text-[10px] font-semibold text-[var(--b-700)] sm:mt-3 sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
                 <CircleDot className="h-2.5 w-2.5 fill-[var(--b-500)] sm:h-3 sm:w-3" />
                 {t.live}
@@ -2033,8 +2165,8 @@ export function CallCenterWorkspace({
               <p className="text-xs font-semibold text-orange-600">{t.callControl}</p>
               <h2 className="mt-1 text-lg font-black text-slate-900 sm:text-xl">{t.agentPanel}</h2>
             </div>
-            <div className="rounded-2xl bg-gradient-to-br from-orange-400 to-rose-400 p-2.5 text-white shadow-lg sm:p-3">
-              <Headphones className="h-5 w-5 sm:h-6 sm:w-6" />
+            <div className="rounded-xl bg-gradient-to-br from-orange-400 to-rose-400 p-2 text-white shadow-md sm:p-2.5">
+              <Headphones className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
           </div>
 
@@ -2147,6 +2279,25 @@ export function CallCenterWorkspace({
               <BadgeDollarSign className="h-4 w-4" />
               {t.recordSaleTitle}
             </span>
+            {CALL_CENTER_BRAND !== "sanad" && (
+              <select
+                value={saleProduct}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setSaleProduct(id);
+                  const p = findProduct(id);
+                  if (p) setSaleAmount(String(p.price));
+                  if (saleError) setSaleError("");
+                }}
+                disabled={!canSaveToActiveCall || isRecordingSale}
+                className="mb-2 w-full rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-emerald-400 disabled:opacity-45"
+              >
+                <option value="">{language === "ar" ? "اختر المنتج المُباع" : "Select the product sold"}</option>
+                {PRODUCT_CATALOG.map((p) => (
+                  <option key={p.id} value={p.id}>{language === "ar" ? p.ar : p.en}</option>
+                ))}
+              </select>
+            )}
             <div className="flex items-stretch gap-2">
               <div className="relative flex-1">
                 <input
@@ -2272,7 +2423,12 @@ export function CallCenterWorkspace({
                   ["whatsapp", t.filterWhatsApp],
                   ["leads", t.filterLeads],
                 ] as const
-              ).map(([value, label]) => (
+              )
+                // Sanad agents don't work WhatsApp from here — hide that filter for
+                // every Sanad agent (current and future), since they all share this
+                // brand.
+                .filter(([value]) => !(value === "whatsapp" && CALL_CENTER_BRAND === "sanad"))
+                .map(([value, label]) => (
                 <button
                   key={value}
                   type="button"

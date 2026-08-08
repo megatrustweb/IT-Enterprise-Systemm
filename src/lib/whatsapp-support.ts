@@ -18,6 +18,13 @@ export const SUPPORT_INSTANCE = "birdie";
 /** Team key on call_center_agents.team. */
 export const SUPPORT_TEAM = "birdie_support" as const;
 
+/**
+ * The agent every UNASSIGNED support conversation is auto-caught by (inbound and
+ * on backfill). Overridable with SUPPORT_DEFAULT_AGENT; defaults to Karim (m_4010).
+ * autoCatchOwner never overrides an existing owner, so already-assigned chats stay.
+ */
+export const SUPPORT_DEFAULT_AGENT = (process.env.SUPPORT_DEFAULT_AGENT || "m_4010").toLowerCase();
+
 /** Department name that puts a new agent on the support team (see agents API). */
 export const SUPPORT_DEPARTMENT_PATTERN = /birdie\s*tech(nical)?\s*support|الدعم\s*الفني/i;
 

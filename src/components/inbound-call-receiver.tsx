@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Headphones, Loader2, Mic, MicOff, PhoneCall, PhoneOff, RefreshCw, Save, Volume1, Volume2, X } from "lucide-react";
+import { Headphones, Loader2, Mic, MicOff, PhoneCall, PhoneForwarded, PhoneOff, RefreshCw, Save, Volume1, Volume2, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   getCallCenterBrandFromPathname,
@@ -90,22 +90,51 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_3002: "6666",
   m_5000: M5000_EXTENSION,
   m_4058: "20",
-  m_748: "10010",
+  m_748: "90",
+  m_4065: "95",
   m_518: "518",
   m_4085: "10",
+  m_281: "50",
+  m_4010: "10004", // Karim — Birdie Technical Support (WebRTC)
+  m_3001: "10012", // Islam Ramadan — Support Manager (WebRTC)
+  // Birdie KSA call-center agents (from all-call-center-birdi roster).
+  m_1031: "30", // انجي عادل
+  m_1188: "40", // احمد علاء
+  m_1026: "70", // سماح عبد النعيم
+  m_4091: "80", // مازن عبد الفتاح
+  m_2040: "100", // روان شوقي
+  m_1170: "110", // هدير محمود
 };
+
+/** The call-center SIP extension mapped to a username, or null if the user has none. */
+export function sipExtensionForUsername(username: string | null | undefined): string | null {
+  const u = String(username || "").toLowerCase().trim();
+  return (u && SIP_EXTENSION_BY_USERNAME[u]) || null;
+}
 
 const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "102": process.env.NEXT_PUBLIC_SIP_SECRET_102 || process.env.NEXT_PUBLIC_SIP_SECRET || "WebRTC@Password2026",
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
-  "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
+  "10004": process.env.NEXT_PUBLIC_SIP_SECRET_10004 || "1234567890",
+  "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || "1234567890",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "Ea5608300Ea@",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "Ea5608300Ea@",
   "518": process.env.NEXT_PUBLIC_SIP_SECRET_518 || "1234567890",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "1234567890",
   "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "1234567890",
+  "50": process.env.NEXT_PUBLIC_SIP_SECRET_50 || "1234567890",
   "60": process.env.NEXT_PUBLIC_SIP_SECRET_60 || "1234567890",
+  "90": process.env.NEXT_PUBLIC_SIP_SECRET_90 || "1234567890",
+  "95": process.env.NEXT_PUBLIC_SIP_SECRET_95 || "1234567890",
+  // Birdie KSA call-center agents (ext 70/100/110 newly provisioned with the
+  // standard secret; 30/40/80 pre-existing on the PBX with the same standard).
+  "30": process.env.NEXT_PUBLIC_SIP_SECRET_30 || "1234567890",
+  "40": process.env.NEXT_PUBLIC_SIP_SECRET_40 || "1234567890",
+  "70": process.env.NEXT_PUBLIC_SIP_SECRET_70 || "1234567890",
+  "80": process.env.NEXT_PUBLIC_SIP_SECRET_80 || "1234567890",
+  "100": process.env.NEXT_PUBLIC_SIP_SECRET_100 || "1234567890",
+  "110": process.env.NEXT_PUBLIC_SIP_SECRET_110 || "1234567890",
 };
 
 function getMappedExtensionFromUsername() {
@@ -162,6 +191,9 @@ function getAuthorizationPassword(extension: string) {
 function normalizeDialNumberForEgypt(input: string): string {
   const digits = String(input || "").replace(/\D/g, "");
   if (!digits) return "";
+  // A number already prefixed for a gateway route ("00…", e.g. the KSA support
+  // gateway 005XXXXXXXX) is final — never re-map its leading 0 to a "2".
+  if (digits.startsWith("00")) return digits;
   if (digits.startsWith("2")) return digits;
   if (digits.startsWith("0")) return `2${digits.slice(1)}`;
   return digits;
@@ -341,6 +373,9 @@ export function InboundCallReceiver({
   const [isSpeakerOn, setIsSpeakerOn] = useState(false);
   const [speakerSupported, setSpeakerSupported] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
+  // Hand the LIVE call over to Technical Support (blind-transfer to ring group 9999).
+  const [transferringCall, setTransferringCall] = useState(false);
+  const [transferMsg, setTransferMsg] = useState("");
   const loudspeakerCtxRef = useRef<{ ctx: AudioContext; src: MediaStreamAudioSourceNode } | null>(null);
 
   const sipModuleRef = useRef<SipModule | null>(null);
@@ -1528,6 +1563,29 @@ export function InboundCallReceiver({
     }
   };
 
+  // Blind-transfer the customer to the Technical Support ring group. The server
+  // locates the agent's live channel by their SIP extension, moves the customer
+  // there, and the agent drops out — the customer keeps talking.
+  const handleTransferToSupport = async () => {
+    if (transferringCall) return;
+    setTransferringCall(true);
+    setTransferMsg("");
+    try {
+      const r = await fetch("/api/calls/transfer-to-support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ extension: registeredExtensionRef.current || extension }),
+      });
+      const j = await r.json();
+      setTransferMsg(j.ok ? "✅ تم تحويل المكالمة للدعم الفني" : j.message || "تعذّر التحويل");
+    } catch {
+      setTransferMsg("تعذّر التحويل");
+    } finally {
+      setTransferringCall(false);
+      window.setTimeout(() => setTransferMsg(""), 6000);
+    }
+  };
+
   const handleHangup = async () => {
     const session = currentSessionRef.current;
     const currentCallState = callStateRef.current;
@@ -1947,6 +2005,26 @@ export function InboundCallReceiver({
                         </>
                       )}
                     </button>
+                  )}
+                  {modalThemeBrand !== "sanad" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleTransferToSupport()}
+                        disabled={transferringCall}
+                        className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-500/20 px-4 py-3 text-base font-black text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-60"
+                      >
+                        {transferringCall ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <PhoneForwarded className="h-5 w-5" />
+                        )}
+                        تحويل للدعم الفني
+                      </button>
+                      {transferMsg && (
+                        <p className="mt-2 text-center text-sm font-bold text-emerald-200">{transferMsg}</p>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"

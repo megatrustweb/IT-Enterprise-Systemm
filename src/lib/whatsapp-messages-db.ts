@@ -289,6 +289,41 @@ export async function updateWhatsAppConversationById(params: {
     .single();
 }
 
+/**
+ * Update a sent message's delivery status from a WhatsApp receipt (messages.update).
+ * Maps Baileys/Evolution ack states to our own: sent → delivered → read. Only ever
+ * advances the status (a late SERVER_ACK must not undo a READ already recorded).
+ */
+const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
+
+export async function updateMessageStatusByWaId(waMessageId: string, waStatus: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !waMessageId) return;
+
+  const s = String(waStatus || "").toUpperCase();
+  const mapped =
+    s === "READ" || s === "PLAYED"
+      ? "read"
+      : s === "DELIVERY_ACK" || s === "DELIVERED"
+        ? "delivered"
+        : s === "SERVER_ACK" || s === "SENT"
+          ? "sent"
+          : null;
+  if (!mapped) return;
+
+  const { data: existing } = await supabase
+    .from("whatsapp_messages")
+    .select("id, status")
+    .eq("wa_message_id", waMessageId)
+    .maybeSingle();
+  if (!existing?.id) return;
+
+  // Never move backwards.
+  if ((STATUS_RANK[String(existing.status)] || 0) >= STATUS_RANK[mapped]) return;
+
+  await supabase.from("whatsapp_messages").update({ status: mapped }).eq("id", existing.id);
+}
+
 export async function upsertWhatsAppConversation(params: {
   customer_phone: string;
   last_message: string;
@@ -300,6 +335,8 @@ export async function upsertWhatsAppConversation(params: {
    * Tech Support line separate from the sales lines. Omitted for legacy callers.
    */
   instance?: string | null;
+  /** True for WhatsApp group chats — routed to the separate Groups tab. */
+  isGroup?: boolean;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -363,7 +400,34 @@ export async function upsertWhatsAppConversation(params: {
       status: "open",
       updated_at: params.last_message_at,
       instance,
+      ...(params.isGroup ? { is_group: true } : {}),
     })
     .select("*")
     .single();
+}
+
+/**
+ * Fill in a conversation's display name only when it is still blank. Used for
+ * WhatsApp groups, whose name (subject) is fetched from Evolution after the
+ * first message lands — without this a group shows as its raw numeric id.
+ */
+export async function setConversationNameIfEmpty(
+  customerPhone: string,
+  instance: string | null,
+  name: string,
+) {
+  const supabase = getSupabaseAdmin();
+  const clean = String(name || "").trim();
+  if (!supabase || !clean) return;
+  const phone =
+    normalizeWhatsAppPhone(customerPhone) || String(customerPhone || "").trim();
+  if (!phone) return;
+  const inst = String(instance || "").trim().toLowerCase() || null;
+  let q = supabase
+    .from("whatsapp_conversations")
+    .update({ customer_name: clean })
+    .eq("customer_phone", phone)
+    .is("customer_name", null);
+  q = inst ? q.eq("instance", inst) : q.is("instance", null);
+  await q;
 }

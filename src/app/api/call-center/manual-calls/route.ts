@@ -6,6 +6,8 @@ import {
   insertCallCenterLog,
   listCallCenterLogs,
 } from "@/lib/call-center-db";
+import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { ensureOdooLeadForCall } from "@/lib/odoo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,6 +122,30 @@ export async function POST(req: Request) {
         { status: 500 },
       );
     }
+
+    // Every call-center brand: mirror the called number into an Odoo lead on the
+    // agent's team, attributed to them (create on first call, bump the attempt
+    // counter + add a call note after). Fire-and-forget so it adds ZERO latency to
+    // the agent's logging and can never break it.
+    void (async () => {
+      try {
+        const { data: agent } = await getAgentByUsername(String(body.agent_username));
+        if (!agent) return;
+        const status = String(body.status ?? "Dialed");
+        await ensureOdooLeadForCall({
+          phone: String(body.phone_number),
+          customerName: body.customer_name ?? null,
+          brand: agent.brand ?? null,
+          agentEmail: agent.email ?? null,
+          agentName: agent.display_name ?? null,
+          direction: status === "Inbound" ? "in" : "out",
+          disposition: body.disposition ?? null,
+          notes: body.notes ?? null,
+        });
+      } catch {
+        /* best-effort — a CRM hiccup must never affect call logging */
+      }
+    })();
 
     return NextResponse.json({ ok: true, log: data });
   } catch (error: unknown) {
