@@ -10,10 +10,10 @@ import type { ReactNode } from "react";
  */
 
 export const metadata: Metadata = {
-  title: "MegaTrust Chat",
-  applicationName: "MegaTrust Chat",
+  title: "Mega Chat",
+  applicationName: "Mega Chat",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MegaTrust Chat" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Mega Chat" },
   icons: {
     icon: [
       { url: "/app-icons/icon-192-any.png", sizes: "192x192", type: "image/png" },
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b3d2e",
+  themeColor: "#0f2c52",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,

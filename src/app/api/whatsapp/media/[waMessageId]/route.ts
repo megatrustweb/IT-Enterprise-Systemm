@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readSession, canReadSupport } from "@/lib/session";
 import { isSupportInstance } from "@/lib/whatsapp-support";
+import { verifyEmbedToken } from "@/lib/wa-embed-token";
+import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { fetchEvolutionMedia } from "@/lib/whatsapp-evolution";
 import {
   findStoredMedia,
@@ -48,7 +50,7 @@ export async function GET(
 
   const { data: message } = await supabase
     .from("whatsapp_messages")
-    .select("id, raw_payload")
+    .select("id, customer_phone, raw_payload")
     .eq("wa_message_id", waMessageId)
     .limit(1)
     .maybeSingle();
@@ -63,8 +65,19 @@ export async function GET(
   if (!instance) return new NextResponse("Not found", { status: 404 });
 
   // ---- the same wall the inbox enforces, applied to the file itself ----
-  if (isSupportInstance(instance) && !canReadSupport(readSession(request))) {
-    return new NextResponse("Not found", { status: 404 });
+  // Support media is served to a session that may read the line, OR to an Odoo
+  // embed carrying a valid token signed for THIS customer's phone (see
+  // wa-embed-token) — so the ticket iframe can show images without a login.
+  if (isSupportInstance(instance)) {
+    const sp = request.nextUrl.searchParams;
+    const authedPhone = verifyEmbedToken(sp.get("phone"), sp.get("exp"), sp.get("t"));
+    const tokenMatchesFile =
+      authedPhone &&
+      normalizeWhatsAppPhone(authedPhone) ===
+        normalizeWhatsAppPhone(String(message.customer_phone || ""));
+    if (!tokenMatchesFile && !canReadSupport(readSession(request))) {
+      return new NextResponse("Not found", { status: 404 });
+    }
   }
 
   // 1) Already downloaded — the normal path.

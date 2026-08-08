@@ -1,175 +1,73 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  createCrmDbRecord,
-  fetchCrmDbModule,
-  resolveSuiteCrmAssignedUserId,
-  resolveSuiteCrmAssignedUserIds,
-} from "@/lib/suitecrm-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
+import { isOdooConfigured, odooLeadsForTeam, createOdooLead, teamForBrand } from "@/lib/odoo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Resolve the Odoo sales-team id for an agent from their brand. */
+async function teamIdForAgent(username: string): Promise<number | null> {
+  const { data: agent } = await getAgentByUsername(String(username || "").trim().toLowerCase());
+  return teamForBrand(agent?.brand ?? null);
+}
+
+/**
+ * GET /api/crm/leads — leads for the agent's sales team (or all with ?all=true).
+ * Backed by Odoo (was SuiteCRM). Shape is kept identical so the Agent Leads panel
+ * keeps working unchanged.
+ */
 export async function GET(request: NextRequest) {
   const startedAt = Date.now();
-  const searchParams = request.nextUrl.searchParams;
-  const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? 50), 1), 2000);
-  // Admin CRM hub passes all=true to see every lead (unscoped). Agents stay scoped.
-  const showAll = searchParams.get("all") === "true";
-  const sessionUsername = request.headers.get("x-ops-username") || searchParams.get("agent") || "m_5000";
-  const explicitSuiteCrmUserId = request.headers.get("x-suitecrm-user-id") || searchParams.get("suiteCrmUserId");
-  let assignedUserId = resolveSuiteCrmAssignedUserId(
-    sessionUsername,
-    explicitSuiteCrmUserId,
-  );
-  let assignedUserIds = resolveSuiteCrmAssignedUserIds(
-    sessionUsername,
-    explicitSuiteCrmUserId,
-  );
+  const sp = request.nextUrl.searchParams;
+  const limit = Math.min(Math.max(Number(sp.get("limit") ?? 50), 1), 2000);
+  const showAll = sp.get("all") === "true";
+  const agentUsername = request.headers.get("x-ops-username") || sp.get("agent") || "";
 
   try {
-    // Any agent (incl. newly added ones) — resolve their SuiteCRM id from the DB
-    // when the static registry doesn't map them.
-    if (!showAll && !assignedUserIds.length) {
-      const { data: agent } = await getAgentByUsername(
-        String(sessionUsername).trim().toLowerCase(),
-      );
-      if (agent?.suitecrm_user_id) {
-        assignedUserId = agent.suitecrm_user_id;
-        assignedUserIds = [agent.suitecrm_user_id, ...(agent.suitecrm_aliases || [])].filter(Boolean);
-      }
+    if (!isOdooConfigured()) {
+      return NextResponse.json({ ok: true, count: 0, leads: [], records: [], meta: { source: "odoo-not-configured" } });
     }
-
-    if (!showAll && !assignedUserIds.length) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "CRM_AGENT_PROFILE_NOT_MAPPED",
-          message: "No SuiteCRM assigned_user_id is mapped for this active agent session.",
-          leads: [],
-          records: [],
-          durationMs: Date.now() - startedAt,
-        },
-        { status: 403 },
-      );
-    }
-
-    const result = showAll
-      ? await fetchCrmDbModule("leads", limit, {})
-      : await fetchCrmDbModule("leads", limit, { assignedUserId, assignedUserIds });
-    const leads = result.records.map((record) => {
-      const attrs = record.attributes;
-      const firstName = String(attrs.first_name || "");
-      const lastName = String(attrs.last_name || "");
-      const name = String(attrs.name || `${firstName} ${lastName}`.trim() || "SuiteCRM Lead");
-      const phone = String(
-        attrs.phone_mobile ||
-          attrs.phone_work ||
-          attrs.phone_home ||
-          attrs.phone_other ||
-          attrs.phone ||
-          "",
-      );
-      const description = String(attrs.description || "");
-
-      return {
-        id: record.id,
-        name,
-        phone,
-        phoneMobile: phone,
-        phoneWork: String(attrs.phone_work || ""),
-        phoneHome: String(attrs.phone_home || ""),
-        phoneOther: String(attrs.phone_other || ""),
-        city: String(attrs.primary_address_city || attrs.city || "Riyadh"),
-        status: String(attrs.status || "New"),
-        description,
-        notes: description,
-        raw: record.raw,
-      };
-    });
-
+    const teamId = showAll ? null : await teamIdForAgent(agentUsername);
+    const leads = await odooLeadsForTeam({ teamId, all: showAll, limit });
     return NextResponse.json({
       ok: true,
       count: leads.length,
-      records: result.records,
       leads,
-      meta: {
-        source: "suitecrm-mariadb-direct",
-        table: "leads",
-        assignedUserId,
-        assignedUserIds,
-        limit,
-      },
-      links: null,
-      fetchedAt: result.fetchedAt,
-      tokenExpiresAt: null,
+      records: [],
+      meta: { source: "odoo", teamId, limit },
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown SuiteCRM DB error";
+    const message = error instanceof Error ? error.message : "Odoo leads fetch failed";
     console.error("[API /api/crm/leads]", message);
-
     return NextResponse.json(
-      {
-        ok: false,
-        error: "SUITECRM_DB_LEADS_FETCH_FAILED",
-        message,
-        leads: [],
-        records: [],
-        durationMs: Date.now() - startedAt,
-      },
+      { ok: false, error: "ODOO_LEADS_FETCH_FAILED", message, leads: [], records: [], durationMs: Date.now() - startedAt },
       { status: 502 },
     );
   }
 }
 
+/** POST /api/crm/leads — create a lead in Odoo, assigned to the agent's team. */
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
-
   try {
-    const opsUsername = request.headers.get("x-ops-username") || "m_5000";
-    const assignedUserId = resolveSuiteCrmAssignedUserId(
-      opsUsername,
-      request.headers.get("x-suitecrm-user-id"),
-    );
-    if (!assignedUserId) {
-      return NextResponse.json(
-        {
-          ok: false,
-          message: "No SuiteCRM assigned_user_id is mapped for this active agent session.",
-          durationMs: Date.now() - startedAt,
-        },
-        { status: 403 },
-      );
-    }
-
+    const opsUsername = request.headers.get("x-ops-username") || "";
     const body = (await request.json()) as { attributes?: Record<string, unknown> };
-    const record = await createCrmDbRecord("leads", body.attributes || {}, { assignedUserId });
+    const attrs = body.attributes || {};
+    const name = String(attrs.name || `${attrs.first_name || ""} ${attrs.last_name || ""}`.trim() || "Lead");
+    const phone = String(attrs.phone_mobile || attrs.phone || attrs.phone_work || "");
+    const teamId = await teamIdForAgent(opsUsername);
 
-    // Surface the new lead in the assigned agent's WhatsApp inbox.
-    await seedAssignedLeadIntoWhatsApp({
-      phone: String(record.attributes?.phone || ""),
-      name: String(record.attributes?.name || ""),
-      agentUsername: opsUsername,
-    });
+    const id = await createOdooLead({ name, phone, teamId, description: String(attrs.description || "") });
 
-    return NextResponse.json({
-      ok: true,
-      record,
-      durationMs: Date.now() - startedAt,
-    });
+    // Surface the new lead in the agent's WhatsApp inbox (unchanged behaviour).
+    await seedAssignedLeadIntoWhatsApp({ phone, name, agentUsername: opsUsername }).catch(() => null);
+
+    return NextResponse.json({ ok: true, record: { id }, durationMs: Date.now() - startedAt });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown CRM lead create error";
+    const message = error instanceof Error ? error.message : "Odoo lead create failed";
     console.error("[API /api/crm/leads POST]", message);
-
-    return NextResponse.json(
-      {
-        ok: false,
-        message,
-        durationMs: Date.now() - startedAt,
-      },
-      { status: 502 },
-    );
+    return NextResponse.json({ ok: false, message, durationMs: Date.now() - startedAt }, { status: 502 });
   }
 }

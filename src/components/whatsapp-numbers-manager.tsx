@@ -1,413 +1,313 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Globe, Hash, Loader2, QrCode, RefreshCw, RotateCcw, Smartphone, Sparkles, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  BadgeCheck,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Signal,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-type Mode = "qr" | "code";
+type Country = "EG" | "SA" | "AE";
+type Brand = "sanad" | "birdie" | "melsya" | "uae";
 
-type QrState = {
-  connected: boolean;
-  exists: boolean;
-  state: string;
-  qr: string | null;
-  ownerJid: string | null;
+type NumberInfo = {
+  ok: boolean;
+  display_phone_number: string | null;
+  verified_name: string | null;
+  quality_rating: string | null;
+  code_verification_status: string | null;
+  error?: string;
+} | null;
+
+type CloudNumber = {
+  key: string;
+  phone_number_id: string;
+  waba_id: string;
+  display_number: string;
+  country: Country;
+  brand: Brand;
+  label: string;
+  active: boolean;
+  info?: NumberInfo;
 };
 
-// Each product line runs a POOL of 3 numbers (Birdie & Melsya share the Saudi pool)
-// so sending spreads across numbers and one ban doesn't take the line down.
-const brands: { key: string; ar: string; en: string; flag: string; dial: string; countryAr: string; countryEn: string }[] = [
-  { key: "sanad", ar: "سند — مصر #1", en: "Sanad — Egypt #1", flag: "🇪🇬", dial: "20", countryAr: "مصري", countryEn: "Egyptian" },
-  { key: "sanad_2", ar: "سند — مصر #2", en: "Sanad — Egypt #2", flag: "🇪🇬", dial: "20", countryAr: "مصري", countryEn: "Egyptian" },
-  { key: "sanad_3", ar: "سند — مصر #3", en: "Sanad — Egypt #3", flag: "🇪🇬", dial: "20", countryAr: "مصري", countryEn: "Egyptian" },
-  { key: "birdie", ar: "بيردي/ميليسا — السعودية #1", en: "Birdie/Melsya — KSA #1", flag: "🇸🇦", dial: "966", countryAr: "سعودي", countryEn: "Saudi" },
-  { key: "birdie_2", ar: "بيردي/ميليسا — السعودية #2", en: "Birdie/Melsya — KSA #2", flag: "🇸🇦", dial: "966", countryAr: "سعودي", countryEn: "Saudi" },
-  { key: "birdie_3", ar: "بيردي/ميليسا — السعودية #3", en: "Birdie/Melsya — KSA #3", flag: "🇸🇦", dial: "966", countryAr: "سعودي", countryEn: "Saudi" },
-  { key: "uae", ar: "الإمارات", en: "UAE", flag: "🇦🇪", dial: "971", countryAr: "إماراتي", countryEn: "Emirati" },
+const COUNTRIES: { value: Country; flag: string; ar: string; en: string; dial: string }[] = [
+  { value: "SA", flag: "🇸🇦", ar: "السعودية", en: "Saudi", dial: "966" },
+  { value: "EG", flag: "🇪🇬", ar: "مصر", en: "Egypt", dial: "20" },
+  { value: "AE", flag: "🇦🇪", ar: "الإمارات", en: "UAE", dial: "971" },
 ];
+
+const BRANDS: { value: Brand; ar: string; en: string }[] = [
+  { value: "birdie", ar: "بيردي", en: "Birdie" },
+  { value: "melsya", ar: "ميليسا", en: "Melsya" },
+  { value: "sanad", ar: "سند", en: "Sanad" },
+  { value: "uae", ar: "الإمارات", en: "UAE" },
+];
+
+const flagFor = (c: Country) => COUNTRIES.find((x) => x.value === c)?.flag || "🌐";
+const emptyForm = (): CloudNumber => ({
+  key: "",
+  phone_number_id: "",
+  waba_id: "",
+  display_number: "",
+  country: "SA",
+  brand: "birdie",
+  label: "",
+  active: true,
+});
 
 export function WhatsAppNumbersManager() {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
-  const [active, setActive] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("qr");
-  const [states, setStates] = useState<Record<string, QrState>>({});
-  const [loading, setLoading] = useState<Record<string, boolean>>({});
-  const [phoneInputs, setPhoneInputs] = useState<Record<string, string>>({});
-  const [pairingCodes, setPairingCodes] = useState<Record<string, string>>({});
-  const [codeBusy, setCodeBusy] = useState(false);
-  const pollRef = useRef<number | null>(null);
+  const [numbers, setNumbers] = useState<CloudNumber[]>([]);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState<CloudNumber | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
 
-  // Static proxy per number (anti-ban).
-  type ProxyForm = { host: string; port: string; protocol: string; username: string; password: string };
-  const emptyProxy: ProxyForm = { host: "", port: "", protocol: "http", username: "", password: "" };
-  const [proxyOpen, setProxyOpen] = useState<Record<string, boolean>>({});
-  const [proxyForm, setProxyForm] = useState<Record<string, ProxyForm>>({});
-  const [proxyEnabled, setProxyEnabled] = useState<Record<string, boolean>>({});
-  const [proxyBusy, setProxyBusy] = useState<Record<string, boolean>>({});
-  const [proxyMsg, setProxyMsg] = useState<Record<string, string>>({});
-
-  const fetchProxy = useCallback(async (brand: string) => {
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await fetch(`/api/whatsapp/evolution/proxy?instance=${brand}`);
+      const res = await fetch("/api/whatsapp/cloud/numbers", { cache: "no-store" });
       const json = await res.json();
       if (json.ok) {
-        setProxyEnabled((p) => ({ ...p, [brand]: Boolean(json.enabled) }));
-        setProxyForm((p) => ({
-          ...p,
-          [brand]: {
-            host: json.host || "",
-            port: json.port || "",
-            protocol: json.protocol || "http",
-            username: json.username || "",
-            password: "",
-          },
-        }));
-      }
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  async function saveProxy(brand: string) {
-    const f = proxyForm[brand] || emptyProxy;
-    setProxyBusy((p) => ({ ...p, [brand]: true }));
-    setProxyMsg((p) => ({ ...p, [brand]: "" }));
-    try {
-      const res = await fetch("/api/whatsapp/evolution/proxy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instance: brand, enabled: true, ...f }),
-      });
-      const json = await res.json();
-      setProxyMsg((p) => ({ ...p, [brand]: json.ok ? t("✅ اتحفظ — الرقم بيعيد الاتصال عبر البروكسي", "✅ Saved — reconnecting via proxy") : json.error || t("فشل", "Failed") }));
-      if (json.ok) setProxyEnabled((p) => ({ ...p, [brand]: true }));
-    } catch {
-      setProxyMsg((p) => ({ ...p, [brand]: t("خطأ", "Error") }));
-    } finally {
-      setProxyBusy((p) => ({ ...p, [brand]: false }));
-    }
-  }
-
-  async function disableProxy(brand: string) {
-    setProxyBusy((p) => ({ ...p, [brand]: true }));
-    try {
-      await fetch("/api/whatsapp/evolution/proxy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instance: brand, enabled: false }),
-      });
-      setProxyEnabled((p) => ({ ...p, [brand]: false }));
-      setProxyMsg((p) => ({ ...p, [brand]: t("اتوقف", "Disabled") }));
-    } finally {
-      setProxyBusy((p) => ({ ...p, [brand]: false }));
-    }
-  }
-
-  // Poll connection state (no number -> also returns the QR image).
-  const fetchState = useCallback(async (brand: string) => {
-    setLoading((p) => ({ ...p, [brand]: true }));
-    try {
-      const res = await fetch(`/api/whatsapp/evolution/qr?instance=${brand}`);
-      const json = await res.json();
-      if (json.ok) {
-        setStates((p) => ({
-          ...p,
-          [brand]: {
-            connected: json.connected,
-            exists: json.exists,
-            state: json.state,
-            qr: json.qr,
-            ownerJid: json.ownerJid,
-          },
-        }));
-        if (json.connected) setPairingCodes((p) => ({ ...p, [brand]: "" }));
+        setNumbers(json.numbers || []);
+        setConfigured(Boolean(json.configured));
       }
     } catch {
       /* ignore */
     } finally {
-      setLoading((p) => ({ ...p, [brand]: false }));
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    brands.forEach((b) => {
-      fetchState(b.key);
-      fetchProxy(b.key);
-    });
-  }, [fetchState, fetchProxy]);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    if (pollRef.current) window.clearInterval(pollRef.current);
-    if (!active) return;
-    pollRef.current = window.setInterval(() => {
-      if (states[active]?.connected) return;
-      fetchState(active);
-    }, 4000);
-    return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
-    };
-  }, [active, states, fetchState]);
+  async function save() {
+    if (!form) return;
+    if (!form.phone_number_id.trim()) {
+      setMsg(t("Phone Number ID مطلوب", "Phone Number ID is required"));
+      return;
+    }
+    setSaving(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/whatsapp/cloud/numbers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setForm(null);
+        await load();
+      } else {
+        setMsg(json.error || t("فشل الحفظ", "Save failed"));
+      }
+    } catch {
+      setMsg(t("خطأ في الحفظ", "Save error"));
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  async function ensureInstance(brand: string) {
-    await fetch("/api/whatsapp/evolution/qr", {
+  async function remove(key: string) {
+    if (!window.confirm(t("حذف الرقم من النظام؟ (مش بيمسحه من Meta)", "Remove this number from the system? (does not delete it from Meta)"))) return;
+    await fetch(`/api/whatsapp/cloud/numbers?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+    await load();
+  }
+
+  async function toggle(key: string, active: boolean) {
+    await fetch("/api/whatsapp/cloud/numbers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instance: brand }),
-    }).catch(() => null);
+      body: JSON.stringify({ toggleKey: key, active }),
+    });
+    await load();
   }
 
-  async function connectQr(brand: string) {
-    setActive(brand);
-    setMode("qr");
-    setLoading((p) => ({ ...p, [brand]: true }));
-    await ensureInstance(brand);
-    await fetchState(brand);
-  }
-
-  async function changeNumber(brand: string) {
-    const ok = window.confirm(
-      isAr
-        ? "تغيير الرقم هيفصل الرقم الحالي ويبدأ من جديد (QR لرقم جديد). متأكد؟"
-        : "Changing the number will disconnect the current one and start fresh (QR for a new number). Continue?",
-    );
-    if (!ok) return;
-    setLoading((p) => ({ ...p, [brand]: true }));
-    setPairingCodes((p) => ({ ...p, [brand]: "" }));
-    try {
-      await fetch("/api/whatsapp/evolution/reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instance: brand }),
-      });
-      setActive(brand);
-      setMode("qr");
-      await fetchState(brand);
-    } catch {
-      /* ignore */
-    } finally {
-      setLoading((p) => ({ ...p, [brand]: false }));
-    }
-  }
-
-  async function getPairingCode(brand: string) {
-    const number = (phoneInputs[brand] || "").replace(/\D/g, "");
-    if (number.length < 8) return;
-    setActive(brand);
-    setMode("code");
-    setCodeBusy(true);
-    try {
-      await ensureInstance(brand);
-      const res = await fetch(`/api/whatsapp/evolution/qr?instance=${brand}&number=${number}`);
-      const json = await res.json();
-      if (json.ok && json.pairingCode) {
-        setPairingCodes((p) => ({ ...p, [brand]: String(json.pairingCode) }));
-      }
-    } catch {
-      /* ignore */
-    } finally {
-      setCodeBusy(false);
-    }
-  }
+  const qualityChip = (q: string | null) => {
+    const map: Record<string, { c: string; ar: string; en: string }> = {
+      GREEN: { c: "bg-emerald-50 text-emerald-700", ar: "جودة عالية", en: "High quality" },
+      YELLOW: { c: "bg-amber-50 text-amber-700", ar: "جودة متوسطة", en: "Medium quality" },
+      RED: { c: "bg-rose-50 text-rose-700", ar: "جودة منخفضة ⚠️", en: "Low quality ⚠️" },
+    };
+    const m = map[String(q || "").toUpperCase()] || { c: "bg-slate-100 text-slate-500", ar: "غير معروف", en: "Unknown" };
+    return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${m.c}`}><Signal className="h-3 w-3" />{t(m.ar, m.en)}</span>;
+  };
 
   return (
     <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
+      {/* Header */}
       <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
         <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
           <Sparkles className="h-3.5 w-3.5" />
-          WHATSAPP NUMBERS
+          WHATSAPP CLOUD API
         </p>
         <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
-          {t("توصيل أرقام الواتساب", "WhatsApp Numbers")}
+          {t("أرقام الواتساب الرسمية", "Official WhatsApp Numbers")}
         </h1>
         <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
           {t(
-            "وصّل كل رقم بمسح QR أو بكود ربط من 8 حروف تكتبه في الواتساب — مرة واحدة. الحالة بتتحدّث تلقائياً.",
-            "Connect each number by scanning a QR or entering an 8-char pairing code once. Status updates automatically.",
+            "أرقام رسمية مستضافة عند Meta — بدون QR وبدون فصل. أضف كل رقم بالـ Phone Number ID وربطه ببراند ودولة. الحالة بتتحدّث مباشرة من Meta.",
+            "Official numbers hosted by Meta — no QR, no disconnects. Add each number by its Phone Number ID, mapped to a brand and country. Status is live from Meta.",
           )}
         </p>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        {brands.map((b) => {
-          const st = states[b.key];
-          const busy = loading[b.key];
-          const connected = st?.connected;
-          const isActive = active === b.key;
-          const code = pairingCodes[b.key];
-          const pf = proxyForm[b.key] || emptyProxy;
-          const setPf = (patch: Partial<ProxyForm>) =>
-            setProxyForm((p) => ({ ...p, [b.key]: { ...(p[b.key] || emptyProxy), ...patch } }));
-          return (
-            <div key={b.key} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
-              <div className="flex items-center justify-between">
+      {/* Config status */}
+      {configured === false && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div>
+            <p className="text-sm font-black text-amber-900">{t("الاتصال بـ Meta لسه متظبطش", "Meta connection not configured yet")}</p>
+            <p className="mt-1 text-xs font-semibold text-amber-800">
+              {t(
+                "محتاج تضيف WHATSAPP_CLOUD_ACCESS_TOKEN و APP_SECRET و VERIFY_TOKEN في إعدادات السيرفر، وتحوّل WHATSAPP_PROVIDER=cloud. تقدر تضيف الأرقام دلوقتي، والحالة الحيّة هتشتغل بعد التوصيل.",
+                "Add WHATSAPP_CLOUD_ACCESS_TOKEN, APP_SECRET and VERIFY_TOKEN to the server, and set WHATSAPP_PROVIDER=cloud. You can add numbers now — live status appears once connected.",
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+      {configured === true && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-bold text-emerald-800">
+          <BadgeCheck className="h-4 w-4" />
+          {t("متصل بـ Meta Cloud API", "Connected to Meta Cloud API")}
+        </div>
+      )}
+
+      {/* Toolbar */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => { setForm(emptyForm()); setMsg(""); }}
+          className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-violet-700"
+        >
+          <Plus className="h-4 w-4" />{t("إضافة رقم", "Add number")}
+        </button>
+        <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50">
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{t("تحديث", "Refresh")}
+        </button>
+      </div>
+
+      {/* Add / edit form */}
+      {form && (
+        <div className="rounded-2xl border border-violet-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.08)]">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-black text-slate-900">{form.key ? t("تعديل الرقم", "Edit number") : t("رقم جديد", "New number")}</h2>
+            <button onClick={() => setForm(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("الاسم/الوصف", "Label")}>
+              <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder={t("مثلاً: بيردي السعودية #1", "e.g. Birdie KSA #1")} className={inputCls} />
+            </Field>
+            <Field label={t("الرقم للعرض (بمفتاح الدولة)", "Display number (with country code)")}>
+              <input value={form.display_number} onChange={(e) => setForm({ ...form, display_number: e.target.value.replace(/[^\d+]/g, "") })} placeholder="9665xxxxxxxx" dir="ltr" className={`${inputCls} font-mono`} />
+            </Field>
+            <Field label={t("الدولة", "Country")}>
+              <select value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value as Country })} className={inputCls}>
+                {COUNTRIES.map((c) => <option key={c.value} value={c.value}>{c.flag} {t(c.ar, c.en)}</option>)}
+              </select>
+            </Field>
+            <Field label={t("البراند (الخط)", "Brand (line)")}>
+              <select value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value as Brand })} className={inputCls}>
+                {BRANDS.map((b) => <option key={b.value} value={b.value}>{t(b.ar, b.en)}</option>)}
+              </select>
+            </Field>
+            <Field label="Phone Number ID">
+              <input value={form.phone_number_id} onChange={(e) => setForm({ ...form, phone_number_id: e.target.value.trim() })} placeholder="123456789012345" dir="ltr" className={`${inputCls} font-mono`} />
+            </Field>
+            <Field label="WhatsApp Business Account ID (WABA)">
+              <input value={form.waba_id} onChange={(e) => setForm({ ...form, waba_id: e.target.value.trim() })} placeholder="098765432109876" dir="ltr" className={`${inputCls} font-mono`} />
+            </Field>
+          </div>
+          {msg && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{msg}</p>}
+          <div className="mt-4 flex gap-2">
+            <button onClick={() => void save()} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}{t("حفظ", "Save")}
+            </button>
+            <button onClick={() => setForm(null)} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50">{t("إلغاء", "Cancel")}</button>
+          </div>
+        </div>
+      )}
+
+      {/* Numbers grid */}
+      {loading && numbers.length === 0 ? (
+        <div className="flex h-40 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-violet-500" /></div>
+      ) : numbers.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 py-14 text-center">
+          <p className="text-sm font-bold text-slate-500">{t("لا توجد أرقام بعد — اضغط \"إضافة رقم\"", "No numbers yet — click \"Add number\"")}</p>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {numbers.map((n) => (
+            <div key={n.key} className={`flex flex-col rounded-2xl border bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)] ${n.active ? "border-slate-200" : "border-slate-200 opacity-60"}`}>
+              <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-2xl">{b.flag}</span>
+                  <span className="text-2xl">{flagFor(n.country)}</span>
                   <div>
-                    <p className="text-base font-black text-slate-900">{t(b.ar, b.en)}</p>
-                    <p className="font-mono text-[11px] text-slate-400">instance: {b.key}</p>
+                    <p className="text-base font-black text-slate-900">{n.label || t(BRANDS.find((b) => b.value === n.brand)?.ar || n.brand, BRANDS.find((b) => b.value === n.brand)?.en || n.brand)}</p>
+                    <p className="font-mono text-[12px] font-bold text-slate-500" dir="ltr">{n.display_number ? `+${n.display_number.replace(/^\+/, "")}` : n.info?.display_phone_number || "—"}</p>
                   </div>
                 </div>
-                <button onClick={() => fetchState(b.key)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
-                  <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-                </button>
+                <div className="flex gap-1">
+                  <button onClick={() => { setForm(n); setMsg(""); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-violet-600"><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => void remove(n.key)} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                </div>
               </div>
 
-              <div className="mt-3">
-                {connected ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                    <CheckCircle2 className="h-3.5 w-3.5" />{t("متصل", "Connected")}
-                  </span>
-                ) : isActive ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />{t("في انتظار التوصيل...", "Waiting to connect...")}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
-                    <XCircle className="h-3.5 w-3.5" />{t("غير متصل", "Not connected")}
-                  </span>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-bold text-violet-700">{t(BRANDS.find((b) => b.value === n.brand)?.ar || n.brand, BRANDS.find((b) => b.value === n.brand)?.en || n.brand)}</span>
+                {n.info?.ok && qualityChip(n.info.quality_rating)}
+                {n.info?.ok && n.info.verified_name && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"><BadgeCheck className="h-3 w-3" />{n.info.verified_name}</span>
+                )}
+                {n.info && !n.info.ok && (
+                  <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">{t("خطأ اتصال", "Connection error")}</span>
                 )}
               </div>
 
-              {connected && st?.ownerJid && (
-                <p className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700" dir="ltr">
-                  <Smartphone className="h-4 w-4 text-emerald-600" />+{String(st.ownerJid).replace(/@.*/, "")}
-                </p>
-              )}
+              <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-400" dir="ltr">ID: {n.phone_number_id}</p>
 
-              {connected && (
+              <div className="mt-auto flex items-center justify-between pt-4">
+                <span className={`text-xs font-bold ${n.active ? "text-emerald-600" : "text-slate-400"}`}>{n.active ? t("فعّال", "Active") : t("متوقف", "Inactive")}</span>
                 <button
-                  onClick={() => changeNumber(b.key)}
-                  disabled={busy}
-                  className="mt-3 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-sm font-bold text-slate-600 transition hover:border-amber-300 hover:text-amber-700 disabled:opacity-50"
+                  onClick={() => void toggle(n.key, !n.active)}
+                  className={`relative h-6 w-11 rounded-full transition ${n.active ? "bg-emerald-500" : "bg-slate-300"}`}
+                  aria-label="toggle"
                 >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-                  {t("تغيير الرقم", "Change number")}
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${n.active ? "left-0.5" : "left-[22px]"}`} />
                 </button>
-              )}
-
-              {!connected && (
-                <>
-                  {/* Mode toggle */}
-                  <div className="mt-4 flex gap-1 rounded-xl bg-slate-100 p-1">
-                    <button
-                      onClick={() => void connectQr(b.key)}
-                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${isActive && mode === "qr" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-                    >
-                      <QrCode className="h-3.5 w-3.5" />QR
-                    </button>
-                    <button
-                      onClick={() => { setActive(b.key); setMode("code"); }}
-                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${isActive && mode === "code" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-                    >
-                      <Hash className="h-3.5 w-3.5" />{t("كود الربط", "Pairing code")}
-                    </button>
-                  </div>
-
-                  {/* QR mode */}
-                  {isActive && mode === "qr" && (
-                    <div className="mt-4 flex flex-col items-center rounded-xl border border-slate-100 bg-slate-50 p-4">
-                      {st?.qr ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={st.qr} alt="WhatsApp QR" className="h-52 w-52 rounded-lg bg-white p-2" />
-                      ) : (
-                        <div className="flex h-52 w-52 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-slate-400" /></div>
-                      )}
-                      <p className="mt-3 text-center text-xs font-semibold text-slate-500">
-                        {t("واتساب ← الأجهزة المرتبطة ← ربط جهاز ← امسح الكود", "WhatsApp → Linked devices → Link a device → scan")}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Pairing-code mode */}
-                  {isActive && mode === "code" && (
-                    <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-4">
-                      <label className="block">
-                        <span className="mb-1.5 block text-[11px] font-black uppercase tracking-wide text-slate-500">
-                          {t("رقم الواتساب (بمفتاح الدولة)", "WhatsApp number (with country code)")}
-                        </span>
-                        <input
-                          value={phoneInputs[b.key] ?? b.dial}
-                          onChange={(e) => setPhoneInputs((p) => ({ ...p, [b.key]: e.target.value.replace(/[^\d]/g, "") }))}
-                          placeholder={`${b.dial}xxxxxxxxx`}
-                          dir="ltr"
-                          inputMode="tel"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm font-bold text-slate-800 outline-none focus:border-violet-300"
-                        />
-                      </label>
-                      <button
-                        onClick={() => getPairingCode(b.key)}
-                        disabled={codeBusy || (phoneInputs[b.key] || "").replace(/\D/g, "").length < 8}
-                        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 py-2.5 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50"
-                      >
-                        {codeBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Hash className="h-4 w-4" />}
-                        {t("احصل على كود الربط", "Get pairing code")}
-                      </button>
-                      {code && (
-                        <div className="mt-3 text-center">
-                          <p className="text-[11px] font-bold text-slate-500">{t("اكتب الكود ده في الواتساب:", "Enter this code in WhatsApp:")}</p>
-                          <p dir="ltr" className="mt-1 rounded-lg bg-white px-3 py-2 font-mono text-2xl font-black tracking-[0.3em] text-violet-700">{code}</p>
-                          <p className="mt-1 text-[10px] text-slate-400">{t("واتساب ← الأجهزة المرتبطة ← ربط برقم الهاتف", "WhatsApp → Linked devices → Link with phone number")}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Static proxy (anti-ban) */}
-              <div className="mt-4 border-t border-slate-100 pt-3">
-                <button
-                  onClick={() => setProxyOpen((p) => ({ ...p, [b.key]: !p[b.key] }))}
-                  className="flex w-full items-center justify-between text-xs font-bold text-slate-500 hover:text-slate-700"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Globe className="h-3.5 w-3.5" />
-                    {t("بروكسي ثابت", "Static proxy")}
-                  </span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${proxyEnabled[b.key] ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
-                    {proxyEnabled[b.key] ? t("مفعّل", "On") : t("متوقف", "Off")}
-                  </span>
-                </button>
-
-                {proxyOpen[b.key] && (
-                  <div className="mt-2 space-y-2">
-                    <div className="grid grid-cols-[1fr_5rem] gap-2">
-                      <input value={pf.host} onChange={(e) => setPf({ host: e.target.value })} placeholder={t(`host (بروكسي ${b.countryAr})`, `host (${b.countryEn} proxy)`)} dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
-                      <input value={pf.port} onChange={(e) => setPf({ port: e.target.value.replace(/\D/g, "") })} placeholder="port" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input value={pf.username} onChange={(e) => setPf({ username: e.target.value })} placeholder="username" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
-                      <input value={pf.password} onChange={(e) => setPf({ password: e.target.value })} placeholder="password" type="password" dir="ltr" className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono outline-none focus:border-violet-300" />
-                    </div>
-                    <select value={pf.protocol} onChange={(e) => setPf({ protocol: e.target.value })} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold outline-none focus:border-violet-300">
-                      <option value="http">HTTP</option>
-                      <option value="socks5">SOCKS5</option>
-                    </select>
-                    <div className="flex gap-2">
-                      <button onClick={() => saveProxy(b.key)} disabled={proxyBusy[b.key]} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 py-2 text-xs font-black text-white hover:bg-violet-700 disabled:opacity-50">
-                        {proxyBusy[b.key] ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
-                        {t("حفظ البروكسي", "Save proxy")}
-                      </button>
-                      {proxyEnabled[b.key] && (
-                        <button onClick={() => disableProxy(b.key)} disabled={proxyBusy[b.key]} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-500 hover:bg-slate-50">
-                          {t("إيقاف", "Off")}
-                        </button>
-                      )}
-                    </div>
-                    {proxyMsg[b.key] && <p className="text-[11px] font-bold text-slate-500">{proxyMsg[b.key]}</p>}
-                    <p className="text-[10px] text-slate-400">
-                      {t(`استخدم بروكسي Residential/Mobile ${b.countryAr} ثابت (Sticky) — مش Datacenter.`, `Use a STATIC ${b.countryEn} residential/mobile proxy (sticky) — not datacenter.`)}
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
+  );
+}
+
+const inputCls =
+  "w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-violet-300 focus:bg-white";
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[11px] font-black uppercase tracking-wide text-slate-500">{label}</span>
+      {children}
+    </label>
   );
 }

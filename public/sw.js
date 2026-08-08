@@ -41,16 +41,22 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: "ميجا تراست", body: event.data ? event.data.text() : "رسالة جديدة" };
   }
-  const title = data.title || "ميجا تراست — رسالة جديدة";
+  const isCall = data.kind === "call";
+  const title = data.title || (isCall ? "📞 مكالمة واردة" : "ميجا تراست — رسالة جديدة");
   const options = {
     body: data.body || "",
     icon: "/app-icons/icon-192-any.png",
     badge: "/app-icons/icon-192.png",
-    tag: data.tag || "mega-chat",
+    tag: data.tag || (isCall ? "incoming-call" : "mega-chat"),
     renotify: true,
     dir: "rtl",
     lang: "ar",
-    data: { url: data.url || "/m" },
+    // A call alerts like a ring: a longer vibration pattern, and it stays on
+    // screen until the agent acts on it (a message notification auto-dismisses).
+    requireInteraction: isCall,
+    vibrate: isCall ? [500, 250, 500, 250, 500, 250, 500] : [200],
+    actions: isCall ? [{ action: "answer", title: "فتح المكالمة" }] : [],
+    data: { url: data.url || "/m", kind: data.kind || "message" },
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });

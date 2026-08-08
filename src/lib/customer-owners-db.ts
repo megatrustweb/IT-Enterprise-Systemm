@@ -95,6 +95,41 @@ export async function setOwner(
 }
 
 /**
+ * Manager control: move EVERY customer owned by one agent to another agent (e.g.
+ * when an agent leaves or is paused). Returns how many customers were moved.
+ */
+export async function reassignAllOwnership(
+  fromUsername: string,
+  toUsername: string,
+): Promise<{ ok: boolean; moved: number; error?: string }> {
+  const from = String(fromUsername || "").trim().toLowerCase();
+  const to = String(toUsername || "").trim().toLowerCase();
+  if (!from || !to) return { ok: false, moved: 0, error: "from and to are required" };
+  if (from === to) return { ok: false, moved: 0, error: "from and to must differ" };
+
+  const { data: toAgent } = await getAgentByUsername(to);
+  if (!toAgent) return { ok: false, moved: 0, error: "target agent not found" };
+
+  const supabase = admin();
+  if (!supabase) return { ok: false, moved: 0, error: "Supabase not configured" };
+
+  const { data, error } = await supabase
+    .from("customer_owners")
+    .update({
+      owner_username: toAgent.username,
+      owner_name: toAgent.display_name,
+      line_brand: toAgent.brand ?? null,
+      assigned_by: "manager",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("owner_username", from)
+    .select("customer_phone");
+
+  if (error) return { ok: false, moved: 0, error: error.message };
+  return { ok: true, moved: (data || []).length };
+}
+
+/**
  * Surface an assigned lead in the agent's WhatsApp inbox: set the agent as owner
  * of the phone and seed a conversation row, so the lead shows up in MegaChat and
  * the agent can message the customer after the call. Best-effort (never throws).

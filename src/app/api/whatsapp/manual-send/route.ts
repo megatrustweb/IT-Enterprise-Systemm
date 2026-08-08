@@ -8,14 +8,16 @@ import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import {
-  isEvolutionConfigured,
-  resolveSendInstance,
-  sendEvolutionAudio,
-  sendEvolutionMedia,
-  sendEvolutionText,
-} from "@/lib/whatsapp-evolution";
+  resolveWhatsAppSend,
+  sendWhatsAppText,
+  sendWhatsAppMedia,
+  sendWhatsAppAudio,
+  isWhatsAppConfigured,
+} from "@/lib/whatsapp-send";
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
+import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { ensureOdooLeadForWhatsApp } from "@/lib/odoo";
 import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
 import { SUPPORT_TEAM, isSupportSendLine } from "@/lib/whatsapp-support";
 import { storeMedia, extensionForMime } from "@/lib/whatsapp-media-store";
@@ -148,43 +150,42 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── Prefer Evolution (the new system): use the brand's instance, else any
-    //    connected instance so replies work even without an explicit brand ──
-    const evoInstance = await resolveSendInstance(sendPool, resolvedPhone);
-    if (evoInstance) {
-      // Anti-ban safety net: block interactive replies only at the DAILY ceiling
-      // (campaigns enforce the stricter hourly cap + delays separately). The
-      // technical-support line is EXEMPT — it only ever replies to customers who
-      // messaged first, which WhatsApp does not treat as spam, and a 30–250/day
-      // cap would cripple a support desk.
-      const rate = await checkSendAllowed(evoInstance);
-      if (!isSupportSend && !rate.allowed && rate.reason === "daily_cap") {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: `تم الوصول للحد اليومي لرقم "${evoInstance}" (${rate.limits.maxPerDay} رسالة) لحماية الرقم من البلوك. / Daily send cap reached for "${evoInstance}".`,
-            reason: "daily_cap",
-            usage: rate.usage,
-            limits: rate.limits,
-          },
-          { status: 429 },
-        );
+    // ── Send via the active provider (Cloud API or Evolution). Pick the brand's
+    //    number (+ sticky per customer); works even without an explicit brand. ──
+    const target = await resolveWhatsAppSend(sendPool, resolvedPhone);
+    if (target) {
+      // Anti-ban DAILY cap applies to Evolution only — Meta manages limits on the
+      // official Cloud API. Support is exempt (it only replies to inbound).
+      if (target.provider === "evolution" && !isSupportSend) {
+        const rate = await checkSendAllowed(target.numberKey);
+        if (!rate.allowed && rate.reason === "daily_cap") {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `تم الوصول للحد اليومي لرقم "${target.numberKey}" (${rate.limits.maxPerDay} رسالة) لحماية الرقم من البلوك. / Daily send cap reached for "${target.numberKey}".`,
+              reason: "daily_cap",
+              usage: rate.usage,
+              limits: rate.limits,
+            },
+            { status: 429 },
+          );
+        }
       }
 
       const evo = isVoiceNote
-        ? await sendEvolutionAudio(evoInstance, resolvedPhone, String(mediaBase64))
+        ? await sendWhatsAppAudio(target, resolvedPhone, String(mediaBase64))
         : hasMedia
-          ? await sendEvolutionMedia(evoInstance, resolvedPhone, {
+          ? await sendWhatsAppMedia(target, resolvedPhone, {
               mediaBase64: String(mediaBase64),
               mimeType: String(mimeType),
               filename: filename ? String(filename) : undefined,
               caption: trimmedMessage || undefined,
             })
-          : await sendEvolutionText(evoInstance, resolvedPhone, trimmedMessage);
+          : await sendWhatsAppText(target, resolvedPhone, trimmedMessage);
 
       if (!evo.ok) {
         return NextResponse.json(
-          { ok: false, error: evo.error || "Evolution send failed", via: "evolution", resolvedPhone },
+          { ok: false, error: evo.error || "WhatsApp send failed", via: target.provider, resolvedPhone },
           { status: evo.status || 502 },
         );
       }
@@ -200,7 +201,7 @@ export async function POST(req: NextRequest) {
 
       // Record which pool number this went out on so the customer STICKS to it, and
       // (for voice) keep the audio so the agent/admin can replay it later.
-      const rawPayload: Record<string, unknown> = { instance: evoInstance };
+      const rawPayload: Record<string, unknown> = { instance: target.numberKey };
       if (isVoiceNote) {
         rawPayload.media_kind = "audio";
         rawPayload.media_mime = String(mimeType || "audio/ogg");
@@ -210,7 +211,7 @@ export async function POST(req: NextRequest) {
         // a list of "[ملف]" placeholders next to the customer's visible media.
         const mime = String(mimeType || "application/octet-stream").split(";")[0].trim();
         const buffer = Buffer.from(String(mediaBase64), "base64");
-        await storeMedia(evoInstance, evo.wa_message_id, extensionForMime(mime), buffer).catch(() => null);
+        await storeMedia(target.numberKey, evo.wa_message_id, extensionForMime(mime), buffer).catch(() => null);
         rawPayload.media = {
           kind: mime.startsWith("image/") ? "image"
             : mime.startsWith("video/") ? "video"
@@ -232,16 +233,36 @@ export async function POST(req: NextRequest) {
         lead_id: leadId || null,
         call_id: null,
         agent_id: agentId || null,
-        brand: (workspaceBrand || evoInstance) as typeof workspaceBrand,
+        brand: (workspaceBrand || target.numberKey) as typeof workspaceBrand,
         raw_payload: rawPayload,
       });
 
       // Auto-catch: register this customer under the sending agent (if not owned).
       const caught = await autoCatchOwner(resolvedPhone, agentId, agentName);
 
+      // Attribute a CRM lead to the sending agent — a WhatsApp customer they reply
+      // to becomes a lead on their Odoo page. Fire-and-forget; support sends and
+      // Sanad (its own inbound/donation pipeline) are excluded.
+      if (!isSupportSend && agentId && workspaceBrand && workspaceBrand !== "sanad") {
+        void (async () => {
+          try {
+            const { data: agent } = await getAgentByUsername(String(agentId));
+            await ensureOdooLeadForWhatsApp({
+              phone: resolvedPhone,
+              name: customerName ?? null,
+              brand: workspaceBrand,
+              agentEmail: agent?.email ?? null,
+              agentName: agent?.display_name ?? agentName ?? null,
+            });
+          } catch {
+            /* best-effort — CRM must never affect sending */
+          }
+        })();
+      }
+
       return NextResponse.json({
         ok: true,
-        via: "evolution",
+        via: target.provider,
         autoCaught: caught.caught,
         owner: caught.owner,
         wa_message_id: evo.wa_message_id,
@@ -255,7 +276,7 @@ export async function POST(req: NextRequest) {
 
     // Evolution is the primary system: if it's configured but no number is
     // connected, say so clearly instead of falling through to the dead gateway.
-    if (isEvolutionConfigured()) {
+    if (isWhatsAppConfigured()) {
       return NextResponse.json(
         {
           ok: false,
