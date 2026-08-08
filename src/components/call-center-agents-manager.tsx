@@ -91,6 +91,8 @@ export function CallCenterAgentsManager() {
   const [brand, setBrand] = useState<Brand>("sanad");
   const [team, setTeam] = useState<Team>("call_center");
   const [sipExtension, setSipExtension] = useState("");
+  const [products, setProducts] = useState<string[]>([]);
+  const [suggestingExt, setSuggestingExt] = useState(false);
   const [role, setRole] = useState<Role>("agent");
   const [departmentId, setDepartmentId] = useState<string>("");
 
@@ -101,6 +103,29 @@ export function CallCenterAgentsManager() {
   const [emailMatch, setEmailMatch] = useState<EmployeeMatch | null>(null);
 
   const previewUsername = useMemo(() => deriveUsernameFromEmail(email), [email]);
+
+  // Auto-suggest the next free SIP extension (manager needn't hunt for one).
+  const suggestExtension = useCallback(async () => {
+    setSuggestingExt(true);
+    try {
+      const r = await fetch("/api/call-center/next-extension");
+      const j = await r.json();
+      if (j.ok && j.extension) setSipExtension(String(j.extension));
+    } catch { /* ignore */ } finally { setSuggestingExt(false); }
+  }, []);
+  useEffect(() => {
+    if (!CHAT_ONLY_TEAMS.includes(team) && !sipExtension) void suggestExtension();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team]);
+
+  const PRODUCT_OPTIONS: Array<{ id: string; ar: string; en: string }> = [
+    { id: "birdie", ar: "بيردي", en: "Birdie" },
+    { id: "melsya", ar: "ميليسا", en: "Melsya" },
+    { id: "mismon", ar: "ميس مون", en: "Mismon" },
+    { id: "iboria", ar: "إيبوريا", en: "Iboria" },
+  ];
+  const toggleProduct = (id: string) =>
+    setProducts((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
   const mapEmployeeRow = useCallback(
     (row: { id: number | string; full_name?: string | null; username?: string | null; emails?: unknown }): EmployeeMatch => ({
@@ -170,7 +195,9 @@ export function CallCenterAgentsManager() {
     try {
       const res = await fetch("/api/call-center/agents");
       const json = await res.json();
-      if (json.ok) setAgents(json.agents || []);
+      // Birdie Tech Support AND Moderation are independent departments, managed
+      // from their own pages — never listed or edited from the call-center manager.
+      if (json.ok) setAgents((json.agents || []).filter((a: AgentRecord) => a.team !== "birdie_support" && a.team !== "moderation"));
     } catch {
       /* ignore */
     } finally {
@@ -269,6 +296,7 @@ export function CallCenterAgentsManager() {
           email: email.trim(),
           username: selectedEmployee?.username || undefined,
           brand,
+          products,
           team,
           sip_extension: sipExtension.trim(),
           role,
@@ -284,9 +312,11 @@ export function CallCenterAgentsManager() {
       setFullName("");
       setEmail("");
       setSipExtension("");
+      setProducts([]);
       setSelectedEmployee(null);
       setEmailMatch(null);
       await loadAgents();
+      if (!CHAT_ONLY_TEAMS.includes(team)) void suggestExtension();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("خطأ غير متوقع", "Unexpected error"));
     } finally {
@@ -428,10 +458,8 @@ export function CallCenterAgentsManager() {
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
                   <option value="call_center">{t("📞 كول سنتر", "📞 Call Center")}</option>
-                  <option value="moderation">{t("🛡️ موديريشن (شات بدون مكالمات)", "🛡️ Moderation (chat, no calls)")}</option>
-                  <option value="birdie_support">
-                    {t("🎧 الدعم الفني — بيردي (شات فقط)", "🎧 Birdie Tech Support (chat only)")}
-                  </option>
+                  {/* Moderation and Birdie Tech Support are independent
+                      departments, each managed from its own page — not here. */}
                 </select>
               </Field>
 
@@ -451,14 +479,37 @@ export function CallCenterAgentsManager() {
             </div>
 
             {!CHAT_ONLY_TEAMS.includes(team) && (
-              <Field label={t("رقم الـ Extension", "SIP extension")}>
-                <input
-                  value={sipExtension}
-                  onChange={(e) => setSipExtension(e.target.value.replace(/[^\d*#]/g, ""))}
-                  placeholder="1015"
-                  dir="ltr"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                />
+              <Field label={t("رقم الـ Extension (تلقائي)", "SIP extension (auto)")}>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={sipExtension}
+                    onChange={(e) => setSipExtension(e.target.value.replace(/[^\d*#]/g, ""))}
+                    placeholder="1015"
+                    dir="ltr"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                  />
+                  <button type="button" onClick={() => void suggestExtension()} disabled={suggestingExt}
+                    className="shrink-0 rounded-xl border border-violet-200 bg-white px-3 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-50 disabled:opacity-60">
+                    {suggestingExt ? "…" : t("اقترح فاضية", "Suggest free")}
+                  </button>
+                </div>
+              </Field>
+            )}
+
+            {/* Products the agent handles (multi-select) */}
+            {team === "call_center" && (
+              <Field label={t("المنتجات (ممكن أكتر من واحد)", "Products (multi)")}>
+                <div className="flex flex-wrap gap-2">
+                  {PRODUCT_OPTIONS.map((p) => {
+                    const on = products.includes(p.id);
+                    return (
+                      <button key={p.id} type="button" onClick={() => toggleProduct(p.id)}
+                        className={`rounded-xl border px-3 py-1.5 text-sm font-bold transition ${on ? "border-violet-400 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+                        {on ? "✓ " : ""}{t(p.ar, p.en)}
+                      </button>
+                    );
+                  })}
+                </div>
               </Field>
             )}
 

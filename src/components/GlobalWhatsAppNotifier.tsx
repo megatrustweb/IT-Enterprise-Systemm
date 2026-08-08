@@ -145,9 +145,12 @@ export function GlobalWhatsAppNotifier() {
   // The Omnichannel Inbox (and the agent-desk WhatsApp view) already shows every
   // conversation, so the floating popup is redundant there — suppress it on those
   // pages only (it still shows on the Calls page so agents don't miss messages).
+  // The Technical Support workspace is chat-only and always on its inbox, so the
+  // popup is pure noise there — suppress it for all support agents (current + new).
   const onInboxPage =
     (pathname || "").startsWith("/dashboard/crm/omnichannel-inbox") ||
-    (pathname || "").startsWith("/dashboard/agent-desk");
+    (pathname || "").startsWith("/dashboard/agent-desk") ||
+    (pathname || "").startsWith("/dashboard/birdie-support");
   const brand = getCallCenterBrandFromPathname(pathname || "");
   const { language } = useLanguage();
   const t = copy[language];

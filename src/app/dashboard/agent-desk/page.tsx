@@ -31,6 +31,8 @@ export default function AgentDeskPage() {
   return (
     <div className="space-y-3">
       <AgentViewSwitcher current="whatsapp" callsPath={callsPathForBrand(brand)} />
+      {/* Cold-start (messaging brand-new numbers) is OFF — it soft-banned the Sanad
+          number on 2026-08-01. Re-enable only on the official WhatsApp API. */}
       <OmnichannelInboxWorkspace enableCalling defaultBrand={inboxBrand} />
     </div>
   );

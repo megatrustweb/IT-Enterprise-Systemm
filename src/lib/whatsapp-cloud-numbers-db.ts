@@ -1,0 +1,160 @@
+/**
+ * The registry of official Cloud-API numbers (max a handful), stored as a small
+ * JSON file in the app data dir — same pattern as the warm-up store. No DB
+ * migration needed; the numbers page reads/writes this through its API route.
+ *
+ * Each number maps a Meta Phone Number ID to a product brand + country, so the
+ * webhook can fan inbound out by phone_number_id and the sender can pick the
+ * right number for a brand.
+ */
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+export type CloudNumberBrand = "sanad" | "birdie" | "melsya" | "uae";
+export type CloudNumberCountry = "EG" | "SA" | "AE";
+
+export type CloudNumber = {
+  /** Stable internal key, stored on each message (raw_payload.instance) for stickiness. */
+  key: string;
+  /** Meta Phone Number ID (the routing id for sends + inbound). */
+  phone_number_id: string;
+  /** WhatsApp Business Account id (informational / grouping). */
+  waba_id: string;
+  /** Human-readable +number for display. */
+  display_number: string;
+  country: CloudNumberCountry;
+  brand: CloudNumberBrand;
+  label: string;
+  active: boolean;
+};
+
+const DATA_DIR = path.join(process.cwd(), ".data");
+const FILE = path.join(DATA_DIR, "cloud-numbers.json");
+
+async function readAll(): Promise<CloudNumber[]> {
+  try {
+    const raw = JSON.parse(await fs.readFile(FILE, "utf8"));
+    return Array.isArray(raw) ? (raw as CloudNumber[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeAll(list: CloudNumber[]): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(FILE, JSON.stringify(list, null, 2), "utf8");
+}
+
+export async function listCloudNumbers(): Promise<CloudNumber[]> {
+  return readAll();
+}
+
+export async function getCloudNumberByPhoneNumberId(phoneNumberId: string): Promise<CloudNumber | null> {
+  const list = await readAll();
+  return list.find((n) => n.phone_number_id === String(phoneNumberId)) || null;
+}
+
+export async function getCloudNumberByKey(key: string): Promise<CloudNumber | null> {
+  const list = await readAll();
+  return list.find((n) => n.key === key) || null;
+}
+
+/** Insert or update a number, keyed by `key` (or phone_number_id if key is new). */
+export async function upsertCloudNumber(input: CloudNumber): Promise<{ ok: boolean; error?: string }> {
+  if (!input.phone_number_id?.trim()) return { ok: false, error: "phone_number_id required" };
+  const list = await readAll();
+  const key = input.key?.trim() || `${input.country.toLowerCase()}_${input.phone_number_id.slice(-4)}`;
+  const clean: CloudNumber = {
+    key,
+    phone_number_id: input.phone_number_id.trim(),
+    waba_id: (input.waba_id || "").trim(),
+    display_number: (input.display_number || "").replace(/[^\d+]/g, ""),
+    country: input.country,
+    brand: input.brand,
+    label: (input.label || "").trim(),
+    active: input.active !== false,
+  };
+  const idx = list.findIndex((n) => n.key === key || n.phone_number_id === clean.phone_number_id);
+  if (idx >= 0) list[idx] = { ...list[idx], ...clean };
+  else list.push(clean);
+  await writeAll(list);
+  return { ok: true };
+}
+
+export async function deleteCloudNumber(key: string): Promise<void> {
+  const list = await readAll();
+  await writeAll(list.filter((n) => n.key !== key));
+}
+
+export async function setCloudNumberActive(key: string, active: boolean): Promise<void> {
+  const list = await readAll();
+  const idx = list.findIndex((n) => n.key === key);
+  if (idx >= 0) {
+    list[idx].active = active;
+    await writeAll(list);
+  }
+}
+
+/** Active numbers that can send for a brand (Melsya rides the Birdie/Saudi pool). */
+export function poolForBrand(list: CloudNumber[], brand?: string | null): CloudNumber[] {
+  const b = String(brand || "").toLowerCase();
+  const active = list.filter((n) => n.active);
+  if (!b) return active; // no brand -> any active number
+  if (b === "melsya") return active.filter((n) => n.brand === "melsya" || n.brand === "birdie");
+  return active.filter((n) => n.brand === b);
+}
+
+/** Stable per-customer hash so each customer sticks to ONE of the pool's numbers. */
+function hashPhone(phone: string): number {
+  const s = String(phone || "").replace(/\D/g, "");
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1_000_000_007;
+  return Math.abs(h);
+}
+
+/** Which of OUR number keys did this customer last talk to (so replies stay consistent)? */
+async function stickyKey(customerPhone: string, pool: CloudNumber[]): Promise<CloudNumber | null> {
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const digits = String(customerPhone || "").replace(/\D/g, "");
+  if (!url || !key || !digits || !pool.length) return null;
+  try {
+    const { createClient } = await import("@supabase/supabase-js");
+    const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data } = await supabase
+      .from("whatsapp_messages")
+      .select("raw_payload, created_at")
+      .eq("customer_phone", digits)
+      .not("raw_payload->>instance", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const inst = (data?.raw_payload as { instance?: string } | null)?.instance;
+    return pool.find((n) => n.key === inst) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pick which Cloud number to send from for a brand:
+ *  1) the number this customer already talks to (sticky),
+ *  2) otherwise their stable hash-assigned number (even distribution),
+ *  3) otherwise the first active number in the pool.
+ * Returns null if the brand has no active number.
+ */
+export async function resolveCloudSendNumber(
+  brand?: string | null,
+  customerPhone?: string | null,
+): Promise<CloudNumber | null> {
+  const list = await readAll();
+  const pool = poolForBrand(list, brand);
+  if (!pool.length) return null;
+  if (customerPhone) {
+    const sticky = await stickyKey(customerPhone, pool);
+    if (sticky) return sticky;
+    return pool[hashPhone(customerPhone) % pool.length];
+  }
+  return pool[0];
+}
