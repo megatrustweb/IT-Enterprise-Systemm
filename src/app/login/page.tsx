@@ -11,8 +11,7 @@ import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
 import { itUserProfiles, type ItUsername } from "@/lib/it-user-pages";
 import { supabase } from "@/lib/supabase";
 
-const ADMIN_EMAIL = "it.megatrust@gmail.com";
-const ADMIN_PASSWORD = "Ea5608300Ea@#$";
+// Admin credentials live ONLY on the server (env) now — verified by /api/auth/session.
 
 const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_2030: "4444",
@@ -365,33 +364,46 @@ export default function LoginPage() {
 
     window.setTimeout(async () => {
       const inputUsername = email.trim();
-      const isAdmin =
-        inputUsername.toLowerCase() === ADMIN_EMAIL &&
-        password === ADMIN_PASSWORD;
+      const normalizedUsername = inputUsername.toLowerCase().trim();
 
-      /**
-       * Establish the server-side session cookie. localStorage identifies the user
-       * to the UI, but it is trivially editable, so APIs that must be genuinely
-       * private (the Birdie Tech Support inbox) trust only this signed cookie.
-       * Non-fatal on failure: the rest of the app keeps working, and support
-       * simply stays closed rather than opening to an unverified caller.
-       */
-      const establishSession = async () => {
-        try {
-          await fetch("/api/auth/session", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: inputUsername, password }),
-          });
-        } catch {
-          /* ignore */
-        }
+      const failLogin = () => {
+        setIsSubmitting(false);
+        setIsShaking(true);
+        setError(
+          language === "ar"
+            ? "خطأ في البريد الإلكتروني أو كلمة المرور"
+            : "Incorrect email or password",
+        );
+        window.setTimeout(() => setIsShaking(false), 520);
       };
 
-      if (isAdmin) {
+      /**
+       * SERVER-SIDE verification: /api/auth/session verifies the password against
+       * the bcrypt hash and issues the signed httpOnly session cookie. This is the
+       * ONLY credential check now — the password is never compared in the browser.
+       */
+      let sess: { ok?: boolean; role?: string; team?: string } | null = null;
+      try {
+        const r = await fetch("/api/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: inputUsername, password }),
+        });
+        sess = (await r.json().catch(() => null)) as typeof sess;
+      } catch {
+        sess = null;
+      }
+
+      if (!sess?.ok) {
+        failLogin();
+        return;
+      }
+
+      // System owner (verified server-side against env credentials).
+      if (sess.role === "admin") {
         localStorage.setItem("ops_matrix_auth", "true");
         localStorage.setItem("user_role", "admin");
-        localStorage.setItem("ops_matrix_username", ADMIN_EMAIL);
+        localStorage.setItem("ops_matrix_username", normalizedUsername);
         localStorage.setItem("ops_matrix_display_name", "MegaMatrix Admin");
         localStorage.setItem("ops_matrix_display_title", "System Administrator");
         localStorage.removeItem("employee_id");
@@ -399,39 +411,27 @@ export default function LoginPage() {
         localStorage.removeItem("it_webrtc_inbound_extension");
         localStorage.removeItem("ops_matrix_suitecrm_user_id");
         localStorage.removeItem("ops_matrix_cloud_extension");
-        await establishSession();
         router.push("/dashboard");
         return;
       }
 
-      const { data: employee, error: employeeError } = await supabase
+      // Employee — the server already verified the password; read display data by
+      // username only (no password comparison client-side).
+      const { data: employee } = await supabase
         .from("employees")
-        .select("*, departments(id, name)")
+        .select("id, full_name, job_title, department_id, departments(id, name)")
         .eq("username", inputUsername)
-        .eq("password", password)
-        .single();
+        .maybeSingle();
 
-      if (employeeError || !employee) {
-        setIsSubmitting(false);
-        setIsShaking(true);
-        setError(
-          language === "ar"
-            ? "خطأ في البريد الإلكتروني أو كلمة المرور"
-            : "Incorrect email or password"
-        );
-        window.setTimeout(() => setIsShaking(false), 520);
+      if (!employee) {
+        failLogin();
         return;
       }
-
-      console.log("🔒 Debugging Logged-in Employee:", employee);
 
       const departmentRecord = Array.isArray(employee.departments)
         ? employee.departments[0]
         : employee.departments;
-      const departmentName = String(
-        departmentRecord?.name || employee.department || ""
-      ).toLowerCase();
-      const normalizedUsername = inputUsername.toLowerCase().trim();
+      const departmentName = String(departmentRecord?.name || "").toLowerCase();
       const isKnownItUsername = Object.prototype.hasOwnProperty.call(
         itUserProfiles,
         normalizedUsername,
@@ -510,8 +510,6 @@ export default function LoginPage() {
         isKnownItUsername && (normalizedUsername as ItUsername) === "m_2031"
           ? "/dashboard/support"
           : "/dashboard";
-
-      await establishSession();
 
       router.push(
         isCallCenterCrmManager

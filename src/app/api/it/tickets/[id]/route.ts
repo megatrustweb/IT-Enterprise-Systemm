@@ -1,5 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { readSession } from "@/lib/session";
+import { sessionHasCap } from "@/lib/rbac";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,10 +20,16 @@ function getServiceClient() {
 }
 
 export async function DELETE(
-  _req: Request,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   try {
+    // Server-side authorization (was previously OPEN to anyone).
+    const session = readSession(req);
+    if (!(await sessionHasCap(session, "it.tickets.delete"))) {
+      return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+    }
+
     const { id } = await context.params;
     const ticketId = Number(id);
 
