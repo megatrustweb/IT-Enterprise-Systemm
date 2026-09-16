@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getEvolutionWebhookUrl, ALL_INSTANCES } from "@/lib/whatsapp-evolution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +10,8 @@ function evoConfig() {
   return { base, key };
 }
 
-const ALLOWED_INSTANCES = new Set(["sanad", "birdie", "uae"]);
+// Every number across every pool (sanad, sanad_2, sanad_3, birdie, birdie_2, ...).
+const ALLOWED_INSTANCES = new Set(ALL_INSTANCES);
 
 function resolveInstance(param: string | null) {
   const value = String(param || "").trim().toLowerCase();
@@ -115,6 +117,20 @@ export async function POST(request: NextRequest) {
         );
       }
     }
+
+    // Always (re)register the inbound webhook so customer replies reach the app.
+    await evoFetch(`/webhook/set/${instance}`, {
+      method: "POST",
+      body: JSON.stringify({
+        webhook: {
+          enabled: true,
+          url: getEvolutionWebhookUrl(),
+          webhookByEvents: false,
+          webhookBase64: false,
+          events: ["MESSAGES_UPSERT"],
+        },
+      }),
+    }).catch(() => null);
 
     return NextResponse.json({ ok: true, instance, created: created.ok });
   } catch (error) {

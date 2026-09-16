@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     if (!phone) return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
     if (!message) return NextResponse.json({ ok: false, error: "message or template is required" }, { status: 400 });
 
-    const instance = await resolveSendInstance(workspaceBrand);
+    const instance = await resolveSendInstance(workspaceBrand, phone);
     if (!instance) {
       return NextResponse.json(
         { ok: false, error: "No connected WhatsApp number for this brand. Reconnect it first.", reason: "no_connected_instance" },

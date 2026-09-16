@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { markWhatsAppConversationRead } from "@/lib/whatsapp-messages-db";
+import {
+  markWhatsAppConversationRead,
+  markWhatsAppConversationReadByPhone,
+} from "@/lib/whatsapp-messages-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,15 +11,18 @@ export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => null);
     const conversationId = String(body?.conversation_id || body?.id || "").trim();
+    const phone = String(body?.phone || "").trim();
 
-    if (!conversationId) {
+    if (!conversationId && !phone) {
       return NextResponse.json(
-        { ok: false, error: "conversation_id is required" },
+        { ok: false, error: "conversation_id or phone is required" },
         { status: 400 },
       );
     }
 
-    const { data, error } = await markWhatsAppConversationRead(conversationId);
+    const { data, error } = conversationId
+      ? await markWhatsAppConversationRead(conversationId)
+      : await markWhatsAppConversationReadByPhone(phone);
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });

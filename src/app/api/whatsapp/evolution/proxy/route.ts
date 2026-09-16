@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ALL_INSTANCES } from "@/lib/whatsapp-evolution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = new Set(["sanad", "birdie", "uae"]);
+const ALLOWED = new Set(ALL_INSTANCES);
 
 function evo() {
   const base = (process.env.EVOLUTION_API_BASE || "").replace(/\/+$/, "");

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { BIRDIE_CALLS_TABLE, updateCallCenterLog } from "@/lib/call-center-db";
+import { logOdooSupportCall } from "@/lib/odoo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,18 @@ export async function PATCH(
         },
         { status: 500 },
       );
+    }
+
+    // When the call is finalized (duration set), mirror it onto the customer's
+    // open support ticket in Odoo — logs only if they have one (support case).
+    if (data && body.duration_seconds !== undefined) {
+      const row = data as { phone_number?: string; status?: string; duration_seconds?: number; agent_display_name?: string };
+      void logOdooSupportCall({
+        phone: row.phone_number || "",
+        direction: String(row.status || "").toLowerCase() === "inbound" ? "inbound" : "outbound",
+        durationSeconds: row.duration_seconds ?? Number(body.duration_seconds) ?? 0,
+        agentName: row.agent_display_name || null,
+      });
     }
 
     return NextResponse.json({ ok: true, log: data });

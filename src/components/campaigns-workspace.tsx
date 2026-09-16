@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
+  Calculator,
   Eye,
   Loader2,
   Megaphone,
@@ -13,7 +14,8 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-type Brand = "sanad" | "birdie" | "uae";
+// Campaigns run on the official product numbers only (KSA). Sanad (charity) is excluded.
+type Brand = "birdie" | "melsya";
 
 type Campaign = {
   id: string;
@@ -27,7 +29,12 @@ type Campaign = {
   created_at?: string;
 };
 
-const brandLabel: Record<string, string> = { sanad: "🇪🇬 Sanad", birdie: "🇸🇦 Birdie", uae: "🇦🇪 UAE" };
+const brandLabel: Record<string, string> = { birdie: "🇸🇦 Birdie", melsya: "🇸🇦 Melsya", sanad: "🇪🇬 Sanad", uae: "🇦🇪 UAE" };
+
+type Estimate = {
+  total: number; newCount: number; existingCount: number;
+  rateUsd: number; market: string; costUsd: number; costEgp: number; costSar: number;
+};
 
 export function CampaignsWorkspace() {
   const { language } = useLanguage();
@@ -35,8 +42,11 @@ export function CampaignsWorkspace() {
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
   const [name, setName] = useState("");
-  const [brand, setBrand] = useState<Brand>("sanad");
-  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق سند.");
+  const [brand, setBrand] = useState<Brand>("birdie");
+  const [strategy, setStrategy] = useState<"session_first" | "template_all">("session_first");
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق المبيعات.");
   const [recipientsText, setRecipientsText] = useState("");
   const [preview, setPreview] = useState<{ totalVariations: number; samples: string[] } | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -45,6 +55,30 @@ export function CampaignsWorkspace() {
   const [error, setError] = useState("");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Official template mode — business-initiated, can reach brand-new numbers.
+  const [sendMode, setSendMode] = useState<"text" | "template">("text");
+  const [templates, setTemplates] = useState<
+    Array<{ name: string; language: string; varCount: number; bodyText: string; category: string }>
+  >([]);
+  const [templateName, setTemplateName] = useState("");
+  const [templateLang, setTemplateLang] = useState("ar");
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+
+  const loadTemplates = useCallback(async () => {
+    setLoadingTemplates(true);
+    try {
+      const res = await fetch("/api/whatsapp/cloud/templates");
+      const json = await res.json();
+      if (json.ok) setTemplates(json.templates || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }, []);
+
+  const selectedTemplate = templates.find((x) => `${x.name}::${x.language}` === `${templateName}::${templateLang}`);
 
   const recipientCount = recipientsText
     .split("\n")
@@ -69,6 +103,32 @@ export function CampaignsWorkspace() {
     const timer = window.setInterval(loadCampaigns, 15000);
     return () => window.clearInterval(timer);
   }, [loadCampaigns]);
+
+  // Live cost estimate at Meta's per-market rate (debounced) whenever the audience,
+  // line, or strategy changes.
+  useEffect(() => {
+    const phones = recipientsText
+      .split("\n")
+      .map((l) => l.split(/[,\t]/)[0].trim())
+      .filter(Boolean);
+    if (!phones.length) {
+      setEstimate(null);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setEstimating(true);
+      fetch("/api/whatsapp/campaign/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brand, recipients: phones, strategy }),
+      })
+        .then((r) => r.json())
+        .then((j) => { if (j.ok) setEstimate(j); })
+        .catch(() => {})
+        .finally(() => setEstimating(false));
+    }, 600);
+    return () => window.clearTimeout(handle);
+  }, [recipientsText, brand, strategy]);
 
   async function doPreview() {
     setPreviewing(true);
@@ -101,16 +161,21 @@ export function CampaignsWorkspace() {
     setError("");
     setResult(null);
     if (!name.trim()) return setError(t("اكتب اسم الحملة", "Enter a campaign name"));
+    if (sendMode === "template" && !templateName) return setError(t("اختر قالب معتمد", "Choose an approved template"));
     const recipients = parseRecipients();
     if (!recipients.length) return setError(t("أضف أرقام", "Add recipients"));
 
     setLaunching(true);
     try {
       const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
+      const payload =
+        sendMode === "template"
+          ? { name: name.trim(), brand, createdBy: username, recipients, templateName, templateLang, strategy }
+          : { name: name.trim(), brand, template, createdBy: username, recipients, strategy };
       const res = await fetch("/api/whatsapp/campaign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), brand, template, createdBy: username, recipients }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -169,40 +234,100 @@ export function CampaignsWorkspace() {
                   onChange={(e) => setBrand(e.target.value as Brand)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
-                  <option value="sanad">🇪🇬 Sanad</option>
                   <option value="birdie">🇸🇦 Birdie</option>
-                  <option value="uae">🇦🇪 UAE</option>
+                  <option value="melsya">🇸🇦 Melsya</option>
                 </select>
               </label>
             </div>
 
-            <label className="block">
-              <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
-                {t("القالب (نوّع بـ {أهلاً|مرحباً} ومتغير {{name}})", "Template (spintax {a|b} + {{name}})")}
-                <button onClick={doPreview} disabled={previewing} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
-                  {previewing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
-                  {t("معاينة", "Preview")}
-                </button>
-              </span>
-              <textarea
-                value={template}
-                onChange={(e) => setTemplate(e.target.value)}
-                rows={3}
-                dir="auto"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-              />
-            </label>
+            {/* Send mode: free-form text (opted-in only) vs official approved template */}
+            <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setSendMode("text")}
+                className={`flex-1 rounded-lg py-2 text-xs font-black transition ${sendMode === "text" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+              >
+                {t("رسالة عادية", "Free text")}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSendMode("template"); if (!templates.length) void loadTemplates(); }}
+                className={`flex-1 rounded-lg py-2 text-xs font-black transition ${sendMode === "template" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+              >
+                {t("قالب رسمي معتمد", "Approved template")}
+              </button>
+            </div>
 
-            {preview && (
-              <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
-                <p className="mb-2 text-xs font-bold text-violet-700">
-                  {t(`عدد النسخ الممكنة: ${preview.totalVariations} — عيّنات:`, `${preview.totalVariations} variations — samples:`)}
+            {sendMode === "text" ? (
+              <>
+                <label className="block">
+                  <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
+                    {t("القالب (نوّع بـ {أهلاً|مرحباً} ومتغير {{name}})", "Template (spintax {a|b} + {{name}})")}
+                    <button onClick={doPreview} disabled={previewing} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
+                      {previewing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
+                      {t("معاينة", "Preview")}
+                    </button>
+                  </span>
+                  <textarea
+                    value={template}
+                    onChange={(e) => setTemplate(e.target.value)}
+                    rows={3}
+                    dir="auto"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                  />
+                </label>
+                {preview && (
+                  <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
+                    <p className="mb-2 text-xs font-bold text-violet-700">
+                      {t(`عدد النسخ الممكنة: ${preview.totalVariations} — عيّنات:`, `${preview.totalVariations} variations — samples:`)}
+                    </p>
+                    <ul className="space-y-1">
+                      {preview.samples.map((s, i) => (
+                        <li key={i} dir="auto" className="rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-700">{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
+                    {t("القالب المعتمد", "Approved template")}
+                    <button type="button" onClick={() => void loadTemplates()} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
+                      {loadingTemplates ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                      {t("تحديث", "Refresh")}
+                    </button>
+                  </span>
+                  <select
+                    value={`${templateName}::${templateLang}`}
+                    onChange={(e) => { const [n, l] = e.target.value.split("::"); setTemplateName(n); setTemplateLang(l || "ar"); }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                  >
+                    <option value="::">{t("— اختر قالب —", "— choose a template —")}</option>
+                    {templates.map((tpl) => (
+                      <option key={`${tpl.name}::${tpl.language}`} value={`${tpl.name}::${tpl.language}`}>
+                        {tpl.name} ({tpl.language}) · {tpl.category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!templates.length && !loadingTemplates && (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                    {t("مفيش قوالب معتمدة — وصّل الواتساب الرسمي واعتمد قالب من Meta الأول.", "No approved templates — connect the official API and approve a template in Meta first.")}
+                  </p>
+                )}
+                {selectedTemplate && (
+                  <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
+                    <p dir="auto" className="text-xs font-medium text-slate-700">{selectedTemplate.bodyText}</p>
+                    <p className="mt-2 text-[11px] font-bold text-violet-700">
+                      {t(`متغيرات القالب: ${selectedTemplate.varCount} — أول متغير بياخد الاسم من الأرقام.`, `${selectedTemplate.varCount} variable(s) — the first uses the recipient name.`)}
+                    </p>
+                  </div>
+                )}
+                <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                  {t("✅ القالب المعتمد ينفع لأرقام جديدة (مش بيتفلتر) — الطريقة الرسمية الآمنة.", "✅ Approved templates can reach brand-new numbers (no cold filter) — the official, safe way.")}
                 </p>
-                <ul className="space-y-1">
-                  {preview.samples.map((s, i) => (
-                    <li key={i} dir="auto" className="rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-700">{s}</li>
-                  ))}
-                </ul>
               </div>
             )}
 
@@ -220,6 +345,66 @@ export function CampaignsWorkspace() {
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
               />
             </label>
+
+            {/* Strategy */}
+            <div>
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("استراتيجية الإرسال", "Sending strategy")}</span>
+              <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setStrategy("session_first")}
+                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "session_first" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+                >
+                  {t("الأرخص — القدامى مجانًا", "Cheapest — warm free")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStrategy("template_all")}
+                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "template_all" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
+                >
+                  {t("قالب للكل — أوسع وصول", "Template all — max reach")}
+                </button>
+              </div>
+            </div>
+
+            {/* Live cost estimate (Meta rate for today) */}
+            <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-violet-700">
+                  <Calculator className="h-4 w-4" />{t("تكلفة الحملة التقديرية", "Estimated campaign cost")}
+                </span>
+                {estimating && <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-500" />}
+              </div>
+              {estimate ? (
+                <>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">${estimate.costUsd.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">USD</p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">{estimate.costEgp.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">{t("ج.م", "EGP")}</p>
+                    </div>
+                    <div className="rounded-xl bg-white p-2 shadow-sm">
+                      <p className="text-lg font-black text-slate-900">{estimate.costSar.toLocaleString()}</p>
+                      <p className="text-[10px] font-bold text-slate-400">{t("ر.س", "SAR")}</p>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold">
+                    <span className="text-slate-600">{t("الإجمالي", "Total")}: {estimate.total}</span>
+                    <span className="text-emerald-600">{t("قدامى (مجاني)", "Warm (free)")}: {estimate.existingCount}</span>
+                    <span className="text-violet-600">{t("جدد (مدفوع)", "New (billed)")}: {estimate.newCount}</span>
+                    <span className="ms-auto text-slate-400">{t(`سعر ميتا/رسالة: $${estimate.rateUsd} (${estimate.market})`, `Meta/msg: $${estimate.rateUsd} (${estimate.market})`)}</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs font-semibold text-slate-400">{t("أضف أرقام لحساب التكلفة تلقائيًا قبل الإطلاق.", "Add recipients to auto-calculate the cost before launch.")}</p>
+              )}
+              <p className="mt-2 text-[10px] font-medium text-slate-400">
+                {t("سعر الصرف يتحدّث يوميًا. القدامى (راسلوك خلال ٢٤ ساعة) رسالتهم مجانية على ميتا؛ الجدد بتكلفة قالب تسويقي.", "FX updates daily. Warm recipients (messaged you within 24h) are free on Meta; new numbers cost a marketing template.")}
+              </p>
+            </div>
 
             {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
             {result && (

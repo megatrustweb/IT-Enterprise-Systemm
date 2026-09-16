@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  ALL_INSTANCES,
   createInstance,
   deleteInstance,
   setInstanceSettings,
@@ -10,7 +11,7 @@ import { resetWarmup } from "@/lib/whatsapp-warmup";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = new Set(["sanad", "birdie", "uae"]);
+const ALLOWED = new Set(ALL_INSTANCES);
 
 function webhookUrl(): string | null {
   const base = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");

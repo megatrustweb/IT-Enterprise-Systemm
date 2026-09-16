@@ -1,16 +1,36 @@
 export const WHATSAPP_MEDIA_MAX_BYTES = 16 * 1024 * 1024;
 
 export const WHATSAPP_ALLOWED_MIME_TYPES = new Set([
+  // Images
   "image/jpeg",
   "image/png",
   "image/webp",
   "image/gif",
+  // Video
+  "video/mp4",
+  "video/3gpp",
+  "video/quicktime",
+  "video/x-matroska",
+  "video/webm",
+  // Audio
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/aac",
+  "audio/ogg",
+  "audio/amr",
+  "audio/wav",
+  // Documents
   "application/pdf",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/zip",
+  "application/x-rar-compressed",
   "text/plain",
+  "text/csv",
 ]);
 
 export type WhatsAppMediaAttachment = {
@@ -55,7 +75,10 @@ export async function buildWhatsAppMediaAttachment(file: File): Promise<WhatsApp
   }
 
   const base64 = await readFileAsBase64(file);
-  const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+  const previewUrl =
+    file.type.startsWith("image/") || file.type.startsWith("video/")
+      ? URL.createObjectURL(file)
+      : null;
 
   return {
     base64,

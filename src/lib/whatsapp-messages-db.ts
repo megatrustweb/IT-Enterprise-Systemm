@@ -207,6 +207,29 @@ export async function markWhatsAppConversationRead(conversationId: string) {
     .maybeSingle();
 }
 
+/**
+ * Mark a conversation read by phone (agents open a thread by phone, not id). This
+ * is what stops the inbound popup from re-appearing for a conversation the agent
+ * already opened — once read, unread_count is 0 and it no longer surfaces.
+ */
+export async function markWhatsAppConversationReadByPhone(phoneInput: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" } };
+  }
+  const normalized = normalizeWhatsAppPhone(phoneInput) || String(phoneInput || "").replace(/\D/g, "");
+  const digits = normalized.replace(/\D/g, "");
+  const candidates = Array.from(new Set([normalized, digits].filter(Boolean)));
+  if (!candidates.length) {
+    return { data: null, error: { message: "phone is required" } };
+  }
+  return supabase
+    .from("whatsapp_conversations")
+    .update({ unread_count: 0 })
+    .in("customer_phone", candidates)
+    .select("id, unread_count");
+}
+
 export async function updateWhatsAppConversationById(params: {
   conversation_id: string;
   customer_phone?: string;
@@ -266,11 +289,80 @@ export async function updateWhatsAppConversationById(params: {
     .single();
 }
 
+/**
+ * Update a sent message's delivery status from a WhatsApp receipt (messages.update).
+ * Maps Baileys/Evolution ack states to our own: sent → delivered → read. Only ever
+ * advances the status (a late SERVER_ACK must not undo a READ already recorded).
+ */
+const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
+
+/**
+ * Pin an emoji REACTION onto an existing message (WhatsApp-style). A reaction is not
+ * a chat message, so we never insert a bubble for it — we attach it to the message it
+ * points at. An empty emoji means the customer removed their reaction.
+ */
+export async function setMessageReaction(waMessageId: string, emoji: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !waMessageId) return { ok: false };
+
+  const { data: existing } = await supabase
+    .from("whatsapp_messages")
+    .select("id, raw_payload")
+    .eq("wa_message_id", waMessageId)
+    .maybeSingle();
+  if (!existing?.id) return { ok: false };
+
+  const rp = (existing.raw_payload || {}) as Record<string, unknown>;
+  const clean = String(emoji || "").trim();
+  const next = { ...rp } as Record<string, unknown>;
+  if (clean) next.reaction = clean;
+  else delete next.reaction;
+
+  await supabase.from("whatsapp_messages").update({ raw_payload: next }).eq("id", existing.id);
+  return { ok: true };
+}
+
+export async function updateMessageStatusByWaId(waMessageId: string, waStatus: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !waMessageId) return;
+
+  const s = String(waStatus || "").toUpperCase();
+  const mapped =
+    s === "READ" || s === "PLAYED"
+      ? "read"
+      : s === "DELIVERY_ACK" || s === "DELIVERED"
+        ? "delivered"
+        : s === "SERVER_ACK" || s === "SENT"
+          ? "sent"
+          : null;
+  if (!mapped) return;
+
+  const { data: existing } = await supabase
+    .from("whatsapp_messages")
+    .select("id, status")
+    .eq("wa_message_id", waMessageId)
+    .maybeSingle();
+  if (!existing?.id) return;
+
+  // Never move backwards.
+  if ((STATUS_RANK[String(existing.status)] || 0) >= STATUS_RANK[mapped]) return;
+
+  await supabase.from("whatsapp_messages").update({ status: mapped }).eq("id", existing.id);
+}
+
 export async function upsertWhatsAppConversation(params: {
   customer_phone: string;
   last_message: string;
   last_message_at: string;
   incrementUnread?: boolean;
+  /**
+   * Which of OUR numbers this conversation belongs to (Evolution instance). A
+   * customer holds ONE conversation per number, which is what keeps the Birdie
+   * Tech Support line separate from the sales lines. Omitted for legacy callers.
+   */
+  instance?: string | null;
+  /** True for WhatsApp group chats — routed to the separate Groups tab. */
+  isGroup?: boolean;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -287,11 +379,19 @@ export async function upsertWhatsAppConversation(params: {
     return { data: null, error: { message: "customer_phone is required" } };
   }
 
-  const { data: existing, error: lookupError } = await supabase
+  const instance = String(params.instance || "").trim().toLowerCase() || null;
+
+  let lookup = supabase
     .from("whatsapp_conversations")
     .select("id, unread_count")
-    .eq("customer_phone", customerPhone)
-    .maybeSingle();
+    .eq("customer_phone", customerPhone);
+
+  // Scope the match to this number so a support thread never lands on (or
+  // overwrites) the same customer's sales thread. Legacy callers that pass no
+  // instance keep the old behaviour: the row without a number.
+  lookup = instance ? lookup.eq("instance", instance) : lookup.is("instance", null);
+
+  const { data: existing, error: lookupError } = await lookup.maybeSingle();
 
   if (lookupError) {
     return { data: null, error: lookupError };
@@ -325,7 +425,35 @@ export async function upsertWhatsAppConversation(params: {
       unread_count: params.incrementUnread ? 1 : 0,
       status: "open",
       updated_at: params.last_message_at,
+      instance,
+      ...(params.isGroup ? { is_group: true } : {}),
     })
     .select("*")
     .single();
+}
+
+/**
+ * Fill in a conversation's display name only when it is still blank. Used for
+ * WhatsApp groups, whose name (subject) is fetched from Evolution after the
+ * first message lands — without this a group shows as its raw numeric id.
+ */
+export async function setConversationNameIfEmpty(
+  customerPhone: string,
+  instance: string | null,
+  name: string,
+) {
+  const supabase = getSupabaseAdmin();
+  const clean = String(name || "").trim();
+  if (!supabase || !clean) return;
+  const phone =
+    normalizeWhatsAppPhone(customerPhone) || String(customerPhone || "").trim();
+  if (!phone) return;
+  const inst = String(instance || "").trim().toLowerCase() || null;
+  let q = supabase
+    .from("whatsapp_conversations")
+    .update({ customer_name: clean })
+    .eq("customer_phone", phone)
+    .is("customer_name", null);
+  q = inst ? q.eq("instance", inst) : q.is("instance", null);
+  await q;
 }

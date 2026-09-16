@@ -26,12 +26,18 @@ export async function POST(request: NextRequest) {
       template?: string;
       createdBy?: string;
       recipients?: Array<{ phone: string; variables?: Record<string, string> }>;
+      // Official template campaign (business-initiated, ban-safe for new numbers).
+      templateName?: string;
+      templateLang?: string;
     };
 
     const name = String(body.name || "").trim();
     const template = String(body.template || "").trim();
+    const templateName = String(body.templateName || "").trim();
+    const isTemplate = Boolean(templateName);
     if (!name) return NextResponse.json({ ok: false, error: "name is required" }, { status: 400 });
-    if (!template) return NextResponse.json({ ok: false, error: "template is required" }, { status: 400 });
+    if (!template && !isTemplate)
+      return NextResponse.json({ ok: false, error: "template is required" }, { status: 400 });
 
     // Normalize + dedupe recipients.
     const map = new Map<string, Record<string, string>>();
@@ -42,16 +48,31 @@ export async function POST(request: NextRequest) {
     const phones = [...map.keys()];
     if (!phones.length) return NextResponse.json({ ok: false, error: "no valid recipients" }, { status: 400 });
 
-    // Opt-in filter: keep only numbers that have messaged us.
-    const optIn = await getOptInStatusBatch(phones);
-    const allowedSet = new Set(optIn.filter((s) => s.allowedForCampaign).map((s) => s.phone));
-    const allowed = phones.filter((p) => allowedSet.has(p)).map((p) => ({ phone: p, variables: map.get(p) }));
-    const skippedCount = phones.length - allowed.length;
+    // Opt-in filter for FREE-FORM campaigns only: keep numbers that messaged us.
+    // TEMPLATE campaigns are business-initiated and Meta-approved, so they may go
+    // to brand-new numbers — the cold filter is skipped.
+    let allowed: Array<{ phone: string; variables?: Record<string, string> }>;
+    let skippedCount: number;
+    if (isTemplate) {
+      allowed = phones.map((p) => ({ phone: p, variables: map.get(p) }));
+      skippedCount = 0;
+    } else {
+      const optIn = await getOptInStatusBatch(phones);
+      const allowedSet = new Set(optIn.filter((s) => s.allowedForCampaign).map((s) => s.phone));
+      allowed = phones.filter((p) => allowedSet.has(p)).map((p) => ({ phone: p, variables: map.get(p) }));
+      skippedCount = phones.length - allowed.length;
+    }
+
+    // Template campaigns carry a marker in the template field so the processor
+    // sends the approved template instead of rendering free-form spintax.
+    const templateField = isTemplate
+      ? `@@TPL@@${JSON.stringify({ name: templateName, lang: body.templateLang || "ar" })}`
+      : template;
 
     const { campaign, error } = await createCampaign({
       name,
       brand: body.brand || null,
-      template,
+      template: templateField,
       createdBy: body.createdBy || null,
       recipients: allowed,
       skippedCount,

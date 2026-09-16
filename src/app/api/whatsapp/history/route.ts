@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { readSession } from "@/lib/session";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import {
   buildLidToPhoneMap,
@@ -41,7 +42,7 @@ function getSupabaseAdmin() {
   });
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const date = url.searchParams.get("date");
@@ -58,6 +59,35 @@ export async function GET(req: Request) {
         { status: 500 },
       );
     }
+
+    // ---- Per-agent isolation --------------------------------------------------
+    // This history panel is the agent's OWN workspace: a sales agent must see only
+    // the conversations they own, never another department's (e.g. the Technical
+    // Support line). Managers/admins keep the full brand-wide view. We resolve the
+    // set of numbers the caller owns up-front and filter every result path by it.
+    const session = readSession(req);
+    const uname = String(session?.u || "").toLowerCase();
+    const role = String(session?.r || "").toLowerCase();
+    const arole = String(session?.ar || "").toLowerCase();
+    const isManager =
+      role === "admin" || role === "manager" || arole === "manager" || arole === "supervisor";
+
+    let ownedSet: Set<string> | null = null;
+    if (!isManager) {
+      // Fail closed: an unidentified caller sees nothing rather than everything.
+      if (!uname) return NextResponse.json({ ok: true, conversations: [] });
+      const { data: owned } = await supabase
+        .from("customer_owners")
+        .select("customer_phone")
+        .eq("owner_username", uname);
+      ownedSet = new Set(
+        (owned || [])
+          .map((o) => normalizeWhatsAppPhone(String((o as { customer_phone?: string }).customer_phone || "")))
+          .filter(Boolean),
+      );
+    }
+    const scopeToOwner = (list: ConversationSummary[]) =>
+      ownedSet ? list.filter((c) => ownedSet!.has(normalizeWhatsAppPhone(c.phone))) : list;
 
     let query = supabase
       .from("whatsapp_messages")
@@ -126,7 +156,11 @@ export async function GET(req: Request) {
         } satisfies ConversationSummary;
       });
 
-      return NextResponse.json({ ok: true, conversations, source: "whatsapp_conversations" });
+      return NextResponse.json({
+        ok: true,
+        conversations: scopeToOwner(conversations),
+        source: "whatsapp_conversations",
+      });
     }
 
     if (search) {
@@ -198,8 +232,10 @@ export async function GET(req: Request) {
       }
     }
 
-    const conversations = [...grouped.values()].sort(
-      (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime(),
+    const conversations = scopeToOwner(
+      [...grouped.values()].sort(
+        (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime(),
+      ),
     );
 
     return NextResponse.json({

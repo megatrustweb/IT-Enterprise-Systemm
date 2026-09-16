@@ -3,3 +3,8 @@ node_modules/
 .env*
 !.env.example
 *.ovpn
+tsconfig.tsbuildinfo
+
+# APK signing keystore — never commit (signing secret)
+*.keystore
+*.jks

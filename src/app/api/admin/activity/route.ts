@@ -1,5 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { readSession } from "@/lib/session";
+import { sessionHasCap } from "@/lib/rbac";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,8 +17,9 @@ function getServiceClient() {
   });
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
+    if (!readSession(req)) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     const url = new URL(req.url);
     const limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
 
@@ -52,14 +55,18 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const actorUsername = String(body?.actor_username || "").toLowerCase().trim();
-
-    if (actorUsername !== "m_2031") {
+    // Authorization from the SIGNED session (not the client-supplied actor). Users
+    // without the activity.write capability are silently skipped (logging is
+    // best-effort and must never break the calling action).
+    const session = readSession(req);
+    if (!session?.u) return NextResponse.json({ ok: true, skipped: true });
+    if (!(await sessionHasCap(session, "activity.write"))) {
       return NextResponse.json({ ok: true, skipped: true });
     }
+    const actorUsername = String(session.u).toLowerCase().trim();
+    const body = await req.json();
 
     if (!body?.action_type || !body?.entity_type || !body?.summary_ar || !body?.summary_en) {
       return NextResponse.json(

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
-import { resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
-import { checkSendAllowed, randomSendDelayMs, sleep } from "@/lib/whatsapp-rate-limit";
+import { resolveWhatsAppSend, sendWhatsAppText, sendWhatsAppTemplate } from "@/lib/whatsapp-send";
+import { buildTemplateComponents } from "@/lib/whatsapp-cloud";
+import { checkSendAllowed, randomSendDelayMs, sleep, type RateLimitConfig } from "@/lib/whatsapp-rate-limit";
 import { getOptInStatus } from "@/lib/whatsapp-optin";
 import { renderTemplate } from "@/lib/whatsapp-template";
 import {
@@ -30,8 +31,20 @@ async function process() {
 
   for (const campaign of campaigns) {
     const brand = campaign.brand ? normalizeCallCenterBrand(campaign.brand) : null;
-    const instance = await resolveSendInstance(brand);
-    if (!instance) {
+    // Template campaigns carry a marker; they send an APPROVED template instead of
+    // free-form text, and skip the opt-in gate (business-initiated is allowed cold).
+    let tpl: { name: string; lang: string } | null = null;
+    if (typeof campaign.template === "string" && campaign.template.startsWith("@@TPL@@")) {
+      try {
+        const p = JSON.parse(campaign.template.slice("@@TPL@@".length));
+        tpl = { name: String(p.name), lang: String(p.lang || "ar") };
+      } catch {
+        tpl = null;
+      }
+    }
+    // Skip the campaign only if the brand's pool has NO connected number at all.
+    const probe = await resolveWhatsAppSend(brand);
+    if (!probe) {
       summary.push({ id: campaign.id, sent: 0, blocked: "no_connected_instance" });
       continue;
     }
@@ -40,40 +53,63 @@ async function process() {
     let blocked: string | null = null;
 
     for (let i = 0; i < MAX_PER_TICK_PER_CAMPAIGN; i += 1) {
-      // Respect the rate limit BEFORE each send.
-      const rate = await checkSendAllowed(instance);
-      if (!rate.allowed) {
-        blocked = rate.reason;
-        break;
-      }
-
       const [recipient] = await nextPendingRecipients(campaign.id, 1);
       if (!recipient) break; // campaign drained
 
-      // Re-check opt-in at send time (safety).
-      const optIn = await getOptInStatus(recipient.phone);
-      if (!optIn.allowedForCampaign) {
-        await markRecipient(recipient.id, "skipped", { error: "not_opted_in" });
-        await bumpCampaignCounts(campaign.id, "skipped");
-        continue;
+      // Pick this recipient's number from the pool (sticky + even distribution),
+      // so bulk volume spreads across all of the brand's numbers.
+      const target = await resolveWhatsAppSend(brand, recipient.phone);
+      if (!target) {
+        blocked = "no_connected_instance";
+        break;
       }
 
-      const message = renderTemplate(campaign.template, recipient.variables || {});
-      const evo = await sendEvolutionText(instance, recipient.phone, message);
+      // Respect that number's rate limit — Evolution only (Meta manages Cloud).
+      let sendDelayCfg: RateLimitConfig | undefined;
+      if (target.provider === "evolution") {
+        const rate = await checkSendAllowed(target.numberKey);
+        if (!rate.allowed) {
+          blocked = rate.reason;
+          break;
+        }
+        sendDelayCfg = rate.limits;
+      }
+
+      // Re-check opt-in at send time — free-form only; templates are allowed cold.
+      if (!tpl) {
+        const optIn = await getOptInStatus(recipient.phone);
+        if (!optIn.allowedForCampaign) {
+          await markRecipient(recipient.id, "skipped", { error: "not_opted_in" });
+          await bumpCampaignCounts(campaign.id, "skipped");
+          continue;
+        }
+      }
+
+      let evo;
+      let savedBody: string;
+      if (tpl) {
+        const bodyParams = Object.values(recipient.variables || {}).map((v) => String(v ?? ""));
+        savedBody = `📋 قالب: ${tpl.name}`;
+        evo = await sendWhatsAppTemplate(target, recipient.phone, tpl.name, tpl.lang, buildTemplateComponents(bodyParams));
+      } else {
+        savedBody = renderTemplate(campaign.template, recipient.variables || {});
+        evo = await sendWhatsAppText(target, recipient.phone, savedBody);
+      }
 
       if (evo.ok) {
         await markRecipient(recipient.id, "sent", { wa_message_id: evo.wa_message_id || undefined });
         await bumpCampaignCounts(campaign.id, "sent");
         await saveWhatsAppOutboundEvent({
           customer_phone: recipient.phone,
-          body: message,
+          body: savedBody,
           status: "sent",
           wa_message_id: evo.wa_message_id,
           conversation_id: null,
           lead_id: null,
           call_id: null,
           agent_id: "campaign",
-          brand: instance as ReturnType<typeof normalizeCallCenterBrand>,
+          brand: brand as ReturnType<typeof normalizeCallCenterBrand>,
+          raw_payload: { instance: target.numberKey },
         });
         sentThisTick += 1;
       } else {
@@ -88,7 +124,7 @@ async function process() {
 
       // Human-like gap before the next message (bounded to fit the tick).
       if (i < MAX_PER_TICK_PER_CAMPAIGN - 1) {
-        await sleep(Math.min(randomSendDelayMs(rate.limits), 22_000));
+        await sleep(Math.min(randomSendDelayMs(sendDelayCfg), 22_000));
       }
     }
 

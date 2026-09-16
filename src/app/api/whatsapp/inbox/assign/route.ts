@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { readSession, isReadOnlyMonitor } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,9 @@ function getSupabaseAdmin(): SupabaseClient | null {
  */
 export async function POST(request: NextRequest) {
   try {
+    if (isReadOnlyMonitor(readSession(request))) {
+      return NextResponse.json({ ok: false, error: "read_only" }, { status: 403 });
+    }
     const body = (await request.json()) as {
       phone?: string;
       agentUsername?: string | null;

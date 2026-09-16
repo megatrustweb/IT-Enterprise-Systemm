@@ -136,7 +136,7 @@ try {
 
 $like = '%/' . $extension . '-%';
 $stmt = $pdo->prepare(
-    "SELECT uniqueid, calldate, src, dst, duration, recordingfile
+    "SELECT uniqueid, calldate, src, dst, duration, billsec, disposition, recordingfile
        FROM cdr
       WHERE recordingfile <> ''
         AND DATE(calldate) = :d
@@ -160,7 +160,12 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
         'callee'          => $r['dst'],
         'extension'       => $extension,
         'startedAt'       => $r['calldate'],
-        'durationSeconds' => (int) $r['duration'],
+        // durationSeconds = ACTUAL talk time (billsec). A no-answer call has
+        // billsec = 0 and an empty recording, so the app filters those out.
+        'durationSeconds' => (int) $r['billsec'],
+        'billsecSeconds'  => (int) $r['billsec'],
+        'callSeconds'     => (int) $r['duration'],   // total incl. ring, for reference
+        'disposition'     => $r['disposition'],
         'audioUrl'        => "$self?$q",
         'downloadUrl'     => "$self?$q&dl=1",
     ];

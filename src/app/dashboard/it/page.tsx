@@ -79,24 +79,61 @@ const allModules: DepartmentModule[] = [
 
 const restrictedItUsers = Object.keys(itUserProfiles) as ItUsername[];
 
+// Admin-only card — central user & permissions management.
+const adminUsersModule: DepartmentModule = {
+  href: "/dashboard/admin/users",
+  badge: "ADMIN",
+  icon: "key",
+  title: { ar: "إدارة المستخدمين", en: "User Management" },
+  description: {
+    ar: "لوحة الأدمن للتحكم في كل المستخدمين: الصلاحيات، إنشاء يوزر، والإيقاف المؤقت.",
+    en: "Admin console to manage all users: permissions, create users, and suspension.",
+  },
+};
+
+// Admin-only card — connect a WhatsApp number to Meta (Coexistence onboarding).
+const waOnboardingModule: DepartmentModule = {
+  href: "/dashboard/admin/whatsapp-onboarding",
+  badge: "ADMIN",
+  icon: "shield",
+  title: { ar: "ربط رقم واتساب بميتا", en: "WhatsApp Onboarding" },
+  description: {
+    ar: "ربط رقم شغّال على تطبيق واتساب بيزنس بالـCloud API مع بقائه على الموبايل ومزامنة المحادثات.",
+    en: "Connect a number that stays on the WhatsApp Business app to the Cloud API and sync its chats.",
+  },
+};
+
+// Admin-only card — Snapchat Lead Form ads → distributed MegaChat leads.
+const snapchatLeadsModule: DepartmentModule = {
+  href: "/dashboard/admin/snapchat",
+  badge: "ADMIN",
+  icon: "shield",
+  title: { ar: "ليدز سناب شات", en: "Snapchat Leads" },
+  description: {
+    ar: "ربط فورم إعلانات سناب شات وتوزيع الليدز أوتوماتيك على الموظفين زي الفيسبوك والانستجرام.",
+    en: "Connect Snapchat Lead Form ads and auto-distribute their leads like Facebook and Instagram.",
+  },
+};
+
 export default function ItSectionPage() {
   const [username, setUsername] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     setUsername(window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "");
+    setIsAdmin(window.localStorage.getItem("user_role") === "admin");
   }, []);
 
   const modules = useMemo(() => {
-    if (!username || !restrictedItUsers.includes(username as ItUsername)) {
-      return allModules;
-    }
-
-    const allowedHrefs = new Set(
-      itUserProfiles[username as ItUsername].modules.map((module) => module.href),
-    );
-
-    return allModules.filter((module) => allowedHrefs.has(module.href));
-  }, [username]);
+    const base =
+      !username || !restrictedItUsers.includes(username as ItUsername)
+        ? allModules
+        : allModules.filter((module) =>
+            new Set(itUserProfiles[username as ItUsername].modules.map((m) => m.href)).has(module.href),
+          );
+    // Only the system owner (admin) sees the User Management card.
+    return isAdmin ? [adminUsersModule, waOnboardingModule, snapchatLeadsModule, ...base] : base;
+  }, [username, isAdmin]);
 
   return (
     <DepartmentSectionPage
