@@ -11,14 +11,12 @@ module.exports = {
       env: {
         NODE_ENV: "production",
         PORT: 3000,
-        CRM_DB_HOST: "5.9.246.221",
-        CRM_DB_PORT: 3306,
-        CRM_DB_USER: "suitecrm_user",
-        CRM_DB_PASS: "SuiteUserSecurePass2026",
-        CRM_DB_NAME: "suitecrm",
-        EVOLUTION_API_BASE: "http://5.9.246.221:8080",
-        EVOLUTION_API_KEY: "MegaTrustGlobalToken2026",
-        EVOLUTION_INSTANCE: "MegaCRM",
+        // Nothing else belongs here. The database and Evolution credentials used
+        // to sit in this block in plain text, which put them in every commit of a
+        // repo that is pushed to GitHub. They live in .env on the server now —
+        // byte-for-byte the same values, so `pm2 start ecosystem.config.js` brings
+        // the app up exactly as before; Next.js reads .env itself at runtime, the
+        // same way it already reads the ~50 other variables that were never here.
       },
     },
   ],
