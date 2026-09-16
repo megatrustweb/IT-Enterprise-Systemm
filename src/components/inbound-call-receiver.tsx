@@ -103,7 +103,9 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_1026: "70", // سماح عبد النعيم
   m_4091: "80", // مازن عبد الفتاح
   m_2040: "100", // روان شوقي
-  m_1170: "110", // هدير محمود
+  // هدير محمود — her real PBX extension, the one her Zoiper registers on. 110 was
+  // provisioned for the old web client and her calls fail on it.
+  m_1170: "100104",
 };
 
 /** The call-center SIP extension mapped to a username, or null if the user has none. */
@@ -128,6 +130,7 @@ const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "90": process.env.NEXT_PUBLIC_SIP_SECRET_90 || "1234567890",
   "95": process.env.NEXT_PUBLIC_SIP_SECRET_95 || "1234567890",
   "101010": process.env.NEXT_PUBLIC_SIP_SECRET_101010 || "1234567890", // رحمة (Zoiper ext)
+  "100104": process.env.NEXT_PUBLIC_SIP_SECRET_100104 || "1234567890", // هدير (Zoiper ext)
   // Birdie KSA call-center agents (ext 70/100/110 newly provisioned with the
   // standard secret; 30/40/80 pre-existing on the PBX with the same standard).
   "30": process.env.NEXT_PUBLIC_SIP_SECRET_30 || "1234567890",
