@@ -7,6 +7,7 @@ import {
   Activity,
   Building2,
   Bell,
+  ChevronLeft,
   ChevronRight,
   CheckCircle2,
   DatabaseZap,
@@ -14,7 +15,9 @@ import {
   Headphones,
   Home,
   KeyRound,
+  ShieldCheck,
   LogOut,
+  MessagesSquare,
   Package,
   PhoneCall,
   Search,
@@ -100,15 +103,19 @@ const m2031AllowedPaths = [
   "/dashboard/employees",
 ];
 
-const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk", "/dashboard/agent"];
+const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk", "/dashboard/agent-crm", "/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
-const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk"];
-const callCenterCrmManagerUsernames = ["m_518"];
+const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk", "/dashboard/agent-crm"];
+const callCenterCrmManagerUsernames = ["m_518", "m_7003"];
 // m_518 (CRM manager): CRM section only — full admin powers there, but deletes
 // require the admin delete password (enforced on the delete APIs).
 const callCenterCrmManagerAllowedPaths = [
-  "/dashboard/crm",
-  "/dashboard/crm/manage",
+  // The manager's home is the consolidated Call Center Manager dashboard; the CRM
+  // section + Odoo-embed page are hidden (Odoo now lives inside the manager page's
+  // "Odoo" tab). The other CRM paths stay reachable (Add-Agents card, deep links)
+  // but are not shown as their own nav section.
+  "/dashboard/call-center",
+  "/dashboard/call-center/manager",
   "/dashboard/crm/call-center-egy-users",
   "/dashboard/crm/call-center-ksa-users",
   "/dashboard/crm/omnichannel-inbox",
@@ -124,6 +131,7 @@ const adminAllowedPaths = [
   "/dashboard/hr",
   "/dashboard/costs",
   "/dashboard/call-center",
+  "/dashboard/call-center/manager",
   "/dashboard/departments",
   "/dashboard/employees",
   "/dashboard/assets",
@@ -134,6 +142,7 @@ const adminAllowedPaths = [
   "/dashboard/crm/call-center-ksa-users",
   "/dashboard/agent",
   "/dashboard/agent-desk",
+  "/dashboard/agent-crm",
   "/dashboard/call-center-egy",
   "/dashboard/call-center-ksa",
   "/dashboard/call-center-melsya",
@@ -144,6 +153,9 @@ const adminAllowedPaths = [
   "/dashboard/monitoring",
   "/dashboard/taskedin-migration",
   "/dashboard/it-access-coordination",
+  "/dashboard/admin/users",
+  "/dashboard/admin/whatsapp-onboarding",
+  "/dashboard/admin/snapchat",
 ];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
@@ -300,6 +312,7 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_748: "10010",
   m_518: "518",
   m_4085: "10",
+  m_281: "50",
 };
 
 function getSessionSipExtension(sessionUsername: string | null) {
@@ -528,6 +541,17 @@ const navItemsConfig: NavItem[] = [
     iconClass: "text-cyan-300",
   },
   {
+    href: "/dashboard/admin/users",
+    labelKey: "adminUsersNav",
+    descriptionKey: "adminUsersDescription",
+    icon: ShieldCheck,
+    activeClass:
+      "border-amber-300/70 bg-amber-500/15 text-amber-100 shadow-[0_0_28px_rgba(251,191,36,0.3)]",
+    hoverClass:
+      "hover:border-amber-300/50 hover:bg-amber-500/10 hover:text-amber-100",
+    iconClass: "text-amber-300",
+  },
+  {
     href: "/dashboard/call-center-egy",
     labelKey: "callCenterEgyNav",
     descriptionKey: "callCenterEgyDescription",
@@ -538,9 +562,70 @@ const navItemsConfig: NavItem[] = [
       "hover:border-emerald-300/50 hover:bg-emerald-500/10 hover:text-emerald-100",
     iconClass: "text-emerald-300",
   },
+  {
+    href: "/dashboard/moderation",
+    labelKey: "moderationNav",
+    descriptionKey: "moderationDescription",
+    icon: ShieldCheck,
+    activeClass:
+      "border-violet-300/70 bg-violet-500/15 text-violet-100 shadow-[0_0_28px_rgba(139,92,246,0.3)]",
+    hoverClass:
+      "hover:border-violet-300/50 hover:bg-violet-500/10 hover:text-violet-100",
+    iconClass: "text-violet-300",
+  },
+  {
+    href: "/dashboard/birdie-support",
+    labelKey: "birdieSupportNav",
+    descriptionKey: "birdieSupportDescription",
+    icon: Headphones,
+    activeClass:
+      "border-emerald-300/70 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.3)]",
+    hoverClass:
+      "hover:border-emerald-300/50 hover:bg-emerald-500/10 hover:text-emerald-100",
+    iconClass: "text-emerald-300",
+  },
 ];
 
 const navGroupsConfig: NavGroup[] = [
+  {
+    id: "omnichannel",
+    sectionHref: "/dashboard/omnichannel",
+    title: { ar: "قنوات التواصل", en: "Omnichannel" },
+    subtitle: { ar: "واتساب، شات، حملات، مبيعات ودعم", en: "WhatsApp, chat, campaigns, sales & support" },
+    icon: MessagesSquare,
+    accentClass: "text-teal-300",
+    panelClass: "border-teal-300 bg-teal-100/85",
+    activePanelClass: "border-teal-400 bg-teal-200/85",
+    badgeClass: "border-teal-200 bg-white text-teal-700",
+    headerIconClass: "border-teal-200 bg-white text-teal-700",
+    itemHrefs: ["/dashboard/moderation", "/dashboard/birdie-support"],
+  },
+  {
+    id: "call-center",
+    sectionHref: "/dashboard/call-center/manager",
+    title: { ar: "كول سنتر", en: "Call Center" },
+    subtitle: { ar: "لوحة المدير الموحّدة — كل شيء في مكان واحد", en: "The unified manager dashboard — everything in one place" },
+    icon: PhoneCall,
+    accentClass: "text-sky-300",
+    panelClass: "border-blue-300 bg-blue-100/85",
+    activePanelClass: "border-blue-400 bg-blue-200/85",
+    badgeClass: "border-blue-200 bg-white text-blue-700",
+    headerIconClass: "border-blue-200 bg-white text-blue-700",
+    itemHrefs: ["/dashboard/call-center/manager"],
+  },
+  {
+    id: "crm",
+    sectionHref: "/dashboard/crm",
+    title: { ar: "أودو", en: "Odoo" },
+    subtitle: { ar: "نظام أودو — CRM، مبيعات، فواتير وتقارير", en: "Odoo — CRM, sales, invoicing & reports" },
+    icon: Settings,
+    accentClass: "text-indigo-300",
+    panelClass: "border-indigo-300 bg-indigo-100/85",
+    activePanelClass: "border-indigo-400 bg-indigo-200/85",
+    badgeClass: "border-indigo-200 bg-white text-indigo-700",
+    headerIconClass: "border-indigo-200 bg-white text-indigo-700",
+    itemHrefs: ["/dashboard/crm", "/dashboard/crm/manage"],
+  },
   {
     id: "it",
     sectionHref: "/dashboard/it",
@@ -549,7 +634,7 @@ const navGroupsConfig: NavGroup[] = [
     icon: KeyRound,
     accentClass: "text-cyan-300",
     panelClass: "border-sky-300 bg-sky-100/85",
-    activePanelClass: "border-sky-400 bg-sky-200/85 shadow-[0_18px_42px_rgba(14,165,233,0.16)]",
+    activePanelClass: "border-sky-400 bg-sky-200/85",
     badgeClass: "border-sky-200 bg-white text-sky-700",
     headerIconClass: "border-sky-200 bg-white text-sky-700",
     itemHrefs: [
@@ -562,6 +647,7 @@ const navGroupsConfig: NavGroup[] = [
       "/dashboard/employees",
       "/dashboard/monitoring",
       "/dashboard/taskedin-migration",
+      "/dashboard/admin/users",
     ],
   },
   {
@@ -570,60 +656,28 @@ const navGroupsConfig: NavGroup[] = [
     title: { ar: "قسم الموارد البشرية", en: "Human Resources" },
     subtitle: { ar: "الموظفون والهيكل الإداري", en: "Employees and organization structure" },
     icon: Users2,
-    accentClass: "text-emerald-300",
-    panelClass: "border-emerald-300 bg-emerald-100/85",
-    activePanelClass: "border-emerald-400 bg-emerald-200/85 shadow-[0_18px_42px_rgba(16,185,129,0.16)]",
-    badgeClass: "border-emerald-200 bg-white text-emerald-700",
-    headerIconClass: "border-emerald-200 bg-white text-emerald-700",
+    accentClass: "text-rose-300",
+    panelClass: "border-rose-300 bg-rose-100/85",
+    activePanelClass: "border-rose-400 bg-rose-200/85",
+    badgeClass: "border-rose-200 bg-white text-rose-700",
+    headerIconClass: "border-rose-200 bg-white text-rose-700",
     itemHrefs: ["/dashboard/employees", "/dashboard/departments"],
   },
   {
     id: "costs",
     sectionHref: "/dashboard/costs",
-    title: { ar: "التكاليف والفواتير", en: "Costs & Billing" },
-    subtitle: { ar: "الفواتير الكاملة والتكاليف الشاملة", en: "Full invoices and total cost control" },
+    title: { ar: "المالية والفواتير", en: "Finance & Billing" },
+    subtitle: { ar: "الفواتير الكاملة والتكاليف والموازنات", en: "Invoices, costs and budgets" },
     icon: Wallet,
     accentClass: "text-amber-300",
     panelClass: "border-amber-300 bg-amber-100/85",
-    activePanelClass: "border-amber-400 bg-amber-200/85 shadow-[0_18px_42px_rgba(245,158,11,0.16)]",
+    activePanelClass: "border-amber-400 bg-amber-200/85",
     badgeClass: "border-amber-200 bg-white text-amber-700",
     headerIconClass: "border-amber-200 bg-white text-amber-700",
     itemHrefs: [
       "/dashboard/invoices",
       "/dashboard/subscriptions",
       "/dashboard/invoices/service-invoices/hetzner",
-    ],
-  },
-  {
-    id: "call-center",
-    sectionHref: "/dashboard/call-center",
-    title: { ar: "كول سنتر", en: "Call Center" },
-    subtitle: { ar: "سند مصر وبيردي السعودية حسب اليوزر", en: "Sanad Egypt and Birdie KSA by username" },
-    icon: Headphones,
-    accentClass: "text-sky-300",
-    panelClass: "border-blue-300 bg-blue-100/85",
-    activePanelClass: "border-blue-400 bg-blue-200/85 shadow-[0_18px_42px_rgba(59,130,246,0.16)]",
-    badgeClass: "border-blue-200 bg-white text-blue-700",
-    headerIconClass: "border-blue-200 bg-white text-blue-700",
-    itemHrefs: ["/dashboard/call-center-egy", "/dashboard/agent"],
-  },
-  {
-    id: "crm",
-    sectionHref: "/dashboard/crm",
-    title: { ar: "CRM", en: "CRM" },
-    subtitle: { ar: "تحكم CRM ويوزرات الكول سنتر", en: "CRM control and call-center users" },
-    icon: Settings,
-    accentClass: "text-violet-300",
-    panelClass: "border-violet-300 bg-violet-100/85",
-    activePanelClass: "border-violet-400 bg-violet-200/85 shadow-[0_18px_42px_rgba(139,92,246,0.16)]",
-    badgeClass: "border-violet-200 bg-white text-violet-700",
-    headerIconClass: "border-violet-200 bg-white text-violet-700",
-    itemHrefs: [
-      "/dashboard/crm",
-      "/dashboard/crm/manage",
-      "/dashboard/crm/call-center-egy-users",
-      "/dashboard/crm/call-center-ksa-users",
-      "/dashboard/crm/call-center-sim",
     ],
   },
 ];
@@ -692,6 +746,14 @@ const navItemCopy: Record<
     ar: { title: "بوابة CRM", description: "مدخل التحكم في CRM والكول سنتر" },
     en: { title: "CRM Gateway", description: "CRM and call-center command gateway" },
   },
+  "/dashboard/moderation": {
+    ar: { title: "الموديريشن", description: "بيع بيردي وميليسا عبر الواتساب بدون مكالمات" },
+    en: { title: "Moderation", description: "Sell Birdie & Melsya over WhatsApp (no calls)" },
+  },
+  "/dashboard/birdie-support": {
+    ar: { title: "الدعم الفني — بيردي", description: "محادثات الدعم على الرقم السعودي المخصص" },
+    en: { title: "Birdie Tech Support", description: "Support chats on the dedicated Saudi number" },
+  },
   "/dashboard/crm/manage": {
     ar: { title: "تحكم كامل في CRM", description: "إدارة الحسابات والعملاء والفرص داخل SuiteCRM" },
     en: { title: "Full CRM Control", description: "Accounts, contacts, leads, and opportunities" },
@@ -707,6 +769,10 @@ const navItemCopy: Record<
   "/dashboard/crm/call-center-sim": {
     ar: { title: "تحكم خطوط الكول سنتر", description: "إدارة خطوط مصر والسعودية والباكدجات" },
     en: { title: "Call Center SIM Control", description: "Egypt and KSA lines and packages" },
+  },
+  "/dashboard/admin/users": {
+    ar: { title: "إدارة المستخدمين", description: "الصلاحيات والإنشاء والإيقاف المؤقت — للأدمن فقط" },
+    en: { title: "User Management", description: "Permissions, creation, and suspension — admin only" },
   },
 };
 
@@ -727,6 +793,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   );
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isOutboundDirectoryOpen, setIsOutboundDirectoryOpen] = useState(false);
+  // Collapsible left sidebar — reclaims the horizontal space it eats on wide screens.
+  // Applies to every account that uses the shell; the choice is remembered per browser.
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const hasLoadedNotificationsRef = useRef(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const isAdminUser = userRole === "admin";
@@ -820,7 +889,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     if (!isAuthorized || !isCallCenterCrmManagerUser) return;
 
     if (!isDashboardPathAllowed(pathname, callCenterCrmManagerAllowedPaths)) {
-      router.replace("/dashboard/crm");
+      router.replace("/dashboard/call-center/manager");
     }
   }, [isAuthorized, isCallCenterCrmManagerUser, pathname, router]);
 
@@ -1138,6 +1207,26 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     };
   }, []);
 
+  useEffect(() => {
+    try {
+      setIsSidebarCollapsed(localStorage.getItem("ops_sidebar_collapsed") === "true");
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("ops_sidebar_collapsed", String(next));
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
+  };
+
   if (!isAuthorized) return null;
   if (
     isCallCenterEgyOnlyUser &&
@@ -1157,6 +1246,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     !isM5000AgentUser &&
     !isCallCenterEgyOnlyUser &&
     !isCallCenterCrmManagerUser &&
+    !isDbAgent && // DB-registered agents (moderation / call-center) use their own paths
     pathname !== "/dashboard/support"
   ) {
     return null;
@@ -1180,6 +1270,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       ? navItemsConfig.filter((item) => item.href === "/dashboard/call-center-egy")
       : isM5000AgentUser
       ? navItemsConfig.filter((item) => item.href === "/dashboard/agent")
+      : isDbAgent
+      ? navItemsConfig.filter((item) => currentAllowedPaths.includes(item.href))
       : effectiveUserRole === "employee"
       ? navItemsConfig.filter((item) => item.href === "/dashboard/support")
       : effectiveUserRole === "it_staff"
@@ -1210,8 +1302,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     navItemCopy[item.href]?.[language]?.description ||
     (t[item.descriptionKey as keyof typeof t] as string);
 
-  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-");
-  const isBirdieAgentPage = pathname.startsWith("/dashboard/agent");
+  // Sanad (Egypt charity) is the ONLY teal/Sanad-branded workspace. The KSA and
+  // Melsya sales call centers — and the shared agent pages (desk/crm) — are all
+  // non-Sanad and take the Birdie (blue) branding, so a sales agent never sees
+  // "Sanad" in their header/sidebar.
+  const isCallCenterEgyPage = pathname.startsWith("/dashboard/call-center-egy");
+  const isBirdieAgentPage =
+    pathname.startsWith("/dashboard/call-center-ksa") ||
+    pathname.startsWith("/dashboard/call-center-melsya") ||
+    pathname.startsWith("/dashboard/agent");
   const isLightWorkspacePage = isCallCenterEgyPage || isBirdieAgentPage;
 
   const workspaceMainClass = isCallCenterEgyPage
@@ -1284,7 +1383,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         </>
       )}
       <div className="relative z-10 mx-auto flex min-h-screen w-full min-w-0 max-w-[1600px] flex-col gap-3 overflow-x-hidden p-2 pb-safe sm:gap-5 sm:p-3 lg:flex-row lg:p-6">
-        <aside className="hidden w-80 rounded-3xl border border-slate-400/70 bg-[#e7eff5] p-6 text-slate-950 shadow-[0_22px_55px_rgba(15,23,42,0.12)] lg:block">
+        <aside
+          className={`hidden w-80 shrink-0 rounded-3xl border border-slate-400/70 bg-[#e7eff5] p-6 text-slate-950 shadow-[0_22px_55px_rgba(15,23,42,0.12)] ${
+            isSidebarCollapsed ? "" : "lg:block"
+          }`}
+        >
           <Link
             href="/"
             className={`group mb-8 flex items-center gap-3 rounded-2xl border p-3 transition-all duration-300 ${
@@ -1378,7 +1481,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               : visibleNavGroups.map((group) => {
                   const GroupIcon = group.icon;
                   const groupHref =
-                    isAdminUser || isCallCenterCrmManagerUser
+                    isCallCenterCrmManagerUser && group.id === "call-center"
+                      ? "/dashboard/call-center/manager"
+                      : isAdminUser || isCallCenterCrmManagerUser
                       ? group.sectionHref
                       : group.items[0]?.href || group.sectionHref;
                   const activeGroup =
@@ -1393,30 +1498,30 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     <Link
                       key={group.id}
                       href={groupHref}
-                      className={`rounded-2xl border p-3 transition ${
-                        activeGroup ? group.activePanelClass : group.panelClass
-                      } block hover:-translate-y-0.5 hover:shadow-[0_18px_42px_rgba(15,23,42,0.12)]`}
+                      className={`group/nav flex items-center gap-3 rounded-2xl border p-2.5 transition ${
+                        activeGroup
+                          ? "border-[#c7d3e3] bg-[#ffffff] shadow-[0_8px_24px_-14px_rgba(15,23,42,0.4)]"
+                          : "border-transparent hover:border-[#d8e0ec] hover:bg-[#ffffff]"
+                      }`}
                     >
-                      <div className="flex items-start gap-2">
-                        <div
-                          className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${group.headerIconClass}`}
-                        >
-                          <GroupIcon className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-base font-black text-slate-950">
-                            {group.title[language]}
-                          </p>
-                          <p className="mt-1 text-xs font-semibold leading-snug text-slate-700">
-                            {group.subtitle[language]}
-                          </p>
-                        </div>
-                        <ChevronRight
-                          className={`mt-3 h-4 w-4 shrink-0 text-slate-700 transition ${
-                            language === "ar" ? "rotate-180" : ""
-                          } ${activeGroup ? "opacity-100" : "opacity-45"}`}
-                        />
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${group.headerIconClass}`}
+                      >
+                        <GroupIcon className="h-5 w-5" />
                       </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14px] font-bold text-[#0f172a]">
+                          {group.title[language]}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] font-semibold leading-snug text-[#64748b]">
+                          {group.subtitle[language]}
+                        </p>
+                      </div>
+                      <ChevronRight
+                        className={`h-4 w-4 shrink-0 text-[#94a3b8] transition ${
+                          language === "ar" ? "rotate-180" : ""
+                        } ${activeGroup ? "opacity-100" : "opacity-0 group-hover/nav:opacity-60"}`}
+                      />
                     </Link>
                   );
                 })}
@@ -1518,8 +1623,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                             : "Infrastructure and live services pulse"
                         : item.href === "/dashboard/crm/manage"
                           ? language === "ar"
-                            ? "إنشاء وتعديل سجلات SuiteCRM"
-                            : "Create and update SuiteCRM records"
+                            ? "واجهة Odoo CRM الكاملة"
+                            : "The full Odoo CRM interface"
                         : item.href === "/dashboard/crm/call-center-sim"
                           ? language === "ar"
                             ? "اختبار سيناريوهات الاتصال والعملاء"
@@ -1548,6 +1653,23 @@ export default function DashboardShell({ children }: DashboardShellProps) {
             })}
           </nav>
         </aside>
+
+        {/* Collapse / expand the sidebar — an arrow sitting at the sidebar's edge. */}
+        <div className="hidden shrink-0 items-center lg:flex">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={isSidebarCollapsed ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
+            title={isSidebarCollapsed ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-md transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            {isSidebarCollapsed ? (
+              <ChevronRight className="h-5 w-5" />
+            ) : (
+              <ChevronLeft className="h-5 w-5" />
+            )}
+          </button>
+        </div>
 
         <motion.section
           initial={{ opacity: 0, y: 12 }}
@@ -1757,7 +1879,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               : visibleNavGroups.map((group) => {
               const GroupIcon = group.icon;
               const groupHref =
-                isAdminUser || isCallCenterCrmManagerUser
+                isCallCenterCrmManagerUser && group.id === "call-center"
+                  ? "/dashboard/call-center/manager"
+                  : isAdminUser || isCallCenterCrmManagerUser
                   ? group.sectionHref
                   : group.items[0]?.href || group.sectionHref;
               const activeGroup =
@@ -1773,18 +1897,18 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   href={groupHref}
                   className={`flex min-w-[210px] items-center gap-2 rounded-xl border px-3 py-2.5 transition ${
                     activeGroup
-                      ? group.activePanelClass
-                      : `${group.panelClass} hover:border-slate-400`
+                      ? "border-[#c7d3e3] bg-[#ffffff] shadow-[0_8px_24px_-14px_rgba(15,23,42,0.4)]"
+                      : "border-[#e2e8f0] bg-[#ffffff] hover:border-[#cbd5e1]"
                   }`}
                 >
                   <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${group.headerIconClass}`}>
                     <GroupIcon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-black text-slate-950">
+                    <span className="block truncate text-sm font-bold text-[#0f172a]">
                       {group.title[language]}
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-slate-700">
+                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-[#64748b]">
                       {group.subtitle[language]}
                     </span>
                   </span>

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { readSession, canReadSupport } from "@/lib/session";
+import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
+import { locksEnabled } from "@/lib/whatsapp-locks-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,21 +27,89 @@ export type InboxConversation = {
   owner_username: string | null;
   owner_name: string | null;
   line_brand: string | null;
+  instance: string | null;
+  /** WhatsApp group chat — shown in the Groups tab, not the individual chats. */
+  is_group: boolean;
+  /** Live viewer, if another agent currently has this conversation open. */
+  locked_by: string | null;
+  locked_by_name: string | null;
+  /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
+  hot_lead: boolean;
+  /** Name of the campaign this customer replied from (badge), or null. */
+  source_campaign: string | null;
+  /** Social platform the lead came from (facebook/instagram/…), for the logo badge. */
+  source_platform: string | null;
+  /** Raw CTWA ad referral (headline, source url, thumbnail) shown in the contact panel. */
+  source_referral: Record<string, unknown> | null;
 };
+
+const empty = () => NextResponse.json({ ok: true, conversations: [], count: 0 });
 
 /**
  * GET /api/whatsapp/inbox
- * Query: agent=<username>  all=1 (admin/manager sees everything)  search=  limit=
- * Returns the unified conversation list enriched with ownership.
- * Isolation: an agent (all!=1) only sees conversations they own.
+ * Query: agent=<username>  all=1  team=<call_center|moderation|birdie_support>  search=  limit=
+ *
+ * Isolation, in order:
+ *   1) The support line (instance "birdie") is returned ONLY to the support team,
+ *      and is excluded from every other view — including the call-center manager's.
+ *   2) A signed session, when present, overrides the caller-supplied agent/all
+ *      parameters, so a non-manager cannot widen their own scope with ?all=1.
+ *   3) Otherwise the legacy ownership/team filters apply unchanged.
  */
 export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
-    const agent = String(params.get("agent") || "").trim().toLowerCase();
-    const seeAll = params.get("all") === "1";
+    const session = readSession(request);
+
+    const team = String(params.get("team") || "").trim().toLowerCase();
     const search = String(params.get("search") || "").trim();
+    const archived = params.get("archived") === "1";
     const limit = Math.min(Math.max(Number(params.get("limit") ?? 200), 1), 500);
+
+    const wantsSupport = team === SUPPORT_TEAM;
+
+    // ---- 1) Support line gate -------------------------------------------------
+    if (wantsSupport && !canReadSupport(session)) {
+      // Deliberately indistinguishable from "no conversations": don't confirm the
+      // line exists to someone probing for it.
+      return empty();
+    }
+
+    let agent = String(params.get("agent") || "").trim().toLowerCase();
+    let seeAll = params.get("all") === "1";
+    // Read-only "campaign monitor" role: sees the whole sales Call Center + Moderation
+    // pool (never self-scoped), but cannot send/mutate (enforced in the send routes).
+    let monitorMode = false;
+
+    // ---- 2) The session is authoritative when we have one ---------------------
+    if (session) {
+      const isMonitor =
+        String(session.ar || "").toLowerCase() === "monitor" ||
+        String(session.t || "").toLowerCase() === "campaign_monitor";
+      const isManager =
+        String(session.r || "").toLowerCase() === "admin" ||
+        String(session.r || "").toLowerCase() === "manager" ||
+        String(session.ar || "").toLowerCase() === "manager" ||
+        String(session.ar || "").toLowerCase() === "supervisor";
+
+      if (isMonitor) {
+        // Monitor: the pool view, never scoped to a single owner.
+        monitorMode = true;
+        seeAll = false;
+        agent = "";
+      } else if (isManager) {
+        // A manager may look at everything inside the scope they asked for.
+        seeAll = seeAll || !agent;
+      } else {
+        // Everyone else sees exactly their own conversations, whatever they asked.
+        seeAll = false;
+        agent = String(session.u || "").toLowerCase();
+      }
+    }
+
+    // Fail closed: a non-admin caller MUST identify itself, otherwise return
+    // nothing so one agent can never see conversations owned by another.
+    if (!seeAll && !agent && !monitorMode) return empty();
 
     const supabase = getSupabaseAdmin();
     if (!supabase) {
@@ -48,35 +119,162 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 1) Base conversation list.
-    let convQuery = supabase
-      .from("whatsapp_conversations")
-      .select("customer_phone, last_message, last_message_at, unread_count, status, updated_at")
-      .order("last_message_at", { ascending: false })
-      .limit(limit);
-
-    if (search) {
-      convQuery = convQuery.ilike("customer_phone", `%${search.replace(/\D/g, "")}%`);
+    // ---- 2b) Owner pre-scope --------------------------------------------------
+    // For a per-agent view we MUST constrain the conversation query to that agent's
+    // own numbers BEFORE the limit is applied. Otherwise the query fetches the top-N
+    // most-recent conversations across the whole company first (birdie alone adds
+    // hundreds a day) and only then filters by owner — so an agent whose newest chat
+    // is a little older (e.g. sanad, whose inbound paused) can fall outside the
+    // window and see an EMPTY inbox, and the result even flips with the limit value
+    // because ties/NULLs order non-deterministically. Numbers are stored in the same
+    // raw digit form in both tables, so an `.in()` matches exactly.
+    let ownedPhones: string[] | null = null;
+    if (!seeAll && agent && !wantsSupport) {
+      const { data: ownedRows } = await supabase
+        .from("customer_owners")
+        .select("customer_phone")
+        .eq("owner_username", agent);
+      ownedPhones = Array.from(
+        new Set((ownedRows || []).map((r) => String((r as { customer_phone: string }).customer_phone || "")).filter(Boolean)),
+      );
+      // The agent owns nothing → nothing to show. Return early so we never fall back
+      // to the unscoped firehose.
+      if (!ownedPhones.length) return empty();
     }
 
-    const { data: convRows, error: convError } = await convQuery;
-    if (convError) {
-      return NextResponse.json({ ok: false, error: convError.message, conversations: [] }, { status: 500 });
+    // Campaign monitor: pre-scope to EVERY number owned by the sales Call Center
+    // (birdie/melsya) + Moderation pool (managers excluded), for the same reason as
+    // the per-agent case — otherwise the global top-N window hides the pool's chats.
+    if (monitorMode) {
+      const { data: pool } = await supabase
+        .from("call_center_agents")
+        .select("username, team, brand, role, status")
+        .in("team", ["moderation", "call_center"]);
+      const eligibleUsernames = (pool || [])
+        .filter((a) => {
+          const role = String((a as { role?: string }).role || "").toLowerCase();
+          const status = String((a as { status?: string }).status || "active").toLowerCase();
+          if (role === "manager" || status === "inactive") return false;
+          if ((a as { team?: string }).team === "call_center") {
+            return ["birdie", "melsya"].includes(String((a as { brand?: string }).brand || "").toLowerCase());
+          }
+          return (a as { team?: string }).team === "moderation";
+        })
+        .map((a) => String((a as { username: string }).username || "").toLowerCase())
+        .filter(Boolean);
+      if (!eligibleUsernames.length) return empty();
+      const { data: owned } = await supabase
+        .from("customer_owners")
+        .select("customer_phone")
+        .in("owner_username", eligibleUsernames);
+      ownedPhones = Array.from(
+        new Set((owned || []).map((r) => String((r as { customer_phone: string }).customer_phone || "")).filter(Boolean)),
+      );
+      if (!ownedPhones.length) return empty();
+    }
+
+    // ---- 3) Base conversation list, scoped by NUMBER --------------------------
+    // Applies the shared filters (support line, archived, search, ordering, limit)
+    // to a query; `phoneChunk`, when given, restricts the query to that batch of the
+    // agent's own numbers.
+    const buildQuery = (phoneChunk?: string[]) => {
+      let q = supabase
+        .from("whatsapp_conversations")
+        .select(
+          "customer_phone, customer_name, last_message, last_message_at, unread_count, status, updated_at, instance, is_group",
+        )
+        .order("last_message_at", { ascending: false })
+        .limit(limit);
+
+      if (phoneChunk) q = q.in("customer_phone", phoneChunk);
+
+      if (wantsSupport) {
+        q = q.eq("instance", SUPPORT_INSTANCE);
+      } else {
+        // Every non-support view excludes the support line. `neq` alone would drop
+        // legacy rows too (NULL <> 'birdie' is NULL, not true), so keep NULLs.
+        q = q.or(`instance.is.null,instance.neq.${SUPPORT_INSTANCE}`);
+      }
+
+      // Archived conversations stay out of the working inbox. This is what keeps the
+      // imported history usable: WhatsApp addressed most of it by an opaque privacy
+      // id with no phone and no name, so surfacing all of it would bury the ~90
+      // conversations an agent can actually act on under ~1,200 anonymous ones.
+      // They remain fully stored and reachable with ?archived=1 or by search.
+      if (!archived && !search) {
+        q = q.neq("status", "archived");
+      }
+
+      if (search) {
+        q = q.ilike("customer_phone", `%${search.replace(/\D/g, "")}%`);
+      }
+      return q;
+    };
+
+    type ConvRow = {
+      customer_phone: string;
+      customer_name: string | null;
+      last_message: string | null;
+      last_message_at: string | null;
+      unread_count: number | null;
+      status: string | null;
+      updated_at: string | null;
+      instance: string | null;
+      is_group: boolean | null;
+    };
+    let convRows: ConvRow[] = [];
+    if (ownedPhones) {
+      // Restrict to the agent's own numbers at the DB level (see 2b). A large book
+      // (some agents own hundreds of numbers) would overflow a single .in() URL, so
+      // batch it, then merge/sort/limit client-side to get the true most-recent page.
+      const CHUNK = 120;
+      const chunks: string[][] = [];
+      for (let i = 0; i < ownedPhones.length; i += CHUNK) chunks.push(ownedPhones.slice(i, i + CHUNK));
+      const results = await Promise.all(chunks.map((c) => buildQuery(c)));
+      for (const { data, error } of results) {
+        if (error) {
+          return NextResponse.json({ ok: false, error: error.message, conversations: [] }, { status: 500 });
+        }
+        if (data) convRows.push(...(data as ConvRow[]));
+      }
+      convRows.sort((a, b) => {
+        const ta = a.last_message_at || a.updated_at || "";
+        const tb = b.last_message_at || b.updated_at || "";
+        return tb.localeCompare(ta);
+      });
+      convRows = convRows.slice(0, limit);
+    } else {
+      const { data, error: convError } = await buildQuery();
+      if (convError) {
+        return NextResponse.json({ ok: false, error: convError.message, conversations: [] }, { status: 500 });
+      }
+      convRows = (data as ConvRow[]) || [];
     }
 
     const phones = Array.from(
       new Set((convRows || []).map((r) => normalizeWhatsAppPhone(String(r.customer_phone || ""))).filter(Boolean)),
     );
 
-    // 2) Ownership map.
+    // ---- 4) Ownership map -----------------------------------------------------
     const ownerMap = new Map<
       string,
-      { owner_username: string | null; owner_name: string | null; line_brand: string | null; customer_name: string | null }
+      {
+        owner_username: string | null;
+        owner_name: string | null;
+        line_brand: string | null;
+        customer_name: string | null;
+        hot_lead: boolean;
+        source_campaign: string | null;
+        source_platform: string | null;
+        source_referral: Record<string, unknown> | null;
+      }
     >();
     if (phones.length) {
       const { data: owners } = await supabase
         .from("customer_owners")
-        .select("customer_phone, owner_username, owner_name, line_brand, customer_name")
+        .select(
+          "customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign, source_platform, source_referral",
+        )
         .in("customer_phone", phones);
       for (const o of owners || []) {
         ownerMap.set(normalizeWhatsAppPhone(String(o.customer_phone || "")), {
@@ -84,17 +282,47 @@ export async function GET(request: NextRequest) {
           owner_name: o.owner_name ?? null,
           line_brand: o.line_brand ?? null,
           customer_name: o.customer_name ?? null,
+          hot_lead: Boolean((o as { hot_lead?: boolean }).hot_lead),
+          source_campaign: (o as { source_campaign?: string }).source_campaign ?? null,
+          source_platform: (o as { source_platform?: string }).source_platform ?? null,
+          source_referral: (o as { source_referral?: Record<string, unknown> }).source_referral ?? null,
         });
       }
     }
 
-    // 3) Merge + isolate.
+    // ---- 4b) Live locks (who is viewing what right now) -----------------------
+    const lockMap = new Map<string, { by: string; byName: string | null }>();
+    if (locksEnabled() && phones.length) {
+      const fresh = new Date(Date.now() - 45 * 1000).toISOString();
+      // Tolerate the locks table not existing yet (migration not run) — locks are
+      // a live convenience, never a reason to fail loading the inbox.
+      const { data: locks } = await supabase
+        .from("whatsapp_conversation_locks")
+        .select("customer_phone, locked_by, locked_by_name, heartbeat_at")
+        .in("customer_phone", phones)
+        .gt("heartbeat_at", fresh);
+      for (const l of locks || []) {
+        lockMap.set(normalizeWhatsAppPhone(String(l.customer_phone || "")), {
+          by: String(l.locked_by || ""),
+          byName: (l.locked_by_name as string) ?? null,
+        });
+      }
+    }
+
+    // ---- 5) Merge + isolate ---------------------------------------------------
     let conversations: InboxConversation[] = (convRows || []).map((r) => {
       const phone = normalizeWhatsAppPhone(String(r.customer_phone || ""));
       const owner = ownerMap.get(phone);
+      const held = lockMap.get(phone);
       return {
         phone,
-        customer_name: owner?.customer_name ?? null,
+        locked_by: held?.by ?? null,
+        locked_by_name: held?.byName ?? null,
+        // Prefer the name the owning agent saved; fall back to the name WhatsApp
+        // itself reported. That fallback is what identifies imported history:
+        // WhatsApp now addresses many chats by a privacy id instead of a phone
+        // number, so the display name is all we have to show the agent.
+        customer_name: owner?.customer_name ?? (r.customer_name as string) ?? null,
         last_message: String(r.last_message || ""),
         last_message_at: r.last_message_at || r.updated_at || null,
         unread_count: Number(r.unread_count || 0),
@@ -102,11 +330,48 @@ export async function GET(request: NextRequest) {
         owner_username: owner?.owner_username ?? null,
         owner_name: owner?.owner_name ?? null,
         line_brand: owner?.line_brand ?? null,
+        instance: (r.instance as string) ?? null,
+        is_group: Boolean(r.is_group),
+        hot_lead: owner?.hot_lead ?? false,
+        source_campaign: owner?.source_campaign ?? null,
+        source_platform: owner?.source_platform ?? null,
+        source_referral: owner?.source_referral ?? null,
       };
     });
 
-    if (!seeAll && agent) {
+    // Support runs as a SHARED QUEUE: every support agent sees every support
+    // conversation, because inbound support chats arrive unassigned and an
+    // owner-only filter would leave the whole team staring at an empty inbox.
+    // The sales inboxes keep their per-owner isolation.
+    if (!seeAll && agent && !wantsSupport) {
       conversations = conversations.filter((c) => (c.owner_username || "").toLowerCase() === agent);
+    }
+
+    // Team scoping: restrict to conversations owned by agents in this team (used by
+    // the Moderation and Support workspaces so their managers only see their own).
+    // Support is already scoped by number above, and its conversations may still be
+    // unassigned — so it must NOT be narrowed to owned-only here.
+    if (team === "call_center" || team === "moderation") {
+      const { data: teamAgents } = await supabase
+        .from("call_center_agents")
+        .select("username")
+        .eq("team", team);
+      const teamUsernames = new Set(
+        (teamAgents || []).map((a) => String((a as { username: string }).username || "").toLowerCase()),
+      );
+      if (team === "call_center") {
+        // The Call Center manager also needs UNASSIGNED numbers, to hand them to an
+        // agent — so keep team-owned OR unassigned (support numbers were filtered
+        // out above; moderation-owned stay excluded, since they're another team).
+        conversations = conversations.filter((c) => {
+          const owner = (c.owner_username || "").toLowerCase();
+          return !owner || teamUsernames.has(owner);
+        });
+      } else {
+        conversations = conversations.filter((c) =>
+          teamUsernames.has((c.owner_username || "").toLowerCase()),
+        );
+      }
     }
 
     return NextResponse.json({ ok: true, conversations, count: conversations.length });

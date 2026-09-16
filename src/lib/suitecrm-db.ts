@@ -394,6 +394,67 @@ export type CallCenterRevenueRow = {
   deals: number;
 };
 
+export type ModerationSaleRow = {
+  assignedUserId: string;
+  product: string;
+  amount: number;
+  deals: number;
+};
+
+/**
+ * Closed-Won opportunities tagged as Moderation, grouped by agent + product.
+ * The product is taken from the opportunity name's leading "Product — ..." part.
+ */
+export async function fetchModerationSales(
+  period: "today" | "month" | "all" = "all",
+): Promise<ModerationSaleRow[]> {
+  const columns = await getTableColumns("opportunities");
+  if (!columns.has("sales_stage") || !columns.has("amount") || !columns.has("assigned_user_id")) {
+    return [];
+  }
+
+  const whereParts = [
+    `${quoteIdentifier("sales_stage")} = 'Closed Won'`,
+    `${quoteIdentifier("lead_source")} = 'Moderation'`,
+  ];
+  if (columns.has("deleted")) whereParts.push(`${quoteIdentifier("deleted")} = 0`);
+  if (period !== "all" && columns.has("date_closed")) {
+    whereParts.push(
+      period === "today"
+        ? `${quoteIdentifier("date_closed")} = CURDATE()`
+        : `${quoteIdentifier("date_closed")} >= DATE_FORMAT(CURDATE(), '%Y-%m-01')`,
+    );
+  }
+
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `
+      select ${quoteIdentifier("assigned_user_id")} as assigned_user_id,
+             ${quoteIdentifier("name")} as name,
+             ${quoteIdentifier("amount")} as amount
+      from ${quoteIdentifier("opportunities")}
+      where ${whereParts.join(" and ")}
+    `,
+  );
+
+  // Aggregate by agent + product (product = the part before " — " in the name).
+  const map = new Map<string, ModerationSaleRow>();
+  for (const row of rows) {
+    const assignedUserId = String(row.assigned_user_id || "");
+    const rawName = String(row.name || "");
+    const product = (rawName.split(" — ")[0] || "غير محدد").trim();
+    const amount = Number(row.amount || 0);
+    const key = `${assignedUserId}::${product}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.amount += amount;
+      existing.deals += 1;
+    } else {
+      map.set(key, { assignedUserId, product, amount, deals: 1 });
+    }
+  }
+  return [...map.values()];
+}
+
 /**
  * Sum of Closed-Won opportunity amounts grouped by assigned agent —
  * the real money the call center brought in. period: today | month | all.

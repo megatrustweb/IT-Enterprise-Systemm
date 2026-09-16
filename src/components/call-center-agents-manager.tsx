@@ -19,16 +19,22 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { deriveUsernameFromEmail } from "@/lib/agent-username";
+import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
 import { useLanguage } from "@/context/LanguageContext";
 
-type Brand = "sanad" | "birdie" | "uae";
+type Brand = "sanad" | "birdie" | "melsya" | "uae";
 type Role = "agent" | "supervisor" | "manager";
+type Team = "call_center" | "moderation" | "birdie_support";
+
+/** Teams that chat only — no calls, so no SIP extension to assign. */
+const CHAT_ONLY_TEAMS: Team[] = ["moderation", "birdie_support"];
 
 type AgentRecord = {
   username: string;
   display_name: string;
   email: string | null;
   brand: Brand | null;
+  team: Team | null;
   region: string | null;
   sip_extension: string | null;
   suitecrm_user_id: string | null;
@@ -57,6 +63,7 @@ function pickCompanyEmail(emails: unknown): string {
 const brandMeta: Record<Brand, { ar: string; en: string; flag: string; badge: string }> = {
   sanad: { ar: "سند - مصر", en: "Sanad - Egypt", flag: "🇪🇬", badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   birdie: { ar: "بيردي - السعودية", en: "Birdie - KSA", flag: "🇸🇦", badge: "border-sky-200 bg-sky-50 text-sky-700" },
+  melsya: { ar: "ميليسا", en: "Melsya", flag: "💜", badge: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700" },
   uae: { ar: "الإمارات", en: "UAE", flag: "🇦🇪", badge: "border-amber-200 bg-amber-50 text-amber-700" },
 };
 
@@ -76,11 +83,16 @@ export function CallCenterAgentsManager() {
   // Inline editing of each agent's SuiteCRM user id.
   const [crmIdDrafts, setCrmIdDrafts] = useState<Record<string, string>>({});
   const [savingCrmId, setSavingCrmId] = useState<string | null>(null);
+  // Inline editing of each agent's product line (brand).
+  const [savingBrand, setSavingBrand] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [brand, setBrand] = useState<Brand>("sanad");
+  const [team, setTeam] = useState<Team>("call_center");
   const [sipExtension, setSipExtension] = useState("");
+  const [products, setProducts] = useState<string[]>([]);
+  const [suggestingExt, setSuggestingExt] = useState(false);
   const [role, setRole] = useState<Role>("agent");
   const [departmentId, setDepartmentId] = useState<string>("");
 
@@ -91,6 +103,29 @@ export function CallCenterAgentsManager() {
   const [emailMatch, setEmailMatch] = useState<EmployeeMatch | null>(null);
 
   const previewUsername = useMemo(() => deriveUsernameFromEmail(email), [email]);
+
+  // Auto-suggest the next free SIP extension (manager needn't hunt for one).
+  const suggestExtension = useCallback(async () => {
+    setSuggestingExt(true);
+    try {
+      const r = await fetch("/api/call-center/next-extension");
+      const j = await r.json();
+      if (j.ok && j.extension) setSipExtension(String(j.extension));
+    } catch { /* ignore */ } finally { setSuggestingExt(false); }
+  }, []);
+  useEffect(() => {
+    if (!CHAT_ONLY_TEAMS.includes(team) && !sipExtension) void suggestExtension();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team]);
+
+  const PRODUCT_OPTIONS: Array<{ id: string; ar: string; en: string }> = [
+    { id: "birdie", ar: "بيردي", en: "Birdie" },
+    { id: "melsya", ar: "ميليسا", en: "Melsya" },
+    { id: "mismon", ar: "ميس مون", en: "Mismon" },
+    { id: "iboria", ar: "إيبوريا", en: "Iboria" },
+  ];
+  const toggleProduct = (id: string) =>
+    setProducts((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
   const mapEmployeeRow = useCallback(
     (row: { id: number | string; full_name?: string | null; username?: string | null; emails?: unknown }): EmployeeMatch => ({
@@ -160,13 +195,40 @@ export function CallCenterAgentsManager() {
     try {
       const res = await fetch("/api/call-center/agents");
       const json = await res.json();
-      if (json.ok) setAgents(json.agents || []);
+      // Birdie Tech Support AND Moderation are independent departments, managed
+      // from their own pages — never listed or edited from the call-center manager.
+      if (json.ok) setAgents((json.agents || []).filter((a: AgentRecord) => a.team !== "birdie_support" && a.team !== "moderation"));
     } catch {
       /* ignore */
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function handleChangeBrand(username: string, newBrand: Brand) {
+    setSavingBrand(username);
+    setError("");
+    try {
+      const res = await fetch("/api/call-center/agents", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, brand: newBrand }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.message || "Update failed");
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.username === username
+            ? { ...a, brand: newBrand, region: json.agent?.region ?? a.region }
+            : a,
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setSavingBrand(null);
+    }
+  }
 
   async function handleSaveCrmId(username: string) {
     const value = (crmIdDrafts[username] ?? "").trim();
@@ -219,7 +281,7 @@ export function CallCenterAgentsManager() {
       setError(t("الإيميل لازم يكون فيه رقم (مثلاً megatrust1234@gmail.com)", "Email must contain a number (e.g. megatrust1234@gmail.com)"));
       return;
     }
-    if (!sipExtension.trim()) {
+    if (!CHAT_ONLY_TEAMS.includes(team) && !sipExtension.trim()) {
       setError(t("اكتب رقم الـ extension", "Enter the SIP extension"));
       return;
     }
@@ -234,6 +296,8 @@ export function CallCenterAgentsManager() {
           email: email.trim(),
           username: selectedEmployee?.username || undefined,
           brand,
+          products,
+          team,
           sip_extension: sipExtension.trim(),
           role,
           department_id: departmentId || null,
@@ -248,9 +312,11 @@ export function CallCenterAgentsManager() {
       setFullName("");
       setEmail("");
       setSipExtension("");
+      setProducts([]);
       setSelectedEmployee(null);
       setEmailMatch(null);
       await loadAgents();
+      if (!CHAT_ONLY_TEAMS.includes(team)) void suggestExtension();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("خطأ غير متوقع", "Unexpected error"));
     } finally {
@@ -374,6 +440,29 @@ export function CallCenterAgentsManager() {
             </Field>
 
             <div className="grid grid-cols-2 gap-3">
+              <Field label={t("القسم / الفريق", "Team")}>
+                <select
+                  value={team}
+                  onChange={(e) => {
+                    const v = e.target.value as Team;
+                    setTeam(v);
+                    // Keep the department in sync with the team.
+                    if (v === "moderation") {
+                      const mod = departments.find((d) => /moderation|موديريشن/i.test(d.name));
+                      if (mod) setDepartmentId(String(mod.id));
+                    } else if (v === "birdie_support") {
+                      const sup = departments.find((d) => SUPPORT_DEPARTMENT_PATTERN.test(d.name));
+                      if (sup) setDepartmentId(String(sup.id));
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                >
+                  <option value="call_center">{t("📞 كول سنتر", "📞 Call Center")}</option>
+                  {/* Moderation and Birdie Tech Support are independent
+                      departments, each managed from its own page — not here. */}
+                </select>
+              </Field>
+
               <Field label={t("الدولة / الخط", "Country / Line")}>
                 <select
                   value={brand}
@@ -387,17 +476,42 @@ export function CallCenterAgentsManager() {
                   ))}
                 </select>
               </Field>
-
-              <Field label={t("رقم الـ Extension", "SIP extension")}>
-                <input
-                  value={sipExtension}
-                  onChange={(e) => setSipExtension(e.target.value.replace(/[^\d*#]/g, ""))}
-                  placeholder="1015"
-                  dir="ltr"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                />
-              </Field>
             </div>
+
+            {!CHAT_ONLY_TEAMS.includes(team) && (
+              <Field label={t("رقم الـ Extension (تلقائي)", "SIP extension (auto)")}>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={sipExtension}
+                    onChange={(e) => setSipExtension(e.target.value.replace(/[^\d*#]/g, ""))}
+                    placeholder="1015"
+                    dir="ltr"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
+                  />
+                  <button type="button" onClick={() => void suggestExtension()} disabled={suggestingExt}
+                    className="shrink-0 rounded-xl border border-violet-200 bg-white px-3 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-50 disabled:opacity-60">
+                    {suggestingExt ? "…" : t("اقترح فاضية", "Suggest free")}
+                  </button>
+                </div>
+              </Field>
+            )}
+
+            {/* Products the agent handles (multi-select) */}
+            {team === "call_center" && (
+              <Field label={t("المنتجات (ممكن أكتر من واحد)", "Products (multi)")}>
+                <div className="flex flex-wrap gap-2">
+                  {PRODUCT_OPTIONS.map((p) => {
+                    const on = products.includes(p.id);
+                    return (
+                      <button key={p.id} type="button" onClick={() => toggleProduct(p.id)}
+                        className={`rounded-xl border px-3 py-1.5 text-sm font-bold transition ${on ? "border-violet-400 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+                        {on ? "✓ " : ""}{t(p.ar, p.en)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("الدور", "Role")}>
@@ -415,7 +529,14 @@ export function CallCenterAgentsManager() {
               <Field label={t("القسم", "Department")}>
                 <select
                   value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setDepartmentId(id);
+                    // The department decides the team, mirroring the API.
+                    const dept = departments.find((d) => String(d.id) === id);
+                    if (dept && SUPPORT_DEPARTMENT_PATTERN.test(dept.name)) setTeam("birdie_support");
+                    else if (dept && /moderation|موديريشن/i.test(dept.name)) setTeam("moderation");
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
                 >
                   <option value="">{t("— اختر —", "— select —")}</option>
@@ -508,16 +629,39 @@ export function CallCenterAgentsManager() {
                 <tbody>
                   {agents.map((a) => (
                     <tr key={a.username} className="border-b border-slate-50">
-                      <td className="py-2.5 font-bold text-slate-800">{a.display_name}</td>
+                      <td className="py-2.5 font-bold text-slate-800">
+                        <span className="flex items-center gap-1.5">
+                          {a.display_name}
+                          {a.team === "moderation" && (
+                            <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-black text-violet-700">
+                              {t("موديريشن", "MODERATION")}
+                            </span>
+                          )}
+                          {a.team === "birdie_support" && (
+                            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black text-emerald-700">
+                              {t("دعم فني", "TECH SUPPORT")}
+                            </span>
+                          )}
+                        </span>
+                      </td>
                       <td className="py-2.5 font-mono text-xs text-slate-500">{a.username}</td>
                       <td className="py-2.5">
-                        {a.brand ? (
-                          <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${brandMeta[a.brand].badge}`}>
-                            {brandMeta[a.brand].flag} {t(brandMeta[a.brand].ar, brandMeta[a.brand].en)}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-300">—</span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={a.brand ?? ""}
+                            onChange={(e) => void handleChangeBrand(a.username, e.target.value as Brand)}
+                            disabled={savingBrand === a.username}
+                            title={t("غيّر خط الموظف (بيتحدّث في الداتا بيز ويتبعه رقم الواتس والاتصال)", "Change the agent's line (saved to DB; WhatsApp number & call routing follow)")}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 outline-none transition focus:border-violet-400 disabled:opacity-50"
+                          >
+                            <option value="" disabled>—</option>
+                            <option value="sanad">🇪🇬 {t("سند", "Sanad")}</option>
+                            <option value="birdie">🇸🇦 Birdie</option>
+                            <option value="melsya">💜 Melsya</option>
+                            <option value="uae">🇦🇪 {t("الإمارات", "UAE")}</option>
+                          </select>
+                          {savingBrand === a.username && <Loader2 className="h-3 w-3 animate-spin text-slate-400" />}
+                        </div>
                       </td>
                       <td className="py-2.5 font-mono text-xs text-slate-600">{a.sip_extension || "—"}</td>
                       <td className="py-2.5">

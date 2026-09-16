@@ -8,12 +8,25 @@ import {
 import {
   defaultAllowedPathsForRole,
   listAgents,
+  updateAgentAccess,
+  updateAgentBrand,
+  updateAgentStatus,
   updateAgentSuiteCrmId,
   upsertAgent,
   type AgentBrand,
   type AgentRegion,
   type AgentRole,
+  type AgentTeam,
+  type AgentStatus,
 } from "@/lib/call-center-agents-db";
+import { readSession } from "@/lib/session";
+import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
+import {
+  isPbxProvisioningEnabled,
+  provisionPbxExtension,
+  PBX_EXTENSION_SECRET,
+  type PbxProvisionResult,
+} from "@/lib/pbx-provision";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +43,7 @@ function getSupabaseAdmin(): SupabaseClient | null {
 const BRAND_TO_REGION: Record<AgentBrand, AgentRegion> = {
   sanad: "egypt",
   birdie: "ksa",
+  melsya: "ksa", // Melsya piggybacks on the Birdie/KSA backend for now
   uae: "uae",
 };
 
@@ -37,8 +51,9 @@ const BRAND_TO_REGION: Record<AgentBrand, AgentRegion> = {
 export async function GET(request: NextRequest) {
   try {
     const brand = request.nextUrl.searchParams.get("brand") as AgentBrand | null;
+    const team = request.nextUrl.searchParams.get("team") as AgentTeam | null;
     const activeOnly = request.nextUrl.searchParams.get("activeOnly") === "1";
-    const { data, error } = await listAgents({ brand: brand || null, activeOnly });
+    const { data, error } = await listAgents({ brand: brand || null, team: team || null, activeOnly });
     if (error) {
       return NextResponse.json({ ok: false, message: error.message, agents: [] }, { status: 502 });
     }
@@ -55,11 +70,92 @@ export async function PATCH(request: NextRequest) {
     const body = (await request.json()) as {
       username?: string;
       suitecrm_user_id?: string | null;
+      brand?: AgentBrand;
+      // Admin User-Management fields (admin-only):
+      status?: AgentStatus;
+      allowed_paths?: string[];
+      role?: AgentRole;
+      team?: AgentTeam;
+      display_name?: string;
+      sip_extension?: string | null;
+      password?: string;
     };
     const username = normalizeAgentUsername(body.username || "");
     if (!username) {
       return NextResponse.json({ ok: false, message: "username is required" }, { status: 400 });
     }
+
+    // Admin User-Management: changing access (status/permissions/role/team/name/ext)
+    // or resetting the password is restricted to the system owner (admin session).
+    const wantsPassword = typeof body.password === "string" && body.password.trim().length > 0;
+    const wantsAccessChange =
+      body.status !== undefined ||
+      body.allowed_paths !== undefined ||
+      body.role !== undefined ||
+      body.team !== undefined ||
+      body.display_name !== undefined ||
+      body.sip_extension !== undefined;
+    if (wantsAccessChange || wantsPassword) {
+      const session = readSession(request);
+      if (session?.r !== "admin") {
+        return NextResponse.json({ ok: false, message: "admin only" }, { status: 403 });
+      }
+
+      // Password reset (employees table).
+      if (wantsPassword) {
+        const supabase = getSupabaseAdmin();
+        if (!supabase) {
+          return NextResponse.json({ ok: false, message: "Supabase not configured" }, { status: 500 });
+        }
+        const { error: pwErr } = await supabase
+          .from("employees")
+          .update({ password: String(body.password).trim() })
+          .eq("username", username);
+        if (pwErr) {
+          return NextResponse.json({ ok: false, message: `Password reset failed: ${pwErr.message}` }, { status: 502 });
+        }
+        if (!wantsAccessChange) {
+          return NextResponse.json({ ok: true, passwordUpdated: true });
+        }
+      }
+      // A quick status-only flip has its own helper; otherwise patch all given fields.
+      const onlyStatus =
+        body.status !== undefined &&
+        body.allowed_paths === undefined &&
+        body.role === undefined &&
+        body.team === undefined &&
+        body.display_name === undefined &&
+        body.sip_extension === undefined &&
+        body.brand === undefined;
+      const { data, error } = onlyStatus
+        ? await updateAgentStatus(username, body.status as AgentStatus)
+        : await updateAgentAccess(username, {
+            status: body.status,
+            allowed_paths: body.allowed_paths,
+            role: body.role,
+            team: body.team,
+            brand: body.brand,
+            display_name: body.display_name,
+            sip_extension: body.sip_extension,
+          });
+      if (error) return NextResponse.json({ ok: false, message: error.message }, { status: 502 });
+      return NextResponse.json({ ok: true, agent: data });
+    }
+
+    // Move the agent to a different product line (brand). This also updates region +
+    // allowed paths so their WhatsApp number and call routing follow the new line.
+    if (body.brand) {
+      const valid: AgentBrand[] = ["sanad", "birdie", "melsya", "uae"];
+      if (!valid.includes(body.brand)) {
+        return NextResponse.json({ ok: false, message: "invalid brand" }, { status: 400 });
+      }
+      const { data, error } = await updateAgentBrand(username, body.brand);
+      if (error) {
+        return NextResponse.json({ ok: false, message: error.message }, { status: 502 });
+      }
+      return NextResponse.json({ ok: true, agent: data });
+    }
+
     const { data, error } = await updateAgentSuiteCrmId(username, body.suitecrm_user_id ?? null);
     if (error) {
       return NextResponse.json({ ok: false, message: error.message }, { status: 502 });
@@ -86,17 +182,24 @@ export async function POST(request: NextRequest) {
       email?: string;
       username?: string;
       brand?: AgentBrand;
+      products?: string[];
       region?: AgentRegion;
+      team?: AgentTeam;
       sip_extension?: string;
       role?: AgentRole;
       department_id?: number | string | null;
       suitecrm_user_id?: string | null;
       notes?: string | null;
+      password?: string;
+      allowed_paths?: string[];
     };
 
     const fullName = String(body.full_name || "").trim();
+    const customPassword = String(body.password || "").trim();
     const email = String(body.email || "").trim();
     const brand = body.brand;
+    let team: AgentTeam =
+      body.team === "moderation" || body.team === "birdie_support" ? body.team : "call_center";
     const region = body.region || (brand ? BRAND_TO_REGION[brand] : undefined);
     const sipExtension = String(body.sip_extension || "").trim();
     const role: AgentRole = body.role || "agent";
@@ -114,6 +217,23 @@ export async function POST(request: NextRequest) {
         { ok: false, message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" },
         { status: 500 },
       );
+    }
+
+    // The department decides the team: "Moderation" -> moderation, "Birdie
+    // Technical Support" -> birdie_support (which also grants the support inbox
+    // and nothing else, via defaultAllowedPathsForRole).
+    if (body.department_id) {
+      const { data: dept } = await supabase
+        .from("departments")
+        .select("name")
+        .eq("id", Number(body.department_id))
+        .maybeSingle();
+      const deptName = String(dept?.name || "");
+      if (dept && SUPPORT_DEPARTMENT_PATTERN.test(deptName)) {
+        team = "birdie_support";
+      } else if (dept && /moderation|موديريشن/i.test(deptName)) {
+        team = "moderation";
+      }
     }
 
     // ------------------------------------------------------------------
@@ -183,36 +303,56 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      const departmentId =
+      let departmentId =
         body.department_id === undefined || body.department_id === null || body.department_id === ""
           ? null
           : Number(body.department_id);
 
-      if (departmentId === null) {
-        loginSkippedReason =
-          "department_id was not provided, so the employees login row was not created. The agent record was still saved.";
-      } else {
-        const { data: inserted, error: insertError } = await supabase
-          .from("employees")
-          .insert({
-            full_name: fullName,
-            job_title: role === "manager" ? "Call Center Manager" : "Call Center Agent",
-            department_id: departmentId,
-            emails: email ? [{ type: "company", value: email }] : [],
-            phones: [],
-            whatsapps: [],
-            username: resolvedUsername,
-            password: DEFAULT_AGENT_PASSWORD,
-          })
-          .select("id")
-          .single();
+      // Register the new person in the HR directory (employees) even when no
+      // department was picked — this is what "type a new name -> save it into
+      // HR" needs. When possible we attach the matching Support/Moderation
+      // department (by name) so the HR list stays tidy; otherwise the row is
+      // created with a null department.
+      if (departmentId === null && (team === "birdie_support" || team === "moderation")) {
+        const namePattern = team === "birdie_support" ? SUPPORT_DEPARTMENT_PATTERN : /moderation|موديريشن/i;
+        const { data: depts } = await supabase.from("departments").select("id, name").limit(300);
+        const match = (depts || []).find((d) => namePattern.test(String((d as { name?: string }).name || "")));
+        if (match) departmentId = Number((match as { id: number | string }).id);
+      }
 
-        if (insertError) {
-          return NextResponse.json(
-            { ok: false, message: `Failed to create login: ${insertError.message}` },
-            { status: 502 },
-          );
-        }
+      const jobTitle =
+        team === "birdie_support"
+          ? role === "manager"
+            ? "Technical Support Manager"
+            : "Technical Support Agent"
+          : team === "moderation"
+            ? role === "manager"
+              ? "Moderation Manager"
+              : "Moderation Agent"
+            : role === "manager"
+              ? "Call Center Manager"
+              : "Call Center Agent";
+
+      const { data: inserted, error: insertError } = await supabase
+        .from("employees")
+        .insert({
+          full_name: fullName,
+          job_title: jobTitle,
+          department_id: departmentId,
+          emails: email ? [{ type: "company", value: email }] : [],
+          phones: [],
+          whatsapps: [],
+          username: resolvedUsername,
+          password: customPassword || DEFAULT_AGENT_PASSWORD,
+        })
+        .select("id")
+        .single();
+
+      if (insertError) {
+        // Don't fail the whole onboarding if HR insert is rejected (e.g. a
+        // NOT NULL department constraint) — the agent record is still created.
+        loginSkippedReason = `HR employee row was not created: ${insertError.message}`;
+      } else {
         loginCreated = true;
         employeeId = inserted?.id ? String(inserted.id) : null;
       }
@@ -235,10 +375,15 @@ export async function POST(request: NextRequest) {
       employee_id: employeeId,
       region: region ?? null,
       brand: brand ?? null,
+      products: Array.isArray(body.products) ? body.products.filter(Boolean).map(String) : [],
+      team,
       sip_extension: sipExtension || null,
       suitecrm_user_id: body.suitecrm_user_id ?? null,
       role,
-      allowed_paths: defaultAllowedPathsForRole(role),
+      allowed_paths:
+        Array.isArray(body.allowed_paths) && body.allowed_paths.length
+          ? body.allowed_paths.filter(Boolean).map(String)
+          : defaultAllowedPathsForRole(role, brand ?? null, team),
       notes: body.notes ?? null,
     });
 
@@ -249,13 +394,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ------------------------------------------------------------------
+    // 3) Auto-provision the SIP extension on the office FreePBX (no human
+    //    step): create a WebRTC PJSIP extension with the standard secret,
+    //    reload, and verify — so the agent can call the moment they log in.
+    //    Non-fatal: the agent is created regardless; we just report status.
+    // ------------------------------------------------------------------
+    let pbx: PbxProvisionResult | null = null;
+    if (sipExtension && isPbxProvisioningEnabled()) {
+      pbx = await provisionPbxExtension(sipExtension, displayName, PBX_EXTENSION_SECRET);
+    }
+
     return NextResponse.json({
       ok: true,
       agent,
+      pbx,
       credentials: {
         username: resolvedUsername,
-        password: DEFAULT_AGENT_PASSWORD,
+        password: existingEmployee ? "(unchanged)" : customPassword || DEFAULT_AGENT_PASSWORD,
         sip_extension: sipExtension || null,
+        sip_secret: sipExtension ? PBX_EXTENSION_SECRET : null,
       },
       displayName,
       loginCreated,
@@ -268,6 +426,46 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[API /api/call-center/agents POST]", message);
+    return NextResponse.json({ ok: false, message }, { status: 500 });
+  }
+}
+
+/**
+ * DELETE /api/call-center/agents  { username }  (admin-only)
+ * Permanently removes the user: the agent record (access) and the login (employees).
+ */
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = readSession(request);
+    if (session?.r !== "admin") {
+      return NextResponse.json({ ok: false, message: "admin only" }, { status: 403 });
+    }
+    const body = (await request.json().catch(() => null)) as { username?: string } | null;
+    const username = normalizeAgentUsername(body?.username || "");
+    if (!username) {
+      return NextResponse.json({ ok: false, message: "username is required" }, { status: 400 });
+    }
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, message: "Supabase not configured" }, { status: 500 });
+    }
+
+    // Remove the agent record first (this alone revokes all access).
+    const { error: agentErr } = await supabase.from("call_center_agents").delete().eq("username", username);
+    if (agentErr) {
+      return NextResponse.json({ ok: false, message: `Failed to delete agent: ${agentErr.message}` }, { status: 502 });
+    }
+    // Best-effort: also remove the login. If a FK constraint blocks it, the agent
+    // record is already gone (no access), so report partial success instead of failing.
+    const { error: empErr } = await supabase.from("employees").delete().eq("username", username);
+    return NextResponse.json({
+      ok: true,
+      deleted: username,
+      loginRemoved: !empErr,
+      loginNote: empErr ? `login row kept: ${empErr.message}` : null,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json({ ok: false, message }, { status: 500 });
   }
 }

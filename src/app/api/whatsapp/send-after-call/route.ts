@@ -42,6 +42,28 @@ export async function POST(req: Request) {
 
     const workspaceBrand = brand ? normalizeCallCenterBrand(brand) : null;
 
+    // ── After-call auto-message KILL SWITCH (ops decision 2026-08-09) ──
+    // The sales Call Center (birdie/melsya) and Sanad no longer send an automatic
+    // WhatsApp message after a call. This is the single central point every after-call
+    // send passes through, so gating here disables it for all their pages at once.
+    // Re-enable a brand by editing AFTER_CALL_AUTOMSG_DISABLED_BRANDS in .env
+    // (comma-separated) or setting it empty. Matches raw + normalized brand so
+    // "melsya" is covered whether or not it normalises to "birdie".
+    const disabledBrands = (process.env.AFTER_CALL_AUTOMSG_DISABLED_BRANDS ?? "birdie,melsya,sanad")
+      .split(",")
+      .map((b) => b.trim().toLowerCase())
+      .filter(Boolean);
+    const rawBrand = String(brand || "").toLowerCase();
+    const normBrand = String(workspaceBrand || "").toLowerCase();
+    if (disabledBrands.includes(rawBrand) || disabledBrands.includes(normBrand)) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: "after_call_automsg_disabled",
+        brand: workspaceBrand ?? rawBrand ?? null,
+      });
+    }
+
     const normalizedPhone = normalizePhone(phone);
     if (!normalizedPhone) {
       return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
@@ -53,7 +75,7 @@ export async function POST(req: Request) {
         : getPostCallWhatsAppMessage(message);
 
     // ── Prefer Evolution (the new system) ──
-    const evoInstance = await resolveSendInstance(workspaceBrand);
+    const evoInstance = await resolveSendInstance(workspaceBrand, normalizedPhone);
     if (evoInstance) {
       const rate = await checkSendAllowed(evoInstance);
       if (!rate.allowed && rate.reason === "daily_cap") {

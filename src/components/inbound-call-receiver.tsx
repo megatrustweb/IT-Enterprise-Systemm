@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Headphones, Loader2, PhoneCall, PhoneOff, RefreshCw, Save, X } from "lucide-react";
+import { Headphones, Loader2, Mic, MicOff, PhoneCall, PhoneForwarded, PhoneOff, RefreshCw, Save, Volume1, Volume2, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   getCallCenterBrandFromPathname,
@@ -90,22 +90,54 @@ const SIP_EXTENSION_BY_USERNAME: Record<string, string> = {
   m_3002: "6666",
   m_5000: M5000_EXTENSION,
   m_4058: "20",
-  m_748: "10010",
+  m_748: "90",
+  m_4065: "95", // رحمة — her own ext, converted to plain SIP (media_encryption=no) for the native softphone
   m_518: "518",
   m_4085: "10",
+  m_281: "50",
+  m_4010: "10004", // Karim — Birdie Technical Support (WebRTC)
+  m_3001: "10012", // Islam Ramadan — Support Manager (WebRTC)
+  // Birdie KSA call-center agents (from all-call-center-birdi roster).
+  m_1031: "30", // انجي عادل
+  m_1188: "40", // احمد علاء
+  m_1026: "70", // سماح عبد النعيم
+  m_4091: "80", // مازن عبد الفتاح
+  m_2040: "100", // روان شوقي
+  m_1170: "110", // هدير محمود
 };
+
+/** The call-center SIP extension mapped to a username, or null if the user has none. */
+export function sipExtensionForUsername(username: string | null | undefined): string | null {
+  const u = String(username || "").toLowerCase().trim();
+  return (u && SIP_EXTENSION_BY_USERNAME[u]) || null;
+}
 
 const SIP_SECRET_BY_EXTENSION: Record<string, string> = {
   "102": process.env.NEXT_PUBLIC_SIP_SECRET_102 || process.env.NEXT_PUBLIC_SIP_SECRET || "WebRTC@Password2026",
   "4444": process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
   "6666": process.env.NEXT_PUBLIC_SIP_SECRET_6666 || "1234567890",
-  "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || process.env.NEXT_PUBLIC_SIP_SECRET_4444 || "1234567890",
+  "10004": process.env.NEXT_PUBLIC_SIP_SECRET_10004 || "1234567890",
+  "10012": process.env.NEXT_PUBLIC_SIP_SECRET_10012 || "1234567890",
   "10009": process.env.NEXT_PUBLIC_SIP_SECRET_10009 || "Ea5608300Ea@",
   "10010": process.env.NEXT_PUBLIC_SIP_SECRET_10010 || "Ea5608300Ea@",
   "518": process.env.NEXT_PUBLIC_SIP_SECRET_518 || "1234567890",
   "10": process.env.NEXT_PUBLIC_SIP_SECRET_10 || "1234567890",
   "20": process.env.NEXT_PUBLIC_SIP_SECRET_20 || "1234567890",
+  "50": process.env.NEXT_PUBLIC_SIP_SECRET_50 || "1234567890",
   "60": process.env.NEXT_PUBLIC_SIP_SECRET_60 || "1234567890",
+  "90": process.env.NEXT_PUBLIC_SIP_SECRET_90 || "1234567890",
+  "95": process.env.NEXT_PUBLIC_SIP_SECRET_95 || "1234567890",
+  "101010": process.env.NEXT_PUBLIC_SIP_SECRET_101010 || "1234567890", // رحمة (Zoiper ext)
+  // Birdie KSA call-center agents (ext 70/100/110 newly provisioned with the
+  // standard secret; 30/40/80 pre-existing on the PBX with the same standard).
+  "30": process.env.NEXT_PUBLIC_SIP_SECRET_30 || "1234567890",
+  "40": process.env.NEXT_PUBLIC_SIP_SECRET_40 || "1234567890",
+  "70": process.env.NEXT_PUBLIC_SIP_SECRET_70 || "1234567890",
+  "80": process.env.NEXT_PUBLIC_SIP_SECRET_80 || "1234567890",
+  "100": process.env.NEXT_PUBLIC_SIP_SECRET_100 || "1234567890",
+  "110": process.env.NEXT_PUBLIC_SIP_SECRET_110 || "1234567890",
+  // Birdie Tech-Support agent (Atef m_242), provisioned from the system.
+  "170": process.env.NEXT_PUBLIC_SIP_SECRET_170 || "1234567890",
 };
 
 function getMappedExtensionFromUsername() {
@@ -156,12 +188,19 @@ function getStoredExtension() {
 }
 
 function getAuthorizationPassword(extension: string) {
-  return SIP_SECRET_BY_EXTENSION[extension] || defaultConfig.password;
+  // Any extension not explicitly mapped is one PROVISIONED FROM THE SYSTEM, which
+  // always gets the standard secret (PBX_EXT_SECRET = "1234567890"). Falling back to
+  // that — instead of the 102 default — makes every newly-created extension register
+  // without editing this map. Mapped extensions are unchanged.
+  return SIP_SECRET_BY_EXTENSION[extension] || "1234567890";
 }
 
 function normalizeDialNumberForEgypt(input: string): string {
   const digits = String(input || "").replace(/\D/g, "");
   if (!digits) return "";
+  // A number already prefixed for a gateway route ("00…", e.g. the KSA support
+  // gateway 005XXXXXXXX) is final — never re-map its leading 0 to a "2".
+  if (digits.startsWith("00")) return digits;
   if (digits.startsWith("2")) return digits;
   if (digits.startsWith("0")) return `2${digits.slice(1)}`;
   return digits;
@@ -306,6 +345,32 @@ let activeUiHandlers:
     }
   | null = null;
 
+// Native softphone bridge exposed by the Mega System desktop app (Electron +
+// bundled PJSIP). When present, calling routes through native SIP/RTP (Zoiper-grade
+// audio) instead of browser WebRTC — the whole SIP.js path below is skipped. Browser
+// agents never have this object, so their behavior is completely unchanged.
+type NativePhoneEvent =
+  | { type: "reg"; status: "registering" | "registered" | "failed" | "unregistered"; extension?: string }
+  | { type: "incoming"; number: string; name: string }
+  | { type: "callstate"; state: "dialing" | "ringing" | "active" | "ended"; number?: string };
+
+type NativePhoneApi = {
+  available: () => Promise<boolean>;
+  status: () => Promise<{ reg: string; ext: string | null; inCall: boolean }>;
+  register: (ext: string, password: string, domain: string) => Promise<void>;
+  dial: (number: string, domain?: string) => Promise<void>;
+  answer: () => Promise<void>;
+  hangup: () => Promise<void>;
+  mute: (on: boolean) => Promise<void>;
+  stop: () => Promise<void>;
+  onEvent: (cb: (e: NativePhoneEvent) => void) => () => void;
+};
+
+function getNativePhone(): NativePhoneApi | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { megaDesktop?: { phone?: NativePhoneApi } }).megaDesktop?.phone;
+}
+
 type InboundCallReceiverProps = {
   showPanel?: boolean;
   incomingEnabled?: boolean;
@@ -337,12 +402,23 @@ export function InboundCallReceiver({
   const [showEnableAudioButton, setShowEnableAudioButton] = useState(false);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [isConnectingCall, setIsConnectingCall] = useState(false);
+  const [isMicMuted, setIsMicMuted] = useState(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(false);
+  const [speakerSupported, setSpeakerSupported] = useState(false);
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
+  // Hand the LIVE call over to Technical Support (blind-transfer to ring group 9999).
+  const [transferringCall, setTransferringCall] = useState(false);
+  const [transferMsg, setTransferMsg] = useState("");
+  const loudspeakerCtxRef = useRef<{ ctx: AudioContext; src: MediaStreamAudioSourceNode } | null>(null);
 
   const sipModuleRef = useRef<SipModule | null>(null);
   const userAgentRef = useRef<unknown>(null);
   const registererRef = useRef<unknown>(null);
   const incomingCallRef = useRef<SipInvitation | null>(null);
   const currentSessionRef = useRef<SipInvitation | null>(null);
+  // Native-softphone call bookkeeping (no SIP.js session object exists in that mode).
+  const nativeCallActiveRef = useRef(false);
+  const nativeCallerRef = useRef<CallerInfo>({ name: "", ext: "" });
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const mediaBindIntervalRef = useRef<number | null>(null);
@@ -905,6 +981,19 @@ export function InboundCallReceiver({
     setMediaDiagnostics(emptyMediaDiagnostics);
     setShowEnableAudioButton(false);
     setNeedsAudioUnlock(false);
+    setIsMicMuted(false);
+    setIsSpeakerOn(false);
+    // Tear down the loudspeaker (Web Audio) route and unmute the audio element.
+    if (loudspeakerCtxRef.current) {
+      try {
+        loudspeakerCtxRef.current.src.disconnect();
+        void loudspeakerCtxRef.current.ctx.close().catch(() => undefined);
+      } catch {
+        /* ignore */
+      }
+      loudspeakerCtxRef.current = null;
+    }
+    if (remoteAudioRef.current) remoteAudioRef.current.muted = false;
     setCallDuration(0);
     setCallDirection("inbound");
     callDirectionRef.current = "inbound";
@@ -994,6 +1083,20 @@ export function InboundCallReceiver({
 
     if (!authorizationPassword) {
       setCallStatus(`Registration blocked: missing SIP secret for extension ${effectiveExtension}.`);
+      return;
+    }
+
+    // Desktop app: register via the native PJSIP softphone (SIP/UDP to the PBX over
+    // the LAN/VPN) instead of the browser WebSocket. Reuses the same extension+secret.
+    const nativePhone = getNativePhone();
+    if (nativePhone) {
+      setExtension(effectiveExtension);
+      registeredExtensionRef.current = effectiveExtension;
+      window.localStorage.setItem("ops_matrix_sip_extension", effectiveExtension);
+      window.localStorage.setItem("it_webrtc_inbound_extension", effectiveExtension);
+      void nativePhone.register(effectiveExtension, authorizationPassword, connectionConfig.domain);
+      // Optimistic — the native "reg" event refines this (and downgrades on failure).
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
       return;
     }
 
@@ -1203,6 +1306,14 @@ export function InboundCallReceiver({
     void registerAgent(storedExtension);
 
     const handleSipLogout = () => {
+      // Desktop softphone: fully stop pjsua so the NEXT agent doesn't inherit this
+      // agent's extension (a killed session must NOT keep registering the old line).
+      const np = getNativePhone();
+      if (np) {
+        nativeCallActiveRef.current = false;
+        void np.stop();
+      }
+      registeredExtensionRef.current = null;
       void cleanupSip({ fullStop: true });
     };
 
@@ -1242,6 +1353,29 @@ export function InboundCallReceiver({
         ? normalizeDialNumberForBirdie(originalTarget)
         : normalizeDialNumberForEgypt(originalTarget);
       if (!targetExtension) return;
+
+      // Desktop app: dial through the native softphone. pjsua owns the audio (incl.
+      // real ringback), so no browser mic/ringtone here. Call state comes back via
+      // the native "callstate" events (see the native effect below).
+      const nativeDial = getNativePhone();
+      if (nativeDial) {
+        const caller = { name: detail.name || `Extension ${targetExtension}`, ext: targetExtension };
+        nativeCallerRef.current = caller;
+        nativeCallActiveRef.current = true;
+        incomingCallRef.current = null;
+        setIncomingCall(null);
+        setHasActiveSession(true);
+        setCallDirection("outbound");
+        callDirectionRef.current = "outbound";
+        setCallDuration(0);
+        setCallerInfo(caller);
+        setNextCallState("ringing");
+        setCallStatus(`Calling ${targetExtension}...`);
+        emitOutboundCallState({ state: "Calling", name: caller.name, ext: targetExtension, message: `Calling ${targetExtension}...` });
+        void nativeDial.dial(targetExtension);
+        emitOutboundCallState({ state: "Ringing", name: caller.name, ext: targetExtension, message: `Ringing ${targetExtension}...` });
+        return;
+      }
 
       try {
         if (currentSessionRef.current) {
@@ -1456,6 +1590,16 @@ export function InboundCallReceiver({
   };
 
   const handleAnswer = async () => {
+    // Native softphone: answer via pjsua; the "callstate: active" event finishes the UI.
+    const nativeAns = getNativePhone();
+    if (nativeAns && nativeCallActiveRef.current) {
+      stopRingtone();
+      setIsConnectingCall(true);
+      setCallStatus("Answering...");
+      void nativeAns.answer();
+      return;
+    }
+
     const session = currentSessionRef.current;
     if (!session) return;
 
@@ -1488,6 +1632,20 @@ export function InboundCallReceiver({
   };
 
   const handleReject = async () => {
+    // Native softphone: reject via pjsua AND reset the UI immediately.
+    const nativeRej = getNativePhone();
+    if (nativeRej && nativeCallActiveRef.current) {
+      stopRingtone();
+      const caller = nativeCallerRef.current;
+      void nativeRej.hangup();
+      nativeCallActiveRef.current = false;
+      emitInboundCallEvent({ phase: "rejected", callerName: caller.name, callerExt: caller.ext });
+      setNextCallState("idle");
+      resetCallUi({ force: true });
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+      return;
+    }
+
     if (!currentSessionRef.current) return;
 
     const caller = callerInfo;
@@ -1510,7 +1668,56 @@ export function InboundCallReceiver({
     }
   };
 
+  // Blind-transfer the customer to the Technical Support ring group. The server
+  // locates the agent's live channel by their SIP extension, moves the customer
+  // there, and the agent drops out — the customer keeps talking.
+  const handleTransferToSupport = async () => {
+    if (transferringCall) return;
+    setTransferringCall(true);
+    setTransferMsg("");
+    try {
+      const r = await fetch("/api/calls/transfer-to-support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ extension: registeredExtensionRef.current || extension }),
+      });
+      const j = await r.json();
+      setTransferMsg(j.ok ? "✅ تم تحويل المكالمة للدعم الفني" : j.message || "تعذّر التحويل");
+    } catch {
+      setTransferMsg("تعذّر التحويل");
+    } finally {
+      setTransferringCall(false);
+      window.setTimeout(() => setTransferMsg(""), 6000);
+    }
+  };
+
   const handleHangup = async () => {
+    // Native softphone: hang up via pjsua AND reset the UI immediately (don't wait for
+    // pjsua's async DISCONNECTED event — the button must always close the call).
+    const nativeHang = getNativePhone();
+    if (nativeHang && nativeCallActiveRef.current) {
+      const wasActive = callStateRef.current === "active";
+      const dir = callDirectionRef.current;
+      const c = nativeCallerRef.current;
+      stopRingtone();
+      void nativeHang.hangup();
+      nativeCallActiveRef.current = false;
+      if (dir === "inbound") {
+        emitInboundCallEvent({ phase: wasActive ? "ended" : "rejected", callerName: c.name, callerExt: c.ext });
+      } else {
+        emitOutboundCallState({
+          state: wasActive ? "Ended" : "Failed",
+          name: c.name,
+          ext: c.ext,
+          message: wasActive ? "تم إنهاء المكالمة" : "تم الإلغاء",
+        });
+      }
+      setNextCallState("idle");
+      resetCallUi({ force: true });
+      setCallStatus(`Registered & Waiting for Calls (Ring Group ${defaultConfig.ringGroup})...`);
+      return;
+    }
+
     const session = currentSessionRef.current;
     const currentCallState = callStateRef.current;
     const direction = callDirectionRef.current;
@@ -1569,6 +1776,86 @@ export function InboundCallReceiver({
   bindSessionMediaRef.current = bindSessionMedia;
   playRemoteAudioRef.current = playRemoteAudioFromPeerConnection;
 
+  // Native softphone (desktop app): translate pjsua call events into the same UI
+  // state + ops:sip-* events the WebRTC path emits, so every consumer works unchanged.
+  useEffect(() => {
+    const np = getNativePhone();
+    if (!np) return;
+    const ringGroup = defaultConfig.ringGroup;
+    const off = np.onEvent((e) => {
+      if (e.type === "reg") {
+        if (e.status === "registered") {
+          setCallStatus(`Registered & Waiting for Calls (Ring Group ${ringGroup})...`);
+        } else if (e.status === "failed") {
+          setCallStatus("Registration failed (native softphone) — check the extension secret / VPN.");
+        } else if (e.status === "unregistered") {
+          setCallStatus("Softphone disconnected.");
+        }
+        return;
+      }
+      if (e.type === "incoming") {
+        if (!incomingEnabledRef.current) {
+          void np.hangup();
+          return;
+        }
+        const caller: CallerInfo = {
+          name: e.name || e.number || "Unknown Caller",
+          ext: e.number || "Unknown",
+        };
+        nativeCallerRef.current = caller;
+        nativeCallActiveRef.current = true;
+        setCallDirection("inbound");
+        callDirectionRef.current = "inbound";
+        setCallerInfo(caller);
+        setHasActiveSession(true);
+        setNextCallState("ringing");
+        setCallStatus("Incoming call...");
+        emitInboundCallEvent({ phase: "ringing", callerName: caller.name, callerExt: caller.ext });
+        return;
+      }
+      if (e.type === "callstate") {
+        const caller = nativeCallerRef.current;
+        const direction = callDirectionRef.current;
+        if (e.state === "active") {
+          clearOutboundDialTimeout();
+          stopRingtone();
+          setIsConnectingCall(false);
+          setNextCallState("active");
+          startCallTimer();
+          if (direction === "outbound") {
+            setCallStatus("Outbound Call Connected");
+            emitOutboundCallState({ state: "Connected", name: caller.name, ext: caller.ext, message: "Connected" });
+          } else {
+            setCallStatus("In Call (Active)");
+            emitInboundCallEvent({ phase: "active", callerName: caller.name, callerExt: caller.ext });
+          }
+        } else if (e.state === "ended") {
+          const wasActive = callStateRef.current === "active";
+          stopRingtone();
+          if (direction === "inbound") {
+            emitInboundCallEvent({
+              phase: wasActive ? "ended" : "rejected",
+              callerName: caller.name,
+              callerExt: caller.ext,
+            });
+          } else {
+            emitOutboundCallState({
+              state: wasActive ? "Ended" : "Failed",
+              name: caller.name,
+              ext: caller.ext,
+              message: wasActive ? "تم إنهاء المكالمة" : "تعذّر الاتصال",
+            });
+          }
+          nativeCallActiveRef.current = false;
+          resetCallUi({ force: true });
+          setCallStatus(`Registered & Waiting for Calls (Ring Group ${ringGroup})...`);
+        }
+      }
+    });
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleEnableAudio = async () => {
     const audio = remoteAudioRef.current;
     if (!audio) return;
@@ -1595,6 +1882,119 @@ export function InboundCallReceiver({
     void handleHangup();
   };
 
+  // Mute / unmute the agent's mic mid-call (the customer won't hear while muted).
+  const toggleMic = () => {
+    const nextMuted = !isMicMuted;
+    // Native softphone: mute at pjsua (drops the mic capture level to 0).
+    const np = getNativePhone();
+    if (np) {
+      void np.mute(nextMuted);
+      setIsMicMuted(nextMuted);
+      return;
+    }
+    const track = localStreamRef.current?.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !nextMuted;
+    setIsMicMuted(nextMuted);
+  };
+
+  // Route the remote audio to the phone LOUDSPEAKER vs the EARPIECE. On mobile the
+  // browser defaults to the earpiece while the mic is active; setSinkId (Android
+  // Chrome) lets us switch to the loudspeaker. iOS Safari doesn't support this.
+  const applyAudioOutput = async (loud: boolean): Promise<boolean> => {
+    const audio = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (!audio) return false;
+
+    // Desktop / browsers that expose the Output Device API: pick the device.
+    if (typeof audio.setSinkId === "function") {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === "audiooutput");
+        let target = outputs.find((d) =>
+          loud
+            ? /speaker|loud|speakerphone/i.test(d.label)
+            : /earpiece|receiver|handset/i.test(d.label),
+        );
+        if (!target) {
+          target = loud
+            ? outputs.find((d) => d.deviceId === "default") || outputs[0]
+            : outputs.find((d) => d.deviceId !== "default") || outputs[0];
+        }
+        if (target) {
+          await audio.setSinkId(target.deviceId);
+          return true;
+        }
+      } catch (error) {
+        console.warn("[SIP MEDIA] setSinkId failed", error);
+      }
+    }
+
+    // Mobile (Android Chrome has no setSinkId): best-effort loudspeaker via Web
+    // Audio — routing the remote stream through an AudioContext often lands on the
+    // media/loudspeaker path instead of the earpiece.
+    try {
+      const stream = remoteStreamRef.current;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (loud && stream && AudioCtx) {
+        if (!loudspeakerCtxRef.current) {
+          const ctx = new AudioCtx();
+          const src = ctx.createMediaStreamSource(stream);
+          src.connect(ctx.destination);
+          loudspeakerCtxRef.current = { ctx, src };
+        }
+        await loudspeakerCtxRef.current.ctx.resume();
+        audio.muted = true; // avoid double audio (element + web audio)
+        return true;
+      }
+      // Revert to the normal <audio> element (earpiece/default).
+      audio.muted = false;
+      if (loudspeakerCtxRef.current) {
+        loudspeakerCtxRef.current.src.disconnect();
+        await loudspeakerCtxRef.current.ctx.close().catch(() => undefined);
+        loudspeakerCtxRef.current = null;
+      }
+      return !loud;
+    } catch (error) {
+      console.warn("[SIP MEDIA] web-audio loudspeaker failed", error);
+      audio.muted = false;
+      return false;
+    }
+  };
+
+  const toggleSpeaker = () => {
+    const next = !isSpeakerOn;
+    setIsSpeakerOn(next);
+    void applyAudioOutput(next);
+  };
+
+  useEffect(() => {
+    const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    setIsMobileDevice(mobile);
+    // Show the speaker toggle if the browser can switch output (desktop) OR it's a
+    // phone (where we attempt the Web Audio loudspeaker route).
+    setSpeakerSupported(
+      (typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype) || mobile,
+    );
+  }, []);
+
+  // On mobile, default the call audio to the LOUDSPEAKER once connected (browsers
+  // otherwise route it to the tiny earpiece while the mic is live).
+  const speakerAppliedRef = useRef(false);
+  useEffect(() => {
+    if (callState !== "active") {
+      speakerAppliedRef.current = false;
+      return;
+    }
+    if (speakerAppliedRef.current || !speakerSupported) return;
+    const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) return;
+    speakerAppliedRef.current = true;
+    setIsSpeakerOn(true);
+    void applyAudioOutput(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callState, speakerSupported]);
+
   const isLightInboundModal = inboundModalVariant === "light";
 
   // Brand-aware call popup (name + colours) — Sanad (teal) / Birdie (blue) / Melsya (purple).
@@ -1612,6 +2012,12 @@ export function InboundCallReceiver({
       : modalThemeBrand === "melsya"
         ? "ميلسيا"
         : "مؤسسة تطبيق سند";
+  const modalLogo =
+    modalThemeBrand === "birdie"
+      ? "/Logos/Birdie.jpg"
+      : modalThemeBrand === "melsya"
+        ? "/Logos/Melsya.jpg"
+        : "/Logos/Sanad.jpg";
 
   const inboundModalTitle = isLightInboundModal
     ? callDirection === "inbound"
@@ -1659,13 +2065,18 @@ export function InboundCallReceiver({
                 <X className="h-4 w-4" />
               </button>
               <div
-                className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border ${
+                className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border bg-white ${
                   isLightInboundModal
-                    ? "border-[var(--b-200)] bg-[var(--b-50)] text-[var(--b-600)] shadow-sm"
-                    : "border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_28px_rgba(16,185,129,0.28)]"
+                    ? "border-[var(--b-200)] shadow-sm"
+                    : "border-emerald-300/45 shadow-[0_0_28px_rgba(16,185,129,0.28)]"
                 }`}
               >
-                <PhoneCall className="h-8 w-8 animate-pulse" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={modalLogo}
+                  alt={modalOrgName}
+                  className="h-full w-full object-cover"
+                />
               </div>
               <h3 className={`text-xl font-black ${isLightInboundModal ? "text-slate-900" : "text-white"}`}>
                 {inboundModalTitle}
@@ -1716,28 +2127,34 @@ export function InboundCallReceiver({
                         : "Call connected"
                       : "اختر الإجراء الآن | Answer or Reject"}
               </p>
-              <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-slate-900/55 p-3 text-left">
-                {[
-                  ["Microphone Permission Granted", mediaDiagnostics.microphonePermissionGranted],
-                  ["Local Audio Track Attached", mediaDiagnostics.localAudioTrackAttached],
-                  ["Local RTP Sending", mediaDiagnostics.localRtpSending],
-                  ["Remote Audio Track Received", mediaDiagnostics.remoteAudioTrackReceived],
-                  ["Remote Audio Playing", mediaDiagnostics.remoteAudioPlaying],
-                ].map(([label, active]) => (
-                  <div key={String(label)} className="flex items-center justify-between gap-3 text-[11px]">
-                    <span className="text-slate-300">{label}</span>
-                    <span
-                      className={`rounded-full border px-2 py-0.5 font-mono ${
-                        active
-                          ? "border-emerald-300/35 bg-emerald-500/15 text-emerald-200"
-                          : "border-slate-600/60 bg-slate-950/50 text-slate-500"
-                      }`}
-                    >
-                      {active ? "OK" : "WAIT"}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              {/* Diagnostics matter while connecting/ringing — hide them during an
+                  active call so the mic/speaker/hangup controls fit the mobile screen.
+                  In the desktop app (native softphone) these WebRTC probes never fire —
+                  pjsua handles media outside the browser — so hide them entirely. */}
+              {callState !== "active" && !getNativePhone() && (
+                <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-slate-900/55 p-3 text-left">
+                  {[
+                    ["Microphone Permission Granted", mediaDiagnostics.microphonePermissionGranted],
+                    ["Local Audio Track Attached", mediaDiagnostics.localAudioTrackAttached],
+                    ["Local RTP Sending", mediaDiagnostics.localRtpSending],
+                    ["Remote Audio Track Received", mediaDiagnostics.remoteAudioTrackReceived],
+                    ["Remote Audio Playing", mediaDiagnostics.remoteAudioPlaying],
+                  ].map(([label, active]) => (
+                    <div key={String(label)} className="flex items-center justify-between gap-3 text-[11px]">
+                      <span className="text-slate-300">{label}</span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono ${
+                          active
+                            ? "border-emerald-300/35 bg-emerald-500/15 text-emerald-200"
+                            : "border-slate-600/60 bg-slate-950/50 text-slate-500"
+                        }`}
+                      >
+                        {active ? "OK" : "WAIT"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {(showEnableAudioButton || needsAudioUnlock) && callState === "active" && (
                 <button
                   type="button"
@@ -1763,8 +2180,76 @@ export function InboundCallReceiver({
                   </div>
                   <button
                     type="button"
+                    onClick={toggleMic}
+                    className={`mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-base font-black transition ${
+                      isMicMuted
+                        ? "border-amber-300/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                        : isLightInboundModal
+                          ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          : "border-white/15 bg-white/[0.06] text-slate-100 hover:bg-white/[0.12]"
+                    }`}
+                  >
+                    {isMicMuted ? (
+                      <>
+                        <MicOff className="h-5 w-5" />
+                        المايك مكتوم — اضغط للتشغيل
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-5 w-5" />
+                        كتم المايك
+                      </>
+                    )}
+                  </button>
+                  {speakerSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleSpeaker}
+                      className={`mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-base font-black transition ${
+                        isSpeakerOn
+                          ? "border-sky-300/70 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30"
+                          : isLightInboundModal
+                            ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                            : "border-white/15 bg-white/[0.06] text-slate-100 hover:bg-white/[0.12]"
+                      }`}
+                    >
+                      {isSpeakerOn ? (
+                        <>
+                          <Volume2 className="h-5 w-5" />
+                          السماعة الخارجية (مفعّلة)
+                        </>
+                      ) : (
+                        <>
+                          <Volume1 className="h-5 w-5" />
+                          تشغيل السماعة الخارجية
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {modalThemeBrand !== "sanad" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleTransferToSupport()}
+                        disabled={transferringCall}
+                        className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/70 bg-amber-500/20 px-4 py-3 text-base font-black text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-60"
+                      >
+                        {transferringCall ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <PhoneForwarded className="h-5 w-5" />
+                        )}
+                        تحويل للدعم الفني
+                      </button>
+                      {transferMsg && (
+                        <p className="mt-2 text-center text-sm font-bold text-emerald-200">{transferMsg}</p>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
                     onClick={() => void handleHangup()}
-                    className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl border border-rose-300/60 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_30px_rgba(244,63,94,0.38)] transition hover:bg-rose-500"
+                    className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl border border-rose-300/60 bg-rose-600 px-4 py-3 text-base font-black text-white shadow-[0_0_30px_rgba(244,63,94,0.38)] transition hover:bg-rose-500"
                   >
                     <span className="inline-flex items-center justify-center gap-2">
                       <PhoneOff className="h-5 w-5" />

@@ -1,0 +1,159 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { signSession, readSession, sessionCookieOptions, SESSION_COOKIE, isSessionConfigured } from "@/lib/session";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+/** The system owner account. Kept in env so it is not shipped in the browser bundle. */
+function adminCredentials() {
+  return {
+    email: (process.env.ADMIN_LOGIN_EMAIL || "").trim().toLowerCase(),
+    password: process.env.ADMIN_LOGIN_PASSWORD || "",
+  };
+}
+
+/**
+ * POST /api/auth/session  { username, password }
+ * Verifies credentials SERVER-SIDE and issues the signed httpOnly session cookie.
+ * This is what privacy-critical APIs (the Birdie Tech Support inbox) trust — never
+ * a query parameter.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    if (!isSessionConfigured()) {
+      return NextResponse.json(
+        { ok: false, error: "SESSION_SECRET is not configured on the server" },
+        { status: 500 },
+      );
+    }
+
+    const body = (await request.json().catch(() => null)) as
+      | { username?: string; password?: string }
+      | null;
+
+    const username = String(body?.username || "").trim();
+    const password = String(body?.password || "");
+    if (!username || !password) {
+      return NextResponse.json({ ok: false, error: "username and password are required" }, { status: 400 });
+    }
+
+    const normalized = username.toLowerCase();
+    const admin = adminCredentials();
+
+    // 1) System owner.
+    if (admin.email && normalized === admin.email && password === admin.password) {
+      const token = signSession({ u: normalized, n: "MegaMatrix Admin", r: "admin" });
+      return issue(request, token, { username: normalized, role: "admin", team: null });
+    }
+
+    // 2) Employee login (employees table).
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: "Supabase is not configured" }, { status: 500 });
+    }
+
+    // Verify SERVER-SIDE against the bcrypt hash (with a plaintext fallback during
+    // the migration). The password is never compared in the browser anymore.
+    const { data: rows } = await supabase.rpc("verify_employee_login", {
+      p_username: normalized,
+      p_password: password,
+    });
+    const employee = Array.isArray(rows) && rows.length ? (rows[0] as { id: number; username: string; full_name: string; job_title: string }) : null;
+
+    if (!employee) {
+      // Same message either way — don't reveal whether the username exists.
+      return NextResponse.json({ ok: false, error: "Invalid credentials" }, { status: 401 });
+    }
+
+    // 3) Enrich with the agent record (team drives inbox visibility).
+    const { data: agent } = await supabase
+      .from("call_center_agents")
+      .select("team, brand, role, status")
+      .eq("username", normalized)
+      .maybeSingle();
+
+    // Suspended / inactive agents cannot sign in anywhere (web OR mobile app) — this
+    // is what makes admin "Suspend" a real block, not just removal from lead routing.
+    const agentStatus = String((agent as { status?: string } | null)?.status || "active").toLowerCase();
+    if (agent && (agentStatus === "paused" || agentStatus === "inactive")) {
+      return NextResponse.json(
+        { ok: false, error: "account_suspended", message: "الحساب موقوف. برجاء التواصل مع الإدارة." },
+        { status: 403 },
+      );
+    }
+
+    const title = String(employee.job_title || "").toLowerCase();
+    const role = title.includes("manager") || title.includes("مدير") ? "manager" : "employee";
+
+    const token = signSession({
+      u: normalized,
+      n: String(employee.full_name || username),
+      r: role,
+      t: agent?.team ? String(agent.team) : undefined,
+      b: agent?.brand ? String(agent.brand) : undefined,
+      ar: agent?.role ? String(agent.role) : undefined,
+    });
+
+    return issue(request, token, {
+      username: normalized,
+      role,
+      team: agent?.team ? String(agent.team) : null,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "session error";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
+
+function issue(
+  request: NextRequest,
+  token: string | null,
+  info: { username: string; role: string; team: string | null },
+) {
+  if (!token) {
+    return NextResponse.json({ ok: false, error: "Could not sign session" }, { status: 500 });
+  }
+  const secure = request.nextUrl.protocol === "https:";
+  const res = NextResponse.json({ ok: true, ...info });
+  res.cookies.set({ ...sessionCookieOptions(secure), value: token });
+  return res;
+}
+
+/** GET — who am I, according to the server? Used by the UI to confirm the session. */
+export async function GET(request: NextRequest) {
+  const session = readSession(request);
+  if (!session) return NextResponse.json({ ok: true, authenticated: false });
+  return NextResponse.json({
+    ok: true,
+    authenticated: true,
+    username: session.u,
+    displayName: session.n ?? null,
+    role: session.r ?? null,
+    team: session.t ?? null,
+    brand: session.b ?? null,
+    agentRole: session.ar ?? null,
+    expiresAt: new Date(session.exp * 1000).toISOString(),
+  });
+}
+
+/** DELETE — sign out. */
+export async function DELETE(request: NextRequest) {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set({
+    ...sessionCookieOptions(request.nextUrl.protocol === "https:"),
+    name: SESSION_COOKIE,
+    value: "",
+    maxAge: 0,
+  });
+  return res;
+}

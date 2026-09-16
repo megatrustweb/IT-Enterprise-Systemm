@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createCrmDbRecord, resolveSuiteCrmAssignedUserId } from "@/lib/suitecrm-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { createOdooWonOpportunity, createModerationSale, createCallCenterSale, isOdooConfigured, teamForBrand } from "@/lib/odoo";
+import { markCustomerSale } from "@/lib/customer-owners-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Record a call-center sale as a SuiteCRM opportunity (sales_stage = Closed Won),
- * assigned to the agent who closed it. This is how call-center revenue enters the CRM.
+ * Record a call-center / moderation sale as a WON Odoo opportunity (was a
+ * SuiteCRM Closed-Won opportunity). The revenue lands in Odoo on the agent's
+ * sales team, tagged Call Center or Moderation so each is reportable.
  */
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
-
   try {
     const body = (await request.json()) as {
       amount?: number | string;
@@ -19,8 +20,10 @@ export async function POST(request: NextRequest) {
       customerName?: string;
       phone?: string;
       agentUsername?: string | null;
-      suiteCrmUserId?: string | null;
       notes?: string | null;
+      source?: string | null;
+      productId?: string | null;
+      productName?: string | null;
     };
 
     const amount = Number(String(body.amount ?? "").replace(/[^\d.]/g, ""));
@@ -30,72 +33,93 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-
-    const agentUsername = String(
-      body.agentUsername || request.headers.get("x-ops-username") || "m_5000",
-    );
-    let assignedUserId = resolveSuiteCrmAssignedUserId(
-      agentUsername,
-      body.suiteCrmUserId || request.headers.get("x-suitecrm-user-id"),
-    );
-    // Any agent (incl. newly added ones) — resolve SuiteCRM id from the DB when
-    // the static registry doesn't map them.
-    if (!assignedUserId) {
-      const { data: agent } = await getAgentByUsername(agentUsername.trim().toLowerCase());
-      if (agent?.suitecrm_user_id) assignedUserId = agent.suitecrm_user_id;
-    }
-    if (!assignedUserId) {
+    if (!isOdooConfigured()) {
       return NextResponse.json(
-        {
-          ok: false,
-          message: "لا يوجد أجنت مرتبط بـ SuiteCRM لتسجيل البيع عليه.",
-          durationMs: Date.now() - startedAt,
-        },
-        { status: 403 },
+        { ok: false, message: "Odoo CRM is not configured on the server.", durationMs: Date.now() - startedAt },
+        { status: 502 },
       );
     }
 
-    const phone = String(body.phone || "").trim();
-    const customerName = String(body.customerName || "").trim();
-    const currency = String(body.currency || "").trim().toUpperCase() || "EGP";
-    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
-    const name = customerName || phone || "Call Center Sale";
+    // Flag this customer as a closed sale for the campaign dashboard (hot/sale/cold).
+    const salePhone = String(body.phone || "").trim();
+    if (salePhone) void markCustomerSale(salePhone);
 
-    const descriptionParts = [
-      `Call Center sale (${currency})`,
-      phone ? `Phone: ${phone}` : "",
-      String(body.notes || "").trim(),
-    ].filter(Boolean);
+    const agentUsername = String(body.agentUsername || request.headers.get("x-ops-username") || "").trim().toLowerCase();
+    const currency = String(body.currency || "").trim().toUpperCase() || "SAR";
+    const isModeration = String(body.source || "").toLowerCase() === "moderation";
+    const productName = String(body.productName || "").trim();
 
-    const record = await createCrmDbRecord(
-      "opportunities",
-      {
-        name,
+    // ── Moderation: record it the Odoo-native way — a confirmed Sale Order on the
+    //    Moderation team + salesperson, real product, draft invoice ready. This is
+    //    what makes the pipeline and per-moderator reporting accurate. ──
+    if (isModeration) {
+      const { data: agent } = await getAgentByUsername(agentUsername);
+      const sale = await createModerationSale({
+        phone: String(body.phone || "").trim() || null,
+        customerName: String(body.customerName || "").trim() || null,
+        moderatorEmail: agent?.email ?? null,
+        productCatalogId: body.productId || null,
+        productName: productName || null,
         amount,
-        sales_stage: "Closed Won",
-        lead_source: "Call Center",
-        opportunity_type: "New Business",
-        date_closed: today,
-        description: descriptionParts.join(" — "),
-      },
-      { assignedUserId },
-    );
+        notes: String(body.notes || "").trim() || null,
+      });
+      if (!sale) {
+        return NextResponse.json({ ok: false, message: "تعذّر تسجيل البيع في أودو.", durationMs: Date.now() - startedAt }, { status: 502 });
+      }
+      return NextResponse.json({ ok: true, record: { id: sale.saleOrderId }, saleOrder: sale.name, invoice: sale.invoice, amount, currency, durationMs: Date.now() - startedAt });
+    }
+
+    // ── Call center ──
+    const { data: agent } = await getAgentByUsername(agentUsername);
+
+    // If the agent picked a PRODUCT, record a real product sale.order on the
+    // product's team (Birdie=1 / Melsya=6) so the manager's product-line cards
+    // light up. Otherwise fall back to a text-only won opportunity.
+    if (body.productId || productName) {
+      const sale = await createCallCenterSale({
+        phone: String(body.phone || "").trim() || null,
+        customerName: String(body.customerName || "").trim() || null,
+        agentEmail: agent?.email ?? null,
+        agentName: agent?.display_name ?? null,
+        productCatalogId: body.productId || null,
+        productName: productName || null,
+        amount,
+        notes: String(body.notes || "").trim() || null,
+      });
+      if (sale) {
+        return NextResponse.json({ ok: true, record: { id: sale.saleOrderId }, saleOrder: sale.name, invoice: sale.invoice, amount, currency, durationMs: Date.now() - startedAt });
+      }
+    }
+
+    const teamId = teamForBrand(agent?.brand ?? null) ?? teamForBrand(currency === "EGP" ? "sanad" : "birdie");
+    const notes = [
+      `Call Center sale (${currency})`,
+      body.productId ? `SKU: ${body.productId}` : "",
+      String(body.notes || "").trim(),
+    ]
+      .filter(Boolean)
+      .join(" — ");
+
+    const id = await createOdooWonOpportunity({
+      amount,
+      customerName: String(body.customerName || "").trim() || null,
+      phone: String(body.phone || "").trim() || null,
+      teamId,
+      productName: productName || null,
+      notes,
+      tag: "Call Center",
+    });
 
     return NextResponse.json({
       ok: true,
-      record,
+      record: { id },
       amount,
       currency,
-      assignedUserId,
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown sale-record error";
     console.error("[API /api/crm/opportunities/from-call POST]", message);
-
-    return NextResponse.json(
-      { ok: false, message, durationMs: Date.now() - startedAt },
-      { status: 502 },
-    );
+    return NextResponse.json({ ok: false, message, durationMs: Date.now() - startedAt }, { status: 502 });
   }
 }

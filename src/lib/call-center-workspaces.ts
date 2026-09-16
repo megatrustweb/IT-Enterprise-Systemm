@@ -20,7 +20,12 @@ export const CALL_CENTER_WORKSPACES: Record<CallCenterBrand, CallCenterWorkspace
 };
 
 export function normalizeCallCenterBrand(value: unknown): CallCenterBrand {
-  return String(value || "").toLowerCase().trim() === "birdie" ? "birdie" : "sanad";
+  // Accepts a brand OR an Evolution instance name. Pool members carry their base
+  // brand ("birdie_2" -> "birdie"); without the suffix strip they used to fall
+  // through to "sanad", mis-tagging every message from the extra Saudi numbers.
+  // Melsya rides the Saudi/Birdie line.
+  const base = String(value || "").toLowerCase().trim().replace(/_\d+$/, "");
+  return base === "birdie" || base === "melsya" ? "birdie" : "sanad";
 }
 
 export function getCallCenterWorkspace(brand: unknown): CallCenterWorkspace {

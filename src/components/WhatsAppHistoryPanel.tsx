@@ -36,6 +36,7 @@ type ThreadMessage = {
   direction: string;
   status?: string | null;
   wa_message_id?: string | null;
+  raw_payload?: { media_kind?: string; media_mime?: string; media_data_url?: string } | null;
 };
 
 type WhatsAppHistoryLabels = {
@@ -495,9 +496,13 @@ export function WhatsAppHistoryPanel({
                               </span>
                             )}
                           </div>
-                          <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                            {message.body}
-                          </p>
+                          {message.raw_payload?.media_kind === "audio" && message.raw_payload?.media_data_url ? (
+                            <audio controls src={message.raw_payload.media_data_url} className="h-9 max-w-[220px]" />
+                          ) : (
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                              {message.body}
+                            </p>
+                          )}
                           <p className="mt-2 text-[11px] text-slate-400">
                             {new Date(message.created_at).toLocaleString(locale, {
                               day: "2-digit",

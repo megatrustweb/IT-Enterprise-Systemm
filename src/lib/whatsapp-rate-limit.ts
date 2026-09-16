@@ -63,7 +63,11 @@ export async function getSendUsage(instance: string): Promise<SendUsage> {
       .from("whatsapp_messages")
       .select("id", { count: "exact", head: true })
       .eq("direction", "outbound")
-      .eq("raw_payload->>brand", instance);
+      .eq("raw_payload->>brand", instance)
+      // Count only what the SYSTEM actually sent. Messages captured from outside
+      // (auto-responder, replies typed on the phone) carry raw_payload.external
+      // and must not burn the anti-ban allowance.
+      .is("raw_payload->>external", null);
 
   const [hourRes, dayRes] = await Promise.all([
     base().gte("created_at", hourAgo),

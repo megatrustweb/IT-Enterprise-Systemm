@@ -69,6 +69,9 @@ export async function saveWhatsAppOutboundEvent(input: OutboundEventInput) {
     last_message: body,
     last_message_at: createdAt,
     incrementUnread: false,
+    // Keep the reply on the same conversation the customer wrote to. Without
+    // this an outbound support reply would land on the customer's sales thread.
+    instance: (input.raw_payload as { instance?: string } | null)?.instance ?? null,
   });
 
   await saveLidMappingFromOutboundMessage({

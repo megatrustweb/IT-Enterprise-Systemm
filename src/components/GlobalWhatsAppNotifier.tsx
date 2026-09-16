@@ -145,9 +145,12 @@ export function GlobalWhatsAppNotifier() {
   // The Omnichannel Inbox (and the agent-desk WhatsApp view) already shows every
   // conversation, so the floating popup is redundant there — suppress it on those
   // pages only (it still shows on the Calls page so agents don't miss messages).
+  // The Technical Support workspace is chat-only and always on its inbox, so the
+  // popup is pure noise there — suppress it for all support agents (current + new).
   const onInboxPage =
     (pathname || "").startsWith("/dashboard/crm/omnichannel-inbox") ||
-    (pathname || "").startsWith("/dashboard/agent-desk");
+    (pathname || "").startsWith("/dashboard/agent-desk") ||
+    (pathname || "").startsWith("/dashboard/birdie-support");
   const brand = getCallCenterBrandFromPathname(pathname || "");
   const { language } = useLanguage();
   const t = copy[language];
@@ -314,7 +317,11 @@ export function GlobalWhatsAppNotifier() {
             ? window.localStorage.getItem("ops_matrix_username")
             : ""
           )?.trim().toLowerCase() || "";
-        const ownerParam = agentUsername ? `&owner=${encodeURIComponent(agentUsername)}` : "";
+        // Fail closed: a non-admin agent with no resolvable username must NEVER see
+        // other agents' messages. Without an owner the server returns everything, so
+        // if we can't identify the agent we simply don't poll.
+        if (!agentUsername) return;
+        const ownerParam = `&owner=${encodeURIComponent(agentUsername)}`;
 
         const response = await fetch(
           `/api/whatsapp/inbound/latest?since=${encodeURIComponent(lastSeenAtRef.current)}${

@@ -4,9 +4,12 @@ import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import {
   ALL_INSTANCES,
+  applyInstanceBranding,
+  getEvolutionWebhookUrl,
   getInstanceStatus,
   isEvolutionConfigured,
   reconnectInstance,
+  setInstanceWebhook,
   type InstanceStatus,
 } from "@/lib/whatsapp-evolution";
 import { ensureWarmupStarted } from "@/lib/whatsapp-warmup";
@@ -125,9 +128,13 @@ export async function runWhatsAppMonitor(nowIso: string): Promise<MonitorResult[
         metadata: { state: status.state },
       });
     } else if (!wasConnected && status.connected) {
-      // Came back.
+      // Came back (or seen connected for the first time). Re-register the inbound
+      // webhook and (re)apply the brand name + logo so the number always shows the
+      // product identity to customers. Best-effort — never blocks the monitor.
       transition = "recovered";
       reconnectAttempts = 0;
+      await setInstanceWebhook(status.instance, getEvolutionWebhookUrl()).catch(() => null);
+      await applyInstanceBranding(status.instance).catch(() => null);
       await pushAlert({
         instance: status.instance,
         actionType: "whatsapp_recovered",

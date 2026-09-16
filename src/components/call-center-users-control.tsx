@@ -260,6 +260,9 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
   const [reportDate, setReportDate] = useState(getDateInputValue());
   const [summary, setSummary] = useState<AgentSummary | null>(null);
   const [callFilter, setCallFilter] = useState<"all" | "answered" | "no_answer" | "busy">("all");
+  // Recordings filter: only show calls that were actually answered (have a real
+  // duration in seconds), not the 00:00 ones. Default ON.
+  const [recordingsAnsweredOnly, setRecordingsAnsweredOnly] = useState(true);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [pbxResult, setPbxResult] = useState<PbxRecordingsResult | null>(null);
@@ -342,6 +345,21 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
     if (callFilter === "all") return calls;
     return calls.filter((call) => callDispositionCategory(call) === callFilter);
   }, [summary?.recentCalls, callFilter]);
+
+  // Recordings that represent a real answered call (duration > 0). When the
+  // "answered only" filter is on we hide the 00:00 entries.
+  const allRecordings = pbxResult?.recordings || [];
+  const answeredRecordingsCount = useMemo(
+    () => allRecordings.filter((r) => Number(r.durationSeconds || 0) > 0).length,
+    [allRecordings],
+  );
+  const shownRecordings = useMemo(
+    () =>
+      recordingsAnsweredOnly
+        ? allRecordings.filter((r) => Number(r.durationSeconds || 0) > 0)
+        : allRecordings,
+    [allRecordings, recordingsAnsweredOnly],
+  );
 
   const accentClasses =
     config.accent === "blue"
@@ -604,8 +622,8 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
                   </h2>
                   <p className="mt-1 text-xs font-semibold text-slate-500">
                     {isAr
-                      ? "الأرقام مفصولة بين إجمالي السجل وتقرير اليوم المختار"
-                      : "Metrics split total history from the selected report date"}
+                      ? "بيانات اليوم المختار (المكالمات الصادرة والواردة والتسجيلات) — عدا \"إجمالي المكالمات\" فهو كل السجل"
+                      : "Data for the selected date (outbound, inbound & recordings) — except \"Total calls\" which is all-time"}
                   </p>
                 </div>
                 <span className="w-fit rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-black text-slate-700">
@@ -863,14 +881,37 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
                     : "This section is ready for the PBX recordings API. Once configured, playback and downloads appear here."}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void loadPbxRecordings()}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-black text-sky-800 transition hover:bg-sky-100"
-              >
-                <RefreshCw className={`h-4 w-4 ${isLoadingPbx ? "animate-spin" : ""}`} />
-                {isAr ? "تحديث التسجيلات" : "Refresh recordings"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Filter: only calls that were actually answered (have a duration). */}
+                <div className="inline-flex rounded-2xl border border-sky-200 bg-sky-50 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setRecordingsAnsweredOnly(true)}
+                    className={`rounded-xl px-3 py-2 text-xs font-black transition ${
+                      recordingsAnsweredOnly ? "bg-sky-600 text-white shadow" : "text-sky-800 hover:bg-sky-100"
+                    }`}
+                  >
+                    {isAr ? `مُجاب عليها (${answeredRecordingsCount})` : `Answered (${answeredRecordingsCount})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecordingsAnsweredOnly(false)}
+                    className={`rounded-xl px-3 py-2 text-xs font-black transition ${
+                      !recordingsAnsweredOnly ? "bg-sky-600 text-white shadow" : "text-sky-800 hover:bg-sky-100"
+                    }`}
+                  >
+                    {isAr ? `الكل (${allRecordings.length})` : `All (${allRecordings.length})`}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadPbxRecordings()}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-black text-sky-800 transition hover:bg-sky-100"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isLoadingPbx ? "animate-spin" : ""}`} />
+                  {isAr ? "تحديث التسجيلات" : "Refresh recordings"}
+                </button>
+              </div>
             </div>
 
             {!pbxResult?.configured && (
@@ -882,12 +923,20 @@ export function CallCenterUsersControl({ region }: CallCenterUsersControlProps) 
             )}
 
             <div className="grid gap-3 lg:grid-cols-2">
-              {(pbxResult?.recordings || []).length === 0 ? (
+              {shownRecordings.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-sky-200 p-8 text-center text-sm font-semibold text-slate-500 lg:col-span-2">
-                  {isLoadingPbx ? (isAr ? "جاري تحميل التسجيلات..." : "Loading recordings...") : isAr ? "لا توجد تسجيلات معروضة حاليا" : "No recordings available yet"}
+                  {isLoadingPbx
+                    ? (isAr ? "جاري تحميل التسجيلات..." : "Loading recordings...")
+                    : recordingsAnsweredOnly && allRecordings.length > 0
+                      ? (isAr
+                          ? "لا توجد مكالمات مُجاب عليها (كل التسجيلات مدتها 00:00). اضغط \"الكل\" لعرضها."
+                          : "No answered calls (all recordings are 00:00). Click \"All\" to see them.")
+                      : isAr
+                        ? "لا توجد تسجيلات معروضة حاليا"
+                        : "No recordings available yet"}
                 </div>
               ) : (
-                (pbxResult?.recordings || []).map((recording) => (
+                shownRecordings.map((recording) => (
                   <div key={recording.id} className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4">
                     <div className="mb-3 flex items-start justify-between gap-3">
                       <div>

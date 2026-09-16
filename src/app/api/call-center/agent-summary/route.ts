@@ -169,7 +169,10 @@ export async function GET(req: Request) {
     }
 
     const callLogs = (logs || []) as CallCenterLogRow[];
-    const todayLogs = callLogs.filter((log) => {
+    // Calls that happened on the SELECTED report date. Every per-day metric below
+    // (answered / missed / inbound / the calls list) is computed from THIS set so
+    // picking a date actually filters the data to that day.
+    const dayLogs = callLogs.filter((log) => {
       const time = new Date(log.started_at).getTime();
       return time >= new Date(range.start).getTime() && time < new Date(range.end).getTime();
     });
@@ -212,14 +215,16 @@ export async function GET(req: Request) {
       region,
       date,
       stats: {
+        // Lifetime reference (labelled "All saved calls" in the UI).
         totalCalls: totalCalls ?? callLogs.length,
-        todayCalls: todayLogs.length,
-        answeredCalls: callLogs.filter(isAnsweredCall).length,
-        missedCalls: callLogs.filter(isMissedCall).length,
-        receivedCalls: callLogs.filter(isInboundCall).length,
+        // Everything else is scoped to the selected report date.
+        todayCalls: dayLogs.length,
+        answeredCalls: dayLogs.filter(isAnsweredCall).length,
+        missedCalls: dayLogs.filter(isMissedCall).length,
+        receivedCalls: dayLogs.filter(isInboundCall).length,
         whatsAppConversations: whatsAppConversations.length,
       },
-      recentCalls: callLogs.slice(0, 40),
+      recentCalls: dayLogs.slice(0, 40),
       whatsAppConversations,
       generatedAt: new Date().toISOString(),
       partial: callLogs.length >= 5000,
