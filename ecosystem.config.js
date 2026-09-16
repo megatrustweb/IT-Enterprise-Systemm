@@ -26,7 +26,7 @@ module.exports = {
   deploy: {
     production: {
       user: "root",
-      host: "5.9.246.214",
+      host: "5.9.246.221",
       ref: "origin/main",
       repo: "https://github.com/dimos2023/IT-Enterprise-System.git",
       path: "/var/www/html/IT-Enterprise-System",
