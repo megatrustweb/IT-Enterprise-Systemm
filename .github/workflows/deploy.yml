@@ -1,8 +1,18 @@
 name: Node.js CI/CD Deployment
 
+# MANUAL ONLY — run it from the Actions tab ("Run workflow").
+#
+# This used to fire on every push to main. That was unsafe: the script below
+# does `git reset --hard origin/main` on the live server, so a push to main
+# replaced production with whatever main happened to point at. For a long
+# stretch main was two months behind the code that was actually running, and
+# any push — even a one-line change — would have rolled production back.
+#
+# It is manual now so deploying is always a deliberate act. Before running it,
+# make sure main is the code you want live: the run rebuilds Next.js from
+# scratch and reloads pm2, so the team will see a short interruption.
 on:
-  push:
-    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -22,7 +32,7 @@ jobs:
         script: |
           cd /var/www/html/IT-Enterprise-System
           
-          # 1. سحب الكود الجديد فوراً من الريبو البابليك
+          # 1. سحب الكود الجديد فوراً من الريبو
           git fetch --all
           git reset --hard origin/main
           
