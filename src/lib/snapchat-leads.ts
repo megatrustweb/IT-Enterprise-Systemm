@@ -233,29 +233,39 @@ export async function linkSnapForm(input: {
     return rest;
   }
 
+  // Snap answers in snake_case, like the rest of the Ads API. This used to read
+  // camelCase keys, so every field came back undefined and the call threw even
+  // though Snap had already created the integration — leaving an integration on
+  // Snap's side that we had no secret for, and a second attempt failing with
+  // "existing integration for formId".
   const res = await snapApi<{
-    webhookIntegrations?: {
-      subRequestStatus?: string;
-      subRequestError?: string;
-      webhookIntegration?: { integrationId: string; hmacSecret: string; adAccountId?: string };
+    webhook_integrations?: {
+      sub_request_status?: string;
+      sub_request_error?: string;
+      webhook_integration?: {
+        integration_id: string;
+        hmac_secret: string;
+        ad_account_id?: string;
+        form_id?: string;
+      };
     }[];
   }>("/lead_gen/integrations/public_webhook", {
     method: "POST",
     body: { webhook_integrations: [{ form_id: input.form_id, webhook_url: SNAP_WEBHOOK_URL }] },
   });
-  const sub = res.webhookIntegrations?.[0];
-  const integ = sub?.webhookIntegration;
-  if (!integ?.hmacSecret) {
-    throw new Error(sub?.subRequestError || "Snap did not return a webhook integration for this form");
+  const sub = res.webhook_integrations?.[0];
+  const integ = sub?.webhook_integration;
+  if (!integ?.hmac_secret) {
+    throw new Error(sub?.sub_request_error || "Snap did not return a webhook integration for this form");
   }
 
   const link: SnapFormLink = {
     form_id: input.form_id,
     form_name: input.form_name,
-    ad_account_id: integ.adAccountId || input.ad_account_id,
+    ad_account_id: integ.ad_account_id || input.ad_account_id,
     brand: input.brand,
-    integration_id: integ.integrationId,
-    hmac_secret: integ.hmacSecret,
+    integration_id: integ.integration_id,
+    hmac_secret: integ.hmac_secret,
     linked_at: new Date().toISOString(),
   };
   const fresh = await readState();
