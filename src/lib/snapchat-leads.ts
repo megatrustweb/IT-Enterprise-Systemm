@@ -334,8 +334,15 @@ export async function handleSnapWebhook(
   const state = await readState();
   const link = payload.form_id ? state.forms[payload.form_id] : undefined;
   if (!link) {
-    console.warn(`[Snap webhook] lead for unmapped form ${payload.form_id || "?"} — rejected`);
-    return { status: 401, result: "unknown form" };
+    // 200, deliberately. Snap validates a webhook URL by POSTing a probe to it BEFORE
+    // it will create the integration — and that probe carries no form we could know
+    // yet, because the integration we are trying to create is what maps the form. A
+    // 401 here failed that validation, so linking a form could never succeed: the
+    // link call threw, nothing was stored, and the next probe was rejected the same
+    // way. Answering 200 only tells Snap the endpoint is alive; nothing is stored,
+    // and a real lead still has to clear the HMAC check below to be accepted.
+    console.warn(`[Snap webhook] payload for unmapped form ${payload.form_id || "?"} — acknowledged, not stored`);
+    return { status: 200, result: "ignored (unmapped form)" };
   }
   if (!signatureValid(raw, headers, link.hmac_secret)) {
     console.warn(`[Snap webhook] bad signature for form ${link.form_id}`);
