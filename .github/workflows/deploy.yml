@@ -43,7 +43,14 @@ jobs:
           # The old build KEEPS SERVING while this runs. The previous script did
           # `rm -rf .next` first, which left the live site broken for the whole
           # ~4 minutes the build took.
-          rm -rf .next-build .next-old .next-failed
+          # .next/types holds generated route types from the LAST build. Keeping .next
+          # in place means they survive, and any route deleted since then still has a
+          # type file pointing at a source file that is gone — tsconfig includes them,
+          # so the build fails type-checking code that no longer exists. `rm -rf .next`
+          # used to take them with it. They are build-time only; `next start` never
+          # reads them, so clearing them costs the running server nothing.
+          rm -rf .next-build .next-old .next-failed .next/types
+
           NEXT_DIST_DIR=.next-build npm run build
 
           # next records the dist dir it built into; point it back at .next so the
