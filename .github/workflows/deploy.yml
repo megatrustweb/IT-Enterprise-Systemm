@@ -3,14 +3,11 @@ name: Node.js CI/CD Deployment
 # MANUAL ONLY — run it from the Actions tab ("Run workflow").
 #
 # This used to fire on every push to main. That was unsafe: the script below
-# does `git reset --hard origin/main` on the live server, so a push to main
-# replaced production with whatever main happened to point at. For a long
-# stretch main was two months behind the code that was actually running, and
-# any push — even a one-line change — would have rolled production back.
+# replaces the live checkout with whatever main points at, so a push to main
+# deployed it, whether or not anyone meant to. For a long stretch main was two
+# months behind the running code, and any push would have rolled production back.
 #
-# It is manual now so deploying is always a deliberate act. Before running it,
-# make sure main is the code you want live: the run rebuilds Next.js from
-# scratch and reloads pm2, so the team will see a short interruption.
+# It is manual now so deploying is always a deliberate act.
 on:
   workflow_dispatch:
 
@@ -29,20 +26,54 @@ jobs:
         username: ${{ secrets.SERVER_USER }}
         password: ${{ secrets.SERVER_PASSWORD }}
         port: ${{ secrets.SERVER_PORT || 22 }}
+        command_timeout: 30m
         script: |
+          set -e
           cd /var/www/html/IT-Enterprise-System
-          
-          # 1. سحب الكود الجديد فوراً من الريبو
+
+          # ── 1. الكود الجديد ─────────────────────────────────────────────────
+          # Only tracked files are touched: .env, .data/*.json and the installers
+          # under public/downloads are untracked and survive this untouched.
           git fetch --all
           git reset --hard origin/main
-          
-          # 2. تسطيب الحزم كاملة وبدون مسح الـ DevDependencies عشان الـ Tailwind
+
           npm install
-          
-          # 3. مسح الكاش القديم وبناء مشروع Next.js على نظافة
-          rm -rf .next
-          npm run build
-          
-          # 4. ريستارت ذكي للـ PM2 (Reload) عشان الـ 502 متظهرش نهائياً والسيستم يفضل لايف
-          pm2 reload it-enterprise-app || pm2 restart it-enterprise-app || pm2 start npm --name "it-enterprise-app" -- start
+
+          # ── 2. البناء في مجلد جانبي ─────────────────────────────────────────
+          # The old build KEEPS SERVING while this runs. The previous script did
+          # `rm -rf .next` first, which left the live site broken for the whole
+          # ~4 minutes the build took.
+          rm -rf .next-build .next-old .next-failed
+          NEXT_DIST_DIR=.next-build npm run build
+
+          # next records the dist dir it built into; point it back at .next so the
+          # server finds its files after the rename below.
+          node -e "const f='.next-build/required-server-files.json',fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));j.config.distDir='.next';fs.writeFileSync(f,JSON.stringify(j));"
+
+          # ── 3. التبديل — عمليتا rename، أجزاء من الثانية ────────────────────
+          # The running process holds its files open, so it serves the old build
+          # correctly right up to the reload on the next line.
+          mv .next .next-old
+          mv .next-build .next
+
+          pm2 reload it-enterprise-app
           pm2 save
+
+          # ── 4. التأكد إن النسخة الجديدة بتخدم فعلاً ─────────────────────────
+          code=""
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/login || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+
+          if [ "$code" != "200" ]; then
+            echo "New build did not answer 200 within 30s (last: $code) — rolling back."
+            mv .next .next-failed
+            mv .next-old .next
+            pm2 reload it-enterprise-app
+            echo "Rolled back to the previous build. The failed one is kept in .next-failed."
+            exit 1
+          fi
+
+          echo "Deployed and serving. Previous build kept in .next-old for rollback."
