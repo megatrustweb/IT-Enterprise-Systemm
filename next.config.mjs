@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The deploy builds into a staging directory (NEXT_DIST_DIR=.next-build) and renames
+  // it over .next once the build succeeds, so the live .next keeps serving throughout.
+  // `next start` never sets this, so the running server always reads .next.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+
   async headers() {
     return [
       {

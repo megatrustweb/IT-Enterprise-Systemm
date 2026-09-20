@@ -1,5 +1,8 @@
 node_modules/
 .next/
+.next-build/
+.next-old/
+.next-failed/
 .env*
 !.env.example
 *.ovpn
