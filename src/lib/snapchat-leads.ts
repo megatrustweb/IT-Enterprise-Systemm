@@ -17,9 +17,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { autoDistributeInbound, captureLeadName, setSourcePlatform } from "@/lib/customer-owners-db";
-import { upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
+import { insertWhatsAppMessage, upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
 import { listCloudNumbers, poolForBrand } from "@/lib/whatsapp-cloud-numbers-db";
 import { pushNewMessageAlert } from "@/lib/whatsapp-push-alert";
 
@@ -394,6 +395,29 @@ export async function handleSnapWebhook(
     if (!dist.assigned) log.status = "existing_owner";
 
     const preview = `👻 ليد سناب شات${name ? `: ${name}` : ""} — ${log.form_name}`;
+
+    // The lead itself is the customer's first contact — store it as an inbound
+    // message, not just a conversation preview. Campaign analytics only counts a
+    // customer once they have an inbound row (it measures reply time from it), so
+    // without this the whole lead is invisible on the dashboard. wa_message_id
+    // dedups Snap's delivery retries the same way the WhatsApp webhooks do.
+    await insertWhatsAppMessage({
+      customer_phone: phone,
+      body: preview,
+      direction: "inbound",
+      status: "received",
+      wa_message_id: leadId ? `snap:${leadId}` : null,
+      created_at: log.received_at,
+      brand: link.brand as unknown as CallCenterBrand,
+      raw_payload: {
+        source: "snapchat_lead_form",
+        instance: number?.key || null,
+        pushName: name || null,
+        form_id: link.form_id,
+        form_name: log.form_name,
+      },
+    });
+
     await upsertWhatsAppConversation({
       customer_phone: phone,
       last_message: preview,
