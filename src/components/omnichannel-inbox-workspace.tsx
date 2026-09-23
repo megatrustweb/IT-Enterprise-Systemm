@@ -49,7 +49,7 @@ import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 /*  Types                                                                     */
 /* -------------------------------------------------------------------------- */
 
-type Channel = "whatsapp" | "messenger" | "instagram" | "telegram" | "webchat" | "email";
+type Channel = "whatsapp" | "snapchat" | "messenger" | "instagram" | "telegram" | "webchat" | "email";
 
 type InboxConversation = {
   phone: string;
@@ -117,11 +117,21 @@ type SessionUser = { username: string; displayName: string; seeAll: boolean; ext
 type AgentOption = { username: string; display_name: string; brand: string | null };
 
 /* -------------------------------------------------------------------------- */
-/*  Channel metadata (WhatsApp live; others are placeholders)                 */
+/*  Channel metadata (WhatsApp + Snapchat live; the rest are placeholders)    */
 /* -------------------------------------------------------------------------- */
+
+/* Snapchat's ghost — lucide has no Snapchat glyph. */
+function SnapchatIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12 2.2c2.6 0 4.6 2 4.7 4.6l.1 2.1c.5.2 1-.1 1.4-.2.6-.1 1.2.2 1.3.7.1.5-.2.9-.9 1.2l-1.3.5c-.2.1-.3.3-.2.5.5 1.4 1.7 2.7 3 3.1.5.2.6.6.4 1-.3.6-1.4.9-2.3 1-.1.3-.2.6-.3.9-.1.3-.4.4-.8.3-.5-.1-1-.2-1.6-.2-1 0-1.5.3-2.2.8-.6.5-1.3.9-2.3.9s-1.7-.4-2.3-.9c-.7-.5-1.2-.8-2.2-.8-.6 0-1.1.1-1.6.2-.4.1-.7 0-.8-.3-.1-.3-.2-.6-.3-.9-.9-.1-2-.4-2.3-1-.2-.4-.1-.8.4-1 1.3-.4 2.5-1.7 3-3.1.1-.2 0-.4-.2-.5l-1.3-.5c-.7-.3-1-.7-.9-1.2.1-.5.7-.8 1.3-.7.4.1.9.4 1.4.2l.1-2.1C7.4 4.2 9.4 2.2 12 2.2Z" />
+    </svg>
+  );
+}
 
 const channelMeta: Record<Channel, { label: string; icon: React.ComponentType<{ className?: string }>; dot: string; badge: string }> = {
   whatsapp: { label: "WhatsApp", icon: MessageCircle, dot: "bg-emerald-500", badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  snapchat: { label: "Snapchat", icon: SnapchatIcon, dot: "bg-yellow-400", badge: "border-yellow-300 bg-yellow-50 text-yellow-800" },
   messenger: { label: "Messenger", icon: Facebook, dot: "bg-blue-500", badge: "border-blue-200 bg-blue-50 text-blue-700" },
   instagram: { label: "Instagram", icon: Instagram, dot: "bg-pink-500", badge: "border-pink-200 bg-pink-50 text-pink-700" },
   telegram: { label: "Telegram", icon: TelegramIcon, dot: "bg-sky-500", badge: "border-sky-200 bg-sky-50 text-sky-700" },
@@ -246,7 +256,19 @@ export function OmnichannelInboxWorkspace({
   const [tplBusy, setTplBusy] = useState(false);
   const [tplErr, setTplErr] = useState("");
   // Monitors get a second view: an analytics Dashboard tab for campaign follow-up.
-  const [view, setView] = useState<"inbox" | "dashboard">("inbox");
+  // "snapchat" is a third: the live Snapchat lead feed, opened from the channel bar.
+  const [view, setView] = useState<"inbox" | "dashboard" | "snapchat">("inbox");
+  // Snapchat lead feed. Same rows the admin page shows, but read through a route that
+  // returns the log alone, so monitors and managers can watch leads land.
+  type SnapLead = {
+    lead_id: string; form_id: string; form_name: string; campaign_name: string | null;
+    name: string | null; phone: string | null; brand: string | null; owner: string | null;
+    status: "distributed" | "existing_owner" | "no_phone"; received_at: string;
+  };
+  const [snapLeads, setSnapLeads] = useState<SnapLead[] | null>(null);
+  const [snapLoading, setSnapLoading] = useState(false);
+  const [snapError, setSnapError] = useState<string | null>(null);
+  const [canSeeSnapLeads, setCanSeeSnapLeads] = useState(false);
   // AI analysis of the OPEN conversation — monitor-only (agents never see this).
   type AiVerdict = {
     response_quality: number; customer_satisfaction: number; sales_likelihood: number;
@@ -755,6 +777,39 @@ export function OmnichannelInboxWorkspace({
     if (me) loadConversations();
   }, [me, loadConversations]);
 
+  // Snapchat lead feed. One call decides whether this user may see the tab at all
+  // (the route answers 403 for everyone below monitor), and the same call fills it.
+  const loadSnapLeads = useCallback(async (background = false) => {
+    if (!background) setSnapLoading(true);
+    try {
+      const res = await fetch("/api/snapchat/leads", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        setCanSeeSnapLeads(false);
+        return;
+      }
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "failed");
+      setCanSeeSnapLeads(true);
+      setSnapLeads(json.leads || []);
+      setSnapError(null);
+    } catch {
+      setSnapError("load_failed");
+    } finally {
+      if (!background) setSnapLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (me) void loadSnapLeads();
+  }, [me, loadSnapLeads]);
+
+  // Refresh while the tab is open, so leads appear as Snap delivers them.
+  useEffect(() => {
+    if (view !== "snapchat" || !canSeeSnapLeads) return;
+    const id = setInterval(() => void loadSnapLeads(true), 20000);
+    return () => clearInterval(id);
+  }, [view, canSeeSnapLeads, loadSnapLeads]);
+
   // Restore the admin's view-only hidden conversations.
   useEffect(() => {
     try {
@@ -1219,17 +1274,36 @@ export function OmnichannelInboxWorkspace({
               {(Object.keys(channelMeta) as Channel[]).map((ch) => {
                 const M = channelMeta[ch];
                 const Icon = M.icon;
-                const connected = ch === "whatsapp";
-                return (
-                  <span
-                    key={ch}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${connected ? M.badge : "border-slate-200 bg-white/70 text-slate-400"}`}
-                    title={connected ? t("متصل", "Connected") : t("قريباً", "Coming soon")}
-                  >
+                const connected = ch === "whatsapp" || ch === "snapchat";
+                // WhatsApp and Snapchat are real views you can switch between; the rest
+                // stay inert chips until those channels actually exist.
+                const clickable = connected && (ch === "whatsapp" || canSeeSnapLeads);
+                const active = (ch === "snapchat" && view === "snapchat") || (ch === "whatsapp" && view !== "snapchat");
+                const body = (
+                  <>
                     <Icon className="h-3 w-3" />
                     {M.label}
                     <span className={`h-1.5 w-1.5 rounded-full ${connected ? M.dot : "bg-slate-300"}`} />
-                  </span>
+                  </>
+                );
+                const base = `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${connected ? M.badge : "border-slate-200 bg-white/70 text-slate-400"}`;
+                if (!clickable) {
+                  return (
+                    <span key={ch} className={base} title={connected ? t("متصل", "Connected") : t("قريباً", "Coming soon")}>
+                      {body}
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setView(ch === "snapchat" ? "snapchat" : "inbox")}
+                    className={`${base} transition hover:brightness-95 ${active ? "ring-2 ring-offset-1 ring-violet-400" : ""}`}
+                    title={t("متصل — اضغط للعرض", "Connected — click to open")}
+                  >
+                    {body}
+                  </button>
                 );
               })}
             </div>
@@ -1343,7 +1417,110 @@ export function OmnichannelInboxWorkspace({
         </div>
       )}
 
-      <section className={`grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px] ${readOnly && view === "dashboard" ? "hidden" : ""}`}>
+      {view === "snapchat" && canSeeSnapLeads && (
+        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-yellow-50/60 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <SnapchatIcon className="h-4 w-4 text-yellow-600" />
+              <div>
+                <h2 className="text-sm font-black text-slate-900">{t("ليدز سناب شات", "Snapchat leads")}</h2>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {t(
+                    "كل ليد بيوصل من نماذج سناب شات وبيتوزّع على الفريق تلقائياً.",
+                    "Every lead arriving from Snapchat forms, distributed to the team automatically.",
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {snapLeads && (
+                <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-1 text-[11px] font-bold text-yellow-800">
+                  {snapLeads.length} {t("ليد", "leads")}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadSnapLeads()}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+              >
+                {t("تحديث", "Refresh")}
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[72vh] overflow-auto">
+            {snapLoading && !snapLeads ? (
+              <p className="p-6 text-center text-sm font-semibold text-slate-400">{t("بيحمّل…", "Loading…")}</p>
+            ) : snapError && !snapLeads ? (
+              <p className="p-6 text-center text-sm font-semibold text-rose-500">
+                {t("تعذّر تحميل الليدز.", "Could not load the leads.")}
+              </p>
+            ) : !snapLeads?.length ? (
+              <p className="p-6 text-center text-sm font-semibold text-slate-400">
+                {t("مفيش ليدز لسه.", "No leads yet.")}
+              </p>
+            ) : (
+              <table className="w-full text-start text-[12px]">
+                <thead className="sticky top-0 bg-slate-50 text-[11px] font-black text-slate-500">
+                  <tr>
+                    {[
+                      t("الوقت", "Time"),
+                      t("الاسم", "Name"),
+                      t("الرقم", "Phone"),
+                      t("الفورم / الحملة", "Form / Campaign"),
+                      t("الموظف", "Agent"),
+                      t("الحالة", "Status"),
+                    ].map((h) => (
+                      <th key={h} className="whitespace-nowrap px-3 py-2 text-start font-black">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapLeads.map((l) => (
+                    <tr key={l.lead_id} className="border-t border-slate-100 align-top hover:bg-slate-50/60">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">
+                        {new Date(l.received_at).toLocaleString(isAr ? "ar-EG" : "en-GB")}
+                      </td>
+                      <td className="px-3 py-2 font-bold text-slate-800">{l.name || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-700" dir="ltr">
+                        {l.phone || "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-bold text-slate-700">{l.form_name}</div>
+                        {l.campaign_name && (
+                          <div className="text-[11px] font-semibold text-slate-400">{l.campaign_name}</div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono font-bold text-slate-700">
+                        {l.owner || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {l.status === "distributed" ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                            {t("اتوزّع", "Distributed")}
+                          </span>
+                        ) : l.status === "existing_owner" ? (
+                          <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700">
+                            {t("عميل موجود — فضل مع نفس الموظف", "Existing customer — kept with the same agent")}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
+                            {t("بدون رقم", "No phone")}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* The Snapchat pane only renders when the caller may see it, so the inbox is
+          hidden on the same condition — otherwise losing access blanks the page. */}
+      <section className={`grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px] ${(readOnly && view === "dashboard") || (view === "snapchat" && canSeeSnapLeads) ? "hidden" : ""}`}>
         {/* -------- LEFT: conversation list -------- */}
         <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
           <div className="border-b border-slate-100 p-3">
