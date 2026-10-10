@@ -49,6 +49,29 @@ const PUBLIC_EXACT: readonly string[] = [
  */
 const PUBLIC_PREFIXES: readonly string[] = [];
 
+/**
+ * Paths the server's OWN cron jobs call over 127.0.0.1:3000. They carry no session
+ * — they authenticate with the x-cron-key header, which the middleware verifies
+ * before letting the request through, and which the routes check again themselves.
+ *
+ * These are NOT public: without a valid key they are denied like everything else.
+ */
+const CRON_PATHS: readonly string[] = [
+  // Sends the next paced batch of every running WhatsApp campaign. Runs every
+  // minute; if it is blocked, campaign sending silently stops.
+  "/api/whatsapp/campaign/process",
+  // Evolution session watchdog, every minute.
+  "/api/whatsapp/evolution/monitor",
+  // Support CSAT survey scan, every ten minutes.
+  "/api/support/csat/scan",
+];
+
+/** Is this a cron-only path (reachable with a valid x-cron-key, never anonymously)? */
+export function isCronApiPath(pathname: string): boolean {
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return CRON_PATHS.includes(path);
+}
+
 /** Does this pathname reach the internet without a session? */
 export function isPublicApiPath(pathname: string): boolean {
   // Normalise a trailing slash so "/api/version/" cannot slip past the list.

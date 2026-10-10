@@ -1,4 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { isValidCronKey } from "@/lib/cron-key";
+import { readSession } from "@/lib/session";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { resolveWhatsAppSend, sendWhatsAppText, sendWhatsAppTemplate } from "@/lib/whatsapp-send";
 import { buildTemplateComponents } from "@/lib/whatsapp-cloud";
@@ -135,7 +137,15 @@ async function process() {
   return summary;
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  // Checked here as well as in the middleware: this route sends real WhatsApp
+  // messages to real customers, so it must not depend on one line in one file.
+  // A signed-in operator triggering a tick from the dashboard is let through by the
+  // middleware and arrives here without the header, which is why a session also
+  // passes — see src/lib/cron-key.ts.
+  if (!isValidCronKey(request) && !readSession(request as NextRequest)) {
+    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
   try {
     const summary = await process();
     return NextResponse.json({ ok: true, processed: summary.length, summary });
@@ -145,6 +155,6 @@ export async function POST() {
   }
 }
 
-export async function GET() {
-  return POST();
+export async function GET(request: Request) {
+  return POST(request);
 }
