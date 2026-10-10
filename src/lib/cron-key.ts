@@ -10,14 +10,14 @@ import { safeEqual } from "@/lib/safe-compare";
  * 127.0.0.1:3000 as well, so the whole internet arrives from the same address. The
  * key is the only real evidence.
  *
- * CRON_KEY is the variable to use. WA_EMBED_SECRET is accepted as well because the
- * crontab authenticated with it before this change and the two must not have to be
- * swapped in the same instant — but it is also the Odoo SSO signing secret, so it
- * should be removed here once the crontab uses CRON_KEY.
+ * CRON_KEY is the only accepted value. The crontab briefly sent WA_EMBED_SECRET
+ * instead — that was accepted for one deploy so the app and the crontab did not
+ * have to change in the same instant, and it is gone now: WA_EMBED_SECRET is the
+ * Odoo SSO signing secret, and a secret that opens two unrelated doors is one
+ * leak away from both.
  */
 export function isValidCronKey(request: Request): boolean {
   const provided = request.headers.get("x-cron-key") || "";
   if (!provided) return false;
-  if (safeEqual(provided, (process.env.CRON_KEY || "").trim())) return true;
-  return safeEqual(provided, (process.env.WA_EMBED_SECRET || "").trim());
+  return safeEqual(provided, (process.env.CRON_KEY || "").trim());
 }
