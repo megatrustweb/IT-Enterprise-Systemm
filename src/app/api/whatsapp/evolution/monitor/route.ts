@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runWhatsAppMonitor } from "@/lib/whatsapp-monitor";
 import { readSession } from "@/lib/session";
-import { safeEqual } from "@/lib/safe-compare";
+import { isValidCronKey } from "@/lib/cron-key";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Allowed for the server cron (shared key) or any signed-in user (UI live check). */
 function authed(req: NextRequest): boolean {
-  const key = req.headers.get("x-cron-key");
-  if (safeEqual(key, process.env.WA_EMBED_SECRET)) return true;
+  if (isValidCronKey(req)) return true;
   return Boolean(readSession(req));
 }
 

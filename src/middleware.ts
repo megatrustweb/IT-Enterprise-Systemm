@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isPublicApiPath } from "@/lib/api-public-routes";
+import { isPublicApiPath, isCronApiPath } from "@/lib/api-public-routes";
 
 /**
  * Server-side authentication floor for the whole application — pages AND APIs.
@@ -80,6 +80,19 @@ export async function middleware(req: NextRequest) {
   // An allow-listed API path carries its own authentication (a webhook signature,
   // the PBX token, the Odoo embed token) and is checked inside the route.
   if (isApi && isPublicApiPath(pathname)) return NextResponse.next();
+
+  // The server's own cron jobs (campaign tick, Evolution monitor, CSAT scan) have
+  // no session. They present x-cron-key instead, and are refused without it.
+  if (isApi && isCronApiPath(pathname)) {
+    const provided = req.headers.get("x-cron-key") || "";
+    const cronKey = (process.env.CRON_KEY || "").trim();
+    const legacyKey = (process.env.WA_EMBED_SECRET || "").trim();
+    if (provided && ((cronKey && safeEqual(provided, cronKey)) || (legacyKey && safeEqual(provided, legacyKey)))) {
+      return NextResponse.next();
+    }
+    // No key: fall through to the session check, so an admin can still trigger a
+    // tick from a signed-in browser. An anonymous caller gets 401 below.
+  }
 
   const secret = process.env.SESSION_SECRET?.trim();
   if (!secret || secret.length < 32) {

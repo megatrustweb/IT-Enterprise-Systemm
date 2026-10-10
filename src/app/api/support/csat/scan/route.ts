@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sendCsatSurveys } from "@/lib/support-csat";
-import { safeEqual } from "@/lib/safe-compare";
+import { isValidCronKey } from "@/lib/cron-key";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,12 +8,10 @@ export const dynamic = "force-dynamic";
 /**
  * Cron entrypoint: sends the CSAT survey for recently-closed tickets that have
  * not been surveyed yet. Called by a server crontab every ~10 minutes with the
- * shared secret in the x-cron-key header (same value as WA_EMBED_SECRET).
+ * shared secret in the x-cron-key header (CRON_KEY — see src/lib/cron-key.ts).
  */
 export async function GET(req: NextRequest) {
-  const key = req.headers.get("x-cron-key");
-  const secret = process.env.WA_EMBED_SECRET;
-  if (!safeEqual(key, secret)) {
+  if (!isValidCronKey(req)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   try {
