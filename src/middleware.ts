@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPublicApiPath, isCronApiPath } from "@/lib/api-public-routes";
+import { isSessionRevoked } from "@/lib/session-revocation";
 
 /**
  * Server-side authentication floor for the whole application — pages AND APIs.
@@ -86,8 +87,7 @@ export async function middleware(req: NextRequest) {
   if (isApi && isCronApiPath(pathname)) {
     const provided = req.headers.get("x-cron-key") || "";
     const cronKey = (process.env.CRON_KEY || "").trim();
-    const legacyKey = (process.env.WA_EMBED_SECRET || "").trim();
-    if (provided && ((cronKey && safeEqual(provided, cronKey)) || (legacyKey && safeEqual(provided, legacyKey)))) {
+    if (provided && cronKey && safeEqual(provided, cronKey)) {
       return NextResponse.next();
     }
     // No key: fall through to the session check, so an admin can still trigger a
@@ -127,6 +127,22 @@ export async function middleware(req: NextRequest) {
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname)}`;
     return NextResponse.redirect(url);
+  }
+
+  // Suspended since this cookie was issued? The cookie lasts 30 days, so without
+  // this an agent who was suspended today would keep working on the phone in their
+  // pocket for up to a month — "Suspend" was only half a block. Answered from the
+  // same column the login endpoint checks, cached for a minute, and fails open.
+  if (await isSessionRevoked(session.u)) {
+    const res = isApi
+      ? NextResponse.json(
+          { ok: false, error: "account_suspended", message: "الحساب موقوف. برجاء التواصل مع الإدارة." },
+          { status: 403 },
+        )
+      : NextResponse.redirect(new URL("/login?error=account_suspended", req.url));
+    // Drop the cookie as well, so the browser stops replaying a dead session.
+    res.cookies.set({ name: SESSION_COOKIE, value: "", path: "/", maxAge: 0 });
+    return res;
   }
 
   // A read-only campaign monitor may use ONLY the desktop MegaChat inbox
