@@ -6,6 +6,7 @@ import {
   getWhatsAppGatewayToken,
   getWhatsAppInboundWebhookUrl,
 } from "@/lib/whatsapp-inbound-url";
+import { safeEqual } from "@/lib/safe-compare";
 
 type GatewayInboundPayload = {
   id?: string;
@@ -178,11 +179,17 @@ export function isAuthorizedWebhook(req: Request) {
   const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
   const headerSecret = req.headers.get("x-webhook-secret") || "";
 
-  if (webhookSecret && headerSecret === webhookSecret) return true;
-  if (bearer && tokens.includes(bearer)) return true;
+  // Constant-time throughout: these are shared secrets, and `includes` on an array
+  // of tokens compares them byte-by-byte with early exit.
+  if (safeEqual(headerSecret, webhookSecret)) return true;
+  if (bearer && tokens.some((token) => safeEqual(bearer, token))) return true;
 
-  // Allow unsigned webhook only when explicitly enabled for local debugging.
-  if (process.env.WHATSAPP_ALLOW_UNSIGNED_WEBHOOK === "true") return true;
+  // Unsigned webhooks are for local debugging only. The env flag used to work
+  // anywhere, so one stray line in the production .env would have accepted forged
+  // customer messages from the whole internet; now production ignores it.
+  if (process.env.NODE_ENV !== "production" && process.env.WHATSAPP_ALLOW_UNSIGNED_WEBHOOK === "true") {
+    return true;
+  }
 
   return false;
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { safeEqual } from "@/lib/safe-compare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as { token?: string; snapshot?: SnapItem[] } | null;
   const token = String(body?.token ?? req.headers.get("x-call-token") ?? req.nextUrl.searchParams.get("token") ?? "");
   const expected = process.env.CALL_WEBHOOK_TOKEN || "";
-  if (!expected || token !== expected) {
+  if (!safeEqual(token, expected)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
 

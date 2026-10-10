@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { signSession, readSession, sessionCookieOptions, SESSION_COOKIE, isSessionConfigured } from "@/lib/session";
+import { safeEqual } from "@/lib/safe-compare";
+import { hitRateLimit, isRateLimited, clearRateLimit, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +39,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Brute-force floor. There was none: passwords could be tried as fast as the
+    // network allowed, which makes any short or reused staff password a few minutes
+    // of work. Counted on FAILURE only (see below), so a working user never meets it.
+    const ip = clientIp(request);
+    const ipGate = isRateLimited(LOGIN_IP_KEY + ip, MAX_FAILURES_PER_IP);
+    if (!ipGate.allowed) return tooMany(ipGate.retryAfter);
+
     const body = (await request.json().catch(() => null)) as
       | { username?: string; password?: string }
       | null;
@@ -48,10 +57,17 @@ export async function POST(request: NextRequest) {
     }
 
     const normalized = username.toLowerCase();
+    const accountGate = isRateLimited(LOGIN_USER_KEY + normalized, MAX_FAILURES_PER_ACCOUNT);
+    if (!accountGate.allowed) return tooMany(accountGate.retryAfter);
+
     const admin = adminCredentials();
 
-    // 1) System owner.
-    if (admin.email && normalized === admin.email && password === admin.password) {
+    // 1) System owner. Constant-time compare, and an unset ADMIN_LOGIN_PASSWORD
+    // authorises nobody (safeEqual refuses an empty expected value) — otherwise a
+    // missing env var would let anyone who knows the admin email straight in.
+    if (admin.email && normalized === admin.email && safeEqual(password, admin.password)) {
+      clearRateLimit(LOGIN_IP_KEY + ip);
+      clearRateLimit(LOGIN_USER_KEY + normalized);
       const token = signSession({ u: normalized, n: "MegaMatrix Admin", r: "admin" });
       return issue(request, token, { username: normalized, role: "admin", team: null });
     }
@@ -71,9 +87,17 @@ export async function POST(request: NextRequest) {
     const employee = Array.isArray(rows) && rows.length ? (rows[0] as { id: number; username: string; full_name: string; job_title: string }) : null;
 
     if (!employee) {
-      // Same message either way — don't reveal whether the username exists.
+      // Count the failure against both the address and the account, then answer the
+      // same way whether or not the username exists.
+      hitRateLimit(LOGIN_IP_KEY + ip, MAX_FAILURES_PER_IP, FAILURE_WINDOW_MS);
+      hitRateLimit(LOGIN_USER_KEY + normalized, MAX_FAILURES_PER_ACCOUNT, FAILURE_WINDOW_MS);
       return NextResponse.json({ ok: false, error: "Invalid credentials" }, { status: 401 });
     }
+
+    // Correct credentials — forget the earlier failures so a colleague sharing the
+    // office IP is not locked out by someone else's typos.
+    clearRateLimit(LOGIN_IP_KEY + ip);
+    clearRateLimit(LOGIN_USER_KEY + normalized);
 
     // 3) Enrich with the agent record (team drives inbox visibility).
     const { data: agent } = await supabase
@@ -113,6 +137,25 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : "session error";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
+}
+
+/** 15 minutes, 10 tries per account, 30 per address (username spraying). */
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILURES_PER_ACCOUNT = 10;
+const MAX_FAILURES_PER_IP = 30;
+const LOGIN_USER_KEY = "login:user:";
+const LOGIN_IP_KEY = "login:ip:";
+
+function tooMany(retryAfter: number) {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: "too_many_attempts",
+      message: "محاولات كثيرة. برجاء المحاولة بعد قليل.",
+      retryAfter,
+    },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } },
+  );
 }
 
 function issue(

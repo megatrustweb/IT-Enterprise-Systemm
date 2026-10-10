@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sendCsatSurveys } from "@/lib/support-csat";
+import { safeEqual } from "@/lib/safe-compare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const key = req.headers.get("x-cron-key");
   const secret = process.env.WA_EMBED_SECRET;
-  if (!secret || key !== secret) {
+  if (!safeEqual(key, secret)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   try {
