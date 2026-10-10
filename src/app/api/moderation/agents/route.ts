@@ -35,7 +35,13 @@ export async function POST(request: NextRequest) {
     const origin = new URL(request.url).origin;
     const res = await fetch(`${origin}/api/call-center/agents`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // Forward this request's session cookie. /api/* is deny-by-default now, so a
+      // server-to-server call with no cookie would be refused with a 401 that looks
+      // like a failure to create the moderator.
+      headers: {
+        "Content-Type": "application/json",
+        cookie: request.headers.get("cookie") || "",
+      },
       body: JSON.stringify({ full_name: fullName, email, brand, team: "moderation", role: "agent" }),
     });
     const created = await res.json();

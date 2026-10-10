@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { notifyUser } from "@/lib/web-push-db";
+import { safeEqual } from "@/lib/safe-compare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 async function handleIncoming(input: { extension: string; caller: string; token: string }) {
   try {
     const expected = process.env.CALL_WEBHOOK_TOKEN || "";
-    if (!expected || input.token !== expected) {
+    if (!safeEqual(input.token, expected)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
 

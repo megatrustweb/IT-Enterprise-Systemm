@@ -1,11 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicApiPath } from "@/lib/api-public-routes";
 
 /**
- * Server-side authentication floor for the whole dashboard. Until now every
- * /dashboard/* page was gated only by client-side localStorage (editable in
- * devtools). This middleware verifies the SIGNED session cookie on the server and
- * redirects unauthenticated requests to /login — the real gate. Fine-grained
- * per-route authorization (RBAC paths) is enforced in the pages/APIs on top.
+ * Server-side authentication floor for the whole application — pages AND APIs.
+ *
+ * Two jobs:
+ *
+ *  1. /dashboard/*  — verify the signed session cookie before any page renders
+ *     (these pages used to be gated only by client-side localStorage, editable in
+ *     devtools).
+ *
+ *  2. /api/*        — DENY BY DEFAULT. Only the paths named in
+ *     src/lib/api-public-routes.ts may be reached without a session; everything
+ *     else answers 401 before the route runs. This exists because an external
+ *     review found 44 unauthenticated API routes, including one that served real
+ *     customer names and phone numbers to anyone on the internet. Those holes were
+ *     all missing lines, and a matcher of "/dashboard/:path*" meant nothing caught
+ *     them. Per-route authorization (admin-only, team-only, owner-only) still
+ *     applies on top — this is the floor, not the ceiling.
  *
  * Runs on the Edge runtime, so it verifies the HMAC with Web Crypto (the same
  * scheme as src/lib/session.ts, which uses node:crypto).
@@ -25,6 +37,14 @@ function bytesToB64url(buf: ArrayBuffer): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** Constant-time compare of two equal-purpose strings (Edge has no timingSafeEqual). */
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 type VerifiedSession = { u?: string; exp?: number; t?: string; ar?: string };
 
 async function verify(token: string | undefined, secret: string): Promise<VerifiedSession | null> {
@@ -42,7 +62,8 @@ async function verify(token: string | undefined, secret: string): Promise<Verifi
       ["sign"],
     );
     const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
-    if (bytesToB64url(mac) !== provided) return null;
+    // Constant-time: a plain !== leaks signature bytes by how long it takes to fail.
+    if (!safeEqual(bytesToB64url(mac), provided)) return null;
     const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(body))) as VerifiedSession;
     if (!payload?.u || typeof payload.exp !== "number") return null;
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
@@ -53,38 +74,69 @@ async function verify(token: string | undefined, secret: string): Promise<Verifi
 }
 
 export async function middleware(req: NextRequest) {
+  const pathname = req.nextUrl.pathname;
+  const isApi = pathname.startsWith("/api/");
+
+  // An allow-listed API path carries its own authentication (a webhook signature,
+  // the PBX token, the Odoo embed token) and is checked inside the route.
+  if (isApi && isPublicApiPath(pathname)) return NextResponse.next();
+
   const secret = process.env.SESSION_SECRET?.trim();
-  // Fail OPEN if the secret isn't available to the middleware runtime — never lock
-  // the whole company out over a config/runtime issue; APIs still verify per-route.
-  if (!secret || secret.length < 32) return NextResponse.next();
+  if (!secret || secret.length < 32) {
+    // FAIL CLOSED. This used to fail open "so a config problem could never lock the
+    // company out" — which meant one missing env var silently published every API
+    // and every dashboard page. A visible outage is recoverable; a silent one that
+    // serves customer data is not. Verified before deploy: the middleware runtime
+    // on this server DOES read SESSION_SECRET (an anonymous /dashboard request
+    // redirects to /login), so this branch means genuine misconfiguration.
+    if (isApi) {
+      return NextResponse.json(
+        { ok: false, error: "server_misconfigured", detail: "SESSION_SECRET is missing or too short" },
+        { status: 503 },
+      );
+    }
+    const url = req.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "?error=server_misconfigured";
+    return NextResponse.redirect(url);
+  }
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = await verify(token, secret);
-  if (session) {
-    // A read-only campaign monitor may use ONLY the desktop MegaChat inbox
-    // (/dashboard/crm/omnichannel-inbox). Every other /dashboard/* route bounces
-    // there, so it can never reach IT or any other module.
-    if (
-      String(session.t || "").toLowerCase() === "campaign_monitor" ||
-      String(session.ar || "").toLowerCase() === "monitor"
-    ) {
-      const home = "/dashboard/crm/omnichannel-inbox";
-      if (!req.nextUrl.pathname.startsWith(home)) {
-        const m = req.nextUrl.clone();
-        m.pathname = home;
-        m.search = "";
-        return NextResponse.redirect(m);
-      }
+
+  if (!session) {
+    // An API answers 401 as data — a redirect to an HTML login page would arrive at
+    // fetch() as a confusing 200 and could be rendered as if it were a result.
+    if (isApi) {
+      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    return NextResponse.next();
+    const url = req.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = `?next=${encodeURIComponent(pathname)}`;
+    return NextResponse.redirect(url);
   }
 
-  const url = req.nextUrl.clone();
-  url.pathname = "/login";
-  url.search = `?next=${encodeURIComponent(req.nextUrl.pathname)}`;
-  return NextResponse.redirect(url);
+  // A read-only campaign monitor may use ONLY the desktop MegaChat inbox
+  // (/dashboard/crm/omnichannel-inbox). Every other /dashboard/* route bounces
+  // there, so it can never reach IT or any other module. (APIs enforce the same
+  // limit per route, via isReadOnlyMonitor.)
+  if (
+    !isApi &&
+    (String(session.t || "").toLowerCase() === "campaign_monitor" ||
+      String(session.ar || "").toLowerCase() === "monitor")
+  ) {
+    const home = "/dashboard/crm/omnichannel-inbox";
+    if (!pathname.startsWith(home)) {
+      const m = req.nextUrl.clone();
+      m.pathname = home;
+      m.search = "";
+      return NextResponse.redirect(m);
+    }
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: ["/dashboard/:path*", "/api/:path*"],
 };

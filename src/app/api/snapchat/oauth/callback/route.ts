@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSession } from "@/lib/session";
 import { exchangeSnapCode } from "@/lib/snapchat-leads";
+import { safeEqual } from "@/lib/safe-compare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
 
   const state = p.get("state") || "";
   const expected = request.cookies.get("snap_oauth_state")?.value || "";
-  if (!state || state !== expected) return back("error=bad_state");
+  if (!safeEqual(state, expected)) return back("error=bad_state");
 
   const code = p.get("code");
   if (!code) return back("error=no_code");
