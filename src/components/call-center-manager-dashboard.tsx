@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock, BadgeDollarSign,
   TrendingUp, Users, RefreshCw, Loader2, ExternalLink, Package,
-  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, RadioTower,
+  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, BarChart3,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { ManagerRecordings } from "@/components/manager-recordings";
 import { CampaignsWorkspace } from "@/components/campaigns-workspace";
-import { CallCenterSimControl } from "@/components/call-center-sim-control";
+import { CampaignDashboard } from "@/components/campaign-dashboard";
 import { OdooEmbed } from "@/components/odoo-embed";
 import { CallCenterAgentsManager } from "@/components/call-center-agents-manager";
 import { OmnichannelInboxWorkspace } from "@/components/omnichannel-inbox-workspace";
@@ -85,7 +85,7 @@ export function CallCenterManagerDashboard() {
   const isAr = language === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
-  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "sim" | "odoo">("overview");
+  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo">("overview");
   const [scope, setScope] = useState<Scope>("all");
   const [period, setPeriod] = useState<Period>("month");
   const [customFrom, setCustomFrom] = useState("");
@@ -279,14 +279,14 @@ export function CallCenterManagerDashboard() {
 
       {/* View tabs */}
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 pb-2">
-        {([["overview", t("نظرة عامة", "Overview")], ["recordings", t("تسجيلات المكالمات", "Call recordings")], ["whatsapp", t("الشات (واتساب)", "Chat (WhatsApp)")], ["campaigns", t("حملات واتساب", "WhatsApp Campaigns")], ["agents", t("الوكلاء", "Agents")], ["sim", t("الخطوط (SIM)", "Lines (SIM)")], ["odoo", t("داشبورد أودو", "Odoo dashboard")]] as ["overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "sim" | "odoo", string][]).map(([v, label]) => (
+        {([["overview", t("نظرة عامة", "Overview")], ["recordings", t("تسجيلات المكالمات", "Call recordings")], ["whatsapp", t("الشات (واتساب)", "Chat (WhatsApp)")], ["campaigns", t("حملات واتساب", "WhatsApp Campaigns")], ["agents", t("الوكلاء", "Agents")], ["megachat", t("داشبورد ميجا شات", "MegaChat dashboard")], ["odoo", t("داشبورد أودو", "Odoo dashboard")]] as ["overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo", string][]).map(([v, label]) => (
           <button key={v} onClick={() => setView(v)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${view === v ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
             {v === "recordings" && <FileAudio className="h-4 w-4" />}
             {v === "whatsapp" && <MessageCircle className="h-4 w-4" />}
             {v === "campaigns" && <Megaphone className="h-4 w-4" />}
             {v === "agents" && <Users className="h-4 w-4" />}
-            {v === "sim" && <RadioTower className="h-4 w-4" />}
+            {v === "megachat" && <BarChart3 className="h-4 w-4" />}
             {v === "odoo" && <ExternalLink className="h-4 w-4" />}
             {label}
           </button>
@@ -310,7 +310,16 @@ export function CallCenterManagerDashboard() {
       {view === "agents" && <CallCenterAgentsManager />}
 
       {/* SIM / lines control (moved here from the old Call Center landing). */}
-      {view === "sim" && <CallCenterSimControl />}
+      {/* The MegaChat campaign dashboard — the same analytics the read-only campaign
+          monitor watches, in place of the SIM-lines panel the manager never used. It
+          needs no props, and /api/campaign/analytics already answers a call-center
+          manager (canManageCallCenter), so there is nothing to widen. The SIM panel
+          itself still lives at /dashboard/crm/call-center-sim. */}
+      {view === "megachat" && (
+        <div className="h-[78vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+          <CampaignDashboard />
+        </div>
+      )}
 
       {/* Odoo dashboard tab (SSO auto-login as the manager) */}
       {view === "odoo" && (
