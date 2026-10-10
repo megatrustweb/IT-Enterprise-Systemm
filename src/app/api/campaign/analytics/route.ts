@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, isReadOnlyMonitor, canManageCallCenter } from "@/lib/session";
+import { selectAllPages } from "@/lib/supabase-chunk";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,10 +85,19 @@ export async function GET(req: NextRequest) {
   // ---- 2) Owned leads (owner map) -------------------------------------------
   const owners: OwnerRow[] = [];
   for (const c of chunk(eligibleUsernames, 100)) {
-    const { data } = await supabase
-      .from("customer_owners")
-      .select("customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, has_sale, source_platform")
-      .in("owner_username", c);
+    // Paged. PostgREST caps a plain select at 1,000 rows without saying so, and
+    // this pool owns more than that — the dashboard read 0 conversations on a day
+    // with 26 inbound messages because the customer who wrote in was row 1,001.
+    const { data, error } = await selectAllPages<OwnerRow>((from, to) =>
+      supabase
+        .from("customer_owners")
+        .select("customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, has_sale, source_platform")
+        .in("owner_username", c)
+        .range(from, to),
+    );
+    if (error) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    }
     for (const o of (data || []) as OwnerRow[]) {
       if (brandFilter !== "all" && String(o.line_brand || "").toLowerCase() !== brandFilter) continue;
       owners.push(o);
@@ -104,13 +114,22 @@ export async function GET(req: NextRequest) {
   type Msg = { customer_phone: string; direction: string; created_at: string };
   const msgs: Msg[] = [];
   for (const c of chunk(ownedPhones, 120)) {
-    const { data } = await supabase
-      .from("whatsapp_messages")
-      .select("customer_phone, direction, created_at")
-      .in("customer_phone", c)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso)
-      .order("created_at", { ascending: true });
+    // Paged for the same reason: 120 busy customers over a 30-day range pass 1,000
+    // messages easily, and the ones past the cap would vanish from every number on
+    // the page — response rate and reply time included.
+    const { data, error } = await selectAllPages<Msg>((from, to) =>
+      supabase
+        .from("whatsapp_messages")
+        .select("customer_phone, direction, created_at")
+        .in("customer_phone", c)
+        .gte("created_at", fromIso)
+        .lte("created_at", toIso)
+        .order("created_at", { ascending: true })
+        .range(from, to),
+    );
+    if (error) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    }
     for (const m of (data || []) as Msg[]) msgs.push(m);
   }
 

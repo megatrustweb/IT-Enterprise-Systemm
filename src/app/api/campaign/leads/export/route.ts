@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, isReadOnlyMonitor, canManageCallCenter } from "@/lib/session";
+import { selectAllPages } from "@/lib/supabase-chunk";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,10 +74,17 @@ export async function GET(req: NextRequest) {
   const ownerByPhone = new Map<string, OwnerRow>();
   for (const c of chunk(eligibleUsernames, 100)) {
     if (!c.length) continue;
-    const { data } = await supabase
-      .from("customer_owners")
-      .select("customer_phone, owner_username, line_brand, customer_name, hot_lead, has_sale, source_platform")
-      .in("owner_username", c);
+    // Paged: PostgREST stops a plain select at 1,000 rows without reporting it, and
+    // this pool owns more. An export that silently drops the customers past that
+    // line is worse than one that fails — it looks like the whole book.
+    const { data, error } = await selectAllPages<OwnerRow>((from, to) =>
+      supabase
+        .from("customer_owners")
+        .select("customer_phone, owner_username, line_brand, customer_name, hot_lead, has_sale, source_platform")
+        .in("owner_username", c)
+        .range(from, to),
+    );
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     for (const o of (data || []) as OwnerRow[]) {
       if (brandFilter !== "all" && String(o.line_brand || "").toLowerCase() !== brandFilter) continue;
       ownerByPhone.set(normalizeWhatsAppPhone(String(o.customer_phone || "")), o);
@@ -88,14 +96,18 @@ export async function GET(req: NextRequest) {
   const firstInByPhone = new Map<string, string>();
   for (const c of chunk(ownedPhones, 120)) {
     if (!c.length) continue;
-    const { data } = await supabase
-      .from("whatsapp_messages")
-      .select("customer_phone, created_at")
-      .eq("direction", "inbound")
-      .in("customer_phone", c)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso)
-      .order("created_at", { ascending: true });
+    const { data, error } = await selectAllPages<{ customer_phone: string; created_at: string }>((from, to) =>
+      supabase
+        .from("whatsapp_messages")
+        .select("customer_phone, created_at")
+        .eq("direction", "inbound")
+        .in("customer_phone", c)
+        .gte("created_at", fromIso)
+        .lte("created_at", toIso)
+        .order("created_at", { ascending: true })
+        .range(from, to),
+    );
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     for (const m of (data || []) as { customer_phone: string; created_at: string }[]) {
       const phone = normalizeWhatsAppPhone(String(m.customer_phone || ""));
       if (!firstInByPhone.has(phone)) firstInByPhone.set(phone, m.created_at);
