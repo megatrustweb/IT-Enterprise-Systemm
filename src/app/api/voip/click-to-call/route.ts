@@ -10,11 +10,21 @@ type ClickToCallBody = {
   targetExt?: string;
 };
 
+/**
+ * AMI is call control: whoever holds this password can originate calls on the PBX,
+ * read channel state and hang up live conversations. The password used to sit in
+ * this file as a literal fallback, which put it in every clone of the repository
+ * and in every built bundle on disk. It is read from the environment only now, and
+ * an unset variable refuses the request instead of trying a published one.
+ *
+ * Host, port, username and channel keep their defaults: they are addresses and
+ * names, not secrets, and losing them would only break the feature.
+ */
 const amiConfig = {
   host: process.env.FREEPBX_AMI_HOST ?? "10.10.2.11",
   port: Number(process.env.FREEPBX_AMI_PORT ?? 5038),
   username: process.env.FREEPBX_AMI_USERNAME ?? "crm_click",
-  password: process.env.FREEPBX_AMI_PASSWORD ?? "Megatrust@2026",
+  password: (process.env.FREEPBX_AMI_PASSWORD ?? "").trim(),
   sourceChannel: process.env.FREEPBX_CLICK_TO_CALL_SOURCE ?? "PJSIP/102",
   context: process.env.FREEPBX_CLICK_TO_CALL_CONTEXT ?? "from-internal",
 };
@@ -156,6 +166,15 @@ export async function POST(request: NextRequest) {
   let socket: net.Socket | null = null;
 
   try {
+    if (!amiConfig.password) {
+      // Say which variable is missing rather than failing at the AMI login with a
+      // blank password, which looks like a PBX fault.
+      return NextResponse.json(
+        { ok: false, error: "FREEPBX_AMI_PASSWORD is not configured on the server" },
+        { status: 500 },
+      );
+    }
+
     const body = (await request.json()) as ClickToCallBody;
     const targetExt = sanitizeExtension(String(body.targetExt ?? ""));
 
