@@ -35,6 +35,8 @@ import {
   Users2,
   X,
   Ghost,
+  Reply,
+  Copy,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
@@ -107,6 +109,8 @@ type ThreadMessage = {
     reaction?: string;
     /** A WhatsApp location pin the customer shared. */
     location?: { latitude: number; longitude: number; name?: string; address?: string };
+    /** Set when this message is a reply: the id of the message it quotes. */
+    context?: { id?: string } | null;
   } | null;
 };
 
@@ -307,6 +311,10 @@ export function OmnichannelInboxWorkspace({
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [composer, setComposer] = useState("");
+  // The message the agent is replying to (WhatsApp quoted reply), and the id of the
+  // message whose text was just copied — used only to flash a "copied" tick.
+  const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
   // Live lock: who (if anyone else) is currently working the open conversation.
   const [lock, setLock] = useState<{ held: boolean; byName: string | null } | null>(null);
@@ -1057,15 +1065,18 @@ export function OmnichannelInboxWorkspace({
     setSendError("");
     const sentAttachment = attachment;
     // optimistic bubble
+    const quoted = replyTo;
     const optimistic: ThreadMessage = {
       id: `tmp-${Date.now()}`,
       body: text || (sentAttachment ? `📎 ${sentAttachment.filename}` : ""),
       created_at: new Date().toISOString(),
       direction: "outbound",
       status: "sending",
+      raw_payload: quoted?.wa_message_id ? { context: { id: quoted.wa_message_id } } : undefined,
     };
     setMessages((prev) => [...prev, optimistic]);
     setComposer("");
+    setReplyTo(null);
     setAttachment(null);
     requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" }));
 
@@ -1084,6 +1095,9 @@ export function OmnichannelInboxWorkspace({
           customerName: active.customer_name || undefined,
           brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
           conversationInstance: active.instance || undefined,
+          // WhatsApp quotes the original message when we pass its id; the API
+          // already forwards this to the Cloud API as context.message_id.
+          replyToWaMessageId: quoted?.wa_message_id || undefined,
         }),
       });
       const json = await res.json();
@@ -1106,6 +1120,47 @@ export function OmnichannelInboxWorkspace({
     } finally {
       setSending(false);
     }
+  }
+
+  /** Copy a message's text. navigator.clipboard needs a secure context; the
+   *  textarea fallback keeps it working on plain HTTP and older mobile browsers. */
+  async function copyMessage(m: ThreadMessage) {
+    const text = (m.body || "").trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopiedId(m.id);
+      window.setTimeout(() => setCopiedId((cur) => (cur === m.id ? null : cur)), 1400);
+    } catch {
+      setSendError(t("تعذّر النسخ", "Copy failed"));
+    }
+  }
+
+  /** The message a reply quotes, if it is still loaded in this thread. */
+  function quotedOf(m: ThreadMessage): ThreadMessage | null {
+    const id = m.raw_payload?.context?.id;
+    if (!id) return null;
+    return messages.find((x) => x.wa_message_id === id) || null;
+  }
+
+  /** One line of preview for a quoted bubble — media has no body worth showing. */
+  function previewOf(m: ThreadMessage): string {
+    const body = (m.body || "").trim();
+    if (body) return body.length > 90 ? body.slice(0, 90) + "…" : body;
+    if (m.raw_payload?.location) return t("📍 موقع", "📍 Location");
+    if (m.raw_payload?.media || m.raw_payload?.media_kind) return t("📎 مرفق", "📎 Attachment");
+    return t("رسالة", "Message");
   }
 
   async function sendVoiceNote(base64: string, mime: string) {
@@ -1969,8 +2024,51 @@ export function OmnichannelInboxWorkspace({
                   messages.map((m) => {
                     const out = String(m.direction || "").toLowerCase() !== "inbound";
                     return (
-                      <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
+                      <div key={m.id} id={`msg-${m.id}`} className={`group flex items-center gap-1.5 ${out ? "justify-end" : "justify-start"}`}>
+                        {/* Per-message actions. They sit outside the bubble and appear
+                            on hover (always visible on touch, which has no hover). */}
+                        <div className={`flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 ${out ? "order-first" : "order-last"}`}>
+                          <button
+                            type="button"
+                            onClick={() => { setReplyTo(m); }}
+                            title={t("رد على هذه الرسالة", "Reply to this message")}
+                            aria-label={t("رد على هذه الرسالة", "Reply to this message")}
+                            className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-violet-600"
+                          >
+                            <Reply className="h-3.5 w-3.5" />
+                          </button>
+                          {(m.body || "").trim() ? (
+                            <button
+                              type="button"
+                              onClick={() => void copyMessage(m)}
+                              title={t("نسخ النص", "Copy text")}
+                              aria-label={t("نسخ النص", "Copy text")}
+                              className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-violet-600"
+                            >
+                              {copiedId === m.id
+                                ? <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                : <Copy className="h-3.5 w-3.5" />}
+                            </button>
+                          ) : null}
+                        </div>
                         <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${out ? "rounded-br-md bg-violet-600 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>
+                          {/* The quoted message, when this one is a reply. Clicking it
+                              scrolls to the original, the way WhatsApp does. */}
+                          {m.raw_payload?.context?.id ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const q = quotedOf(m);
+                                if (q) document.getElementById(`msg-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                              }}
+                              className={`mb-1.5 block w-full rounded-lg border-r-[3px] px-2 py-1 text-right text-[11px] leading-snug ${out ? "border-violet-300 bg-violet-500/40 text-violet-50" : "border-violet-400 bg-slate-50 text-slate-500"}`}
+                            >
+                              {(() => {
+                                const q = quotedOf(m);
+                                return q ? previewOf(q) : t("رسالة مقتبسة", "Quoted message");
+                              })()}
+                            </button>
+                          ) : null}
                           {/* Inside a group, label each inbound message with the
                               participant who sent it (WhatsApp-style). */}
                           {!out && active?.is_group && m.raw_payload?.pushName && (
@@ -2061,6 +2159,31 @@ export function OmnichannelInboxWorkspace({
                 {sendError && (
                   <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{sendError}</p>
                 )}
+                {/* What we are replying to — mirrors WhatsApp's quoted strip, and is
+                    the only way the agent can tell which message the reply attaches to. */}
+                {replyTo && mode === "reply" ? (
+                  <div className="mb-2 flex items-start gap-2 rounded-xl border-r-[3px] border-violet-500 bg-violet-50 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-black uppercase tracking-wide text-violet-600">
+                        {t("ردًا على", "Replying to")}
+                        {" · "}
+                        {String(replyTo.direction || "").toLowerCase() === "inbound"
+                          ? (active?.customer_name || t("العميل", "Customer"))
+                          : t("أنت", "You")}
+                      </p>
+                      <p className="truncate text-xs font-semibold text-slate-600">{previewOf(replyTo)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(null)}
+                      title={t("إلغاء الرد", "Cancel reply")}
+                      aria-label={t("إلغاء الرد", "Cancel reply")}
+                      className="shrink-0 rounded-full p-1 text-slate-400 transition hover:bg-white hover:text-rose-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : null}
                 <div className="mb-2 flex items-center gap-1">
                   <button onClick={() => setMode("reply")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "reply" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-100"}`}>
                     <MessageCircle className="h-3.5 w-3.5" />{t("رد", "Reply")}
