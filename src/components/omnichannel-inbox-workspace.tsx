@@ -37,6 +37,7 @@ import {
   Ghost,
   Reply,
   Copy,
+  Tag,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
@@ -70,6 +71,14 @@ type InboxConversation = {
   is_group?: boolean;
   /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
   hot_lead?: boolean;
+  /** What the customer said, recorded by the agent — see LEAD_STATUS below. */
+  lead_status?: string | null;
+  lead_note?: string | null;
+  lead_status_by?: string | null;
+  lead_status_at?: string | null;
+  purchase_product?: string | null;
+  purchase_price?: number | null;
+  purchase_at?: string | null;
   /** Campaign this customer replied from (badge), or null. */
   source_campaign?: string | null;
   /** Social platform the lead came from (facebook/instagram/…) → logo badge. */
@@ -115,6 +124,31 @@ type ThreadMessage = {
     failure?: { code?: number | null; title?: string | null; detail?: string | null } | null;
   } | null;
 };
+
+/**
+ * What the customer said, as the agent heard it. Four answers and no more: a free
+ * text box would give every agent their own vocabulary and nothing countable at the
+ * end of the month. The note beside it carries the detail.
+ *
+ * This is NOT the same axis as 🔥 hot (urgency) or 💰 sale (outcome). A lead can be
+ * interested and not urgent, or hot and not yet sold.
+ */
+const LEAD_STATUS = {
+  interested:     { ar: "مهتم",          en: "Interested",   dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  not_interested: { ar: "غير مهتم",      en: "Not interested", dot: "bg-rose-500",   chip: "bg-rose-50 text-rose-700 border-rose-200" },
+  tech_support:   { ar: "طالب دعم فنى",  en: "Wants support", dot: "bg-sky-500",     chip: "bg-sky-50 text-sky-700 border-sky-200" },
+  cold:           { ar: "كولد ليد",      en: "Cold lead",    dot: "bg-slate-400",   chip: "bg-slate-100 text-slate-600 border-slate-200" },
+  purchased:      { ar: "تم الشراء",     en: "Purchased",    dot: "bg-amber-500",   chip: "bg-amber-50 text-amber-800 border-amber-300" },
+} as const;
+
+type LeadStatusKey = keyof typeof LEAD_STATUS;
+
+const LEAD_STATUS_KEYS = Object.keys(LEAD_STATUS) as LeadStatusKey[];
+
+function leadStatusOf(value: string | null | undefined) {
+  const key = String(value || "") as LeadStatusKey;
+  return LEAD_STATUS[key] ? { key, ...LEAD_STATUS[key] } : null;
+}
 
 type LocalNote = { id: string; body: string; at: string; author: string };
 
@@ -317,6 +351,15 @@ export function OmnichannelInboxWorkspace({
   // message whose text was just copied — used only to flash a "copied" tick.
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // The lead-status editor, open for one conversation at a time.
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [statusDraft, setStatusDraft] = useState<{
+    key: LeadStatusKey | "";
+    note: string;
+    product: string;
+    price: string;
+  }>({ key: "", note: "", product: "", price: "" });
+  const [savingStatus, setSavingStatus] = useState(false);
   const [attachment, setAttachment] = useState<WhatsAppMediaAttachment | null>(null);
   // Live lock: who (if anyone else) is currently working the open conversation.
   const [lock, setLock] = useState<{ held: boolean; byName: string | null } | null>(null);
@@ -482,6 +525,61 @@ export function OmnichannelInboxWorkspace({
 
   // Mark/unmark a customer as a HOT LEAD → the list pins them to the top.
   // Optimistic: flip locally first, then persist (revert on failure).
+  /** Record what the customer said, with the agent's note. Empty key clears it. */
+  async function saveLeadStatus(
+    phone: string,
+    key: LeadStatusKey | "",
+    note: string,
+    product = "",
+    price = "",
+  ) {
+    setSavingStatus(true);
+    const status = key || null;
+    const text = key ? note.trim().slice(0, 160) : "";
+    const bought = key === "purchased";
+    const priceNumber = bought && price.trim() ? Number(price) : null;
+    // Paint it immediately — the agent moves on to the next chat straight away.
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.phone === phone
+          ? {
+              ...c,
+              lead_status: status,
+              lead_note: text || null,
+              lead_status_by: me?.username ?? null,
+              purchase_product: bought ? product.trim() || null : null,
+              purchase_price: bought ? priceNumber : null,
+              purchase_at: bought ? new Date().toISOString() : null,
+            }
+          : c,
+      ),
+    );
+    try {
+      const res = await fetch("/api/whatsapp/inbox/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone,
+          status,
+          note: text,
+          ...(bought ? { product: product.trim(), price: priceNumber } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        setSendError(errorText(json?.error, t("تعذّر حفظ حالة الليد", "Could not save the lead status")));
+        await loadConversations();   // put back whatever the server really holds
+      } else {
+        setStatusOpen(false);
+      }
+    } catch {
+      setSendError(t("تعذّر حفظ حالة الليد", "Could not save the lead status"));
+      await loadConversations();
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
   async function toggleHot(phone: string, next: boolean) {
     setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, hot_lead: next } : c)));
     try {
@@ -1840,10 +1938,36 @@ export function OmnichannelInboxWorkspace({
                             </span>
                           );
                         })()}
+                        {(() => {
+                          // The agent's verdict, beside the name where it is read
+                          // without opening the chat. Managers and the campaign
+                          // monitor see the same badge on the same row.
+                          const ls = leadStatusOf(c.lead_status);
+                          if (!ls) return null;
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${ls.chip}`}
+                              title={[
+                                isAr ? ls.ar : ls.en,
+                                c.lead_note || "",
+                                c.lead_status_by ? `— ${c.lead_status_by}` : "",
+                              ].filter(Boolean).join(" · ")}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${ls.dot}`} />
+                              {isAr ? ls.ar : ls.en}
+                            </span>
+                          );
+                        })()}
                         {c.unread_count > 0 && (
                           <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-black text-white">{c.unread_count}</span>
                         )}
                       </div>
+                      {/* The note itself, under the row — the one line that says why. */}
+                      {c.lead_note ? (
+                        <p className="mt-0.5 truncate text-[10.5px] font-semibold text-slate-500" dir="auto">
+                          📝 {c.lead_note}
+                        </p>
+                      ) : null}
                     </div>
                   </button>
                 );
@@ -1922,6 +2046,30 @@ export function OmnichannelInboxWorkspace({
                       {active.hot_lead ? t("مهم", "Hot") : t("مهم؟", "Hot?")}
                     </button>
                   )}
+                  {/* The agent's verdict on this lead. Opens the editor below with
+                      whatever is already recorded, so re-opening it never wipes a
+                      note someone wrote earlier. */}
+                  {!readOnly && !active.is_group && (() => {
+                    const ls = leadStatusOf(active.lead_status);
+                    return (
+                      <button
+                        onClick={() => {
+                          setStatusDraft({
+                            key: (ls?.key as LeadStatusKey) || "",
+                            note: active.lead_note || "",
+                            product: active.purchase_product || "",
+                            price: active.purchase_price != null ? String(active.purchase_price) : "",
+                          });
+                          setStatusOpen((v) => !v);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${ls ? ls.chip : "border-violet-300 bg-violet-50 text-violet-700 hover:bg-violet-100"}`}
+                        title={t("تسجيل حالة الليد", "Record the lead status")}
+                      >
+                        {ls ? <span className={`h-2 w-2 rounded-full ${ls.dot}`} /> : <Tag className="h-3.5 w-3.5" />}
+                        {ls ? (isAr ? ls.ar : ls.en) : t("حالة الليد", "Lead status")}
+                      </button>
+                    );
+                  })()}
                   {!readOnly && !active.is_group && (
                     <button
                       onClick={() => {
@@ -1982,6 +2130,113 @@ export function OmnichannelInboxWorkspace({
                   {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
                 </div>
               </div>
+
+              {/* ---- lead status editor ------------------------------------- */}
+              {statusOpen && active && !readOnly && (
+                <div className="border-b border-violet-100 bg-violet-50/70 px-4 py-3">
+                  <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-black text-violet-800">
+                    <Tag className="h-3.5 w-3.5" />
+                    {t("ما الذي قاله العميل؟", "What did the customer say?")}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {LEAD_STATUS_KEYS.map((key) => {
+                      const meta = LEAD_STATUS[key];
+                      const picked = statusDraft.key === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setStatusDraft((d) => ({ ...d, key: picked ? "" : key }))
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                            picked ? meta.chip + " ring-2 ring-violet-300" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+                          {isAr ? meta.ar : meta.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Purchases carry what and for how much; the date is recorded for
+                      them automatically, so there is nothing to type for it. */}
+                  {statusDraft.key === "purchased" && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2">
+                      <span className="text-[11px] font-black text-amber-800">
+                        {t("تفاصيل الشراء", "Purchase details")}
+                      </span>
+                      <input
+                        value={statusDraft.product}
+                        onChange={(e) => setStatusDraft((d) => ({ ...d, product: e.target.value }))}
+                        placeholder={t("المنتج (مثال: Mirror)", "Product (e.g. Mirror)")}
+                        className="min-w-[150px] flex-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-amber-400"
+                        dir="auto"
+                      />
+                      <input
+                        value={statusDraft.price}
+                        onChange={(e) =>
+                          setStatusDraft((d) => ({ ...d, price: e.target.value.replace(/[^\d.]/g, "") }))
+                        }
+                        inputMode="decimal"
+                        placeholder={t("السعر", "Price")}
+                        className="w-28 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-amber-400"
+                      />
+                      <span className="text-[11px] font-bold text-amber-700">
+                        {t("التاريخ يُسجَّل تلقائيًا", "Date is recorded automatically")}
+                      </span>
+                    </div>
+                  )}
+
+                  <input
+                    value={statusDraft.note}
+                    onChange={(e) => setStatusDraft((d) => ({ ...d, note: e.target.value.slice(0, 160) }))}
+                    placeholder={t("وصف قصير يظهر جوار اسم العميل…", "A short note shown beside the customer's name…")}
+                    className="mt-2 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-semibold outline-none focus:border-violet-400"
+                    dir="auto"
+                    maxLength={160}
+                  />
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={savingStatus}
+                      onClick={() =>
+                        void saveLeadStatus(active.phone, statusDraft.key, statusDraft.note, statusDraft.product, statusDraft.price)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-50"
+                    >
+                      {savingStatus ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                      {t("حفظ", "Save")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusOpen(false)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                    >
+                      {t("إلغاء", "Cancel")}
+                    </button>
+                    {active.lead_status && (
+                      <button
+                        type="button"
+                        disabled={savingStatus}
+                        onClick={() => void saveLeadStatus(active.phone, "", "")}
+                        className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {t("مسح الحالة", "Clear")}
+                      </button>
+                    )}
+                    {active.lead_status_by && (
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {t("آخر تحديث:", "Last set by:")} {active.lead_status_by}
+                        {active.lead_status_at ? ` · ${timeLabel(active.lead_status_at, locale)}` : ""}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {saleOpen && (
                 <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-2.5">

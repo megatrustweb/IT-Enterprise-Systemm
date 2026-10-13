@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { selectInChunks } from "@/lib/supabase-chunk";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, canReadSupport } from "@/lib/session";
 import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
@@ -41,6 +42,17 @@ export type InboxConversation = {
   source_platform: string | null;
   /** Raw CTWA ad referral (headline, source url, thumbnail) shown in the contact panel. */
   source_referral: Record<string, unknown> | null;
+  /** What the customer said: interested / not_interested / tech_support / cold. */
+  lead_status: string | null;
+  /** The agent's one-line note beside that verdict. */
+  lead_note: string | null;
+  /** Who recorded it, and when — so a manager reading the list knows whose call it was. */
+  lead_status_by: string | null;
+  lead_status_at: string | null;
+  /** Set only when the lead was marked as purchased. */
+  purchase_product: string | null;
+  purchase_price: number | null;
+  purchase_at: string | null;
 };
 
 const empty = () => NextResponse.json({ ok: true, conversations: [], count: 0 });
@@ -255,6 +267,25 @@ export async function GET(request: NextRequest) {
       new Set((convRows || []).map((r) => normalizeWhatsAppPhone(String(r.customer_phone || ""))).filter(Boolean)),
     );
 
+    type OwnerRow = {
+      customer_phone: string;
+      owner_username: string | null;
+      owner_name: string | null;
+      line_brand: string | null;
+      customer_name: string | null;
+      hot_lead?: boolean;
+      source_campaign?: string | null;
+      source_platform?: string | null;
+      source_referral?: Record<string, unknown> | null;
+      lead_status?: string | null;
+      lead_note?: string | null;
+      lead_status_by?: string | null;
+      lead_status_at?: string | null;
+      purchase_product?: string | null;
+      purchase_price?: number | null;
+      purchase_at?: string | null;
+    };
+
     // ---- 4) Ownership map -----------------------------------------------------
     const ownerMap = new Map<
       string,
@@ -267,22 +298,55 @@ export async function GET(request: NextRequest) {
         source_campaign: string | null;
         source_platform: string | null;
         source_referral: Record<string, unknown> | null;
+        lead_status: string | null;
+        lead_note: string | null;
+        lead_status_by: string | null;
+        lead_status_at: string | null;
+        purchase_product: string | null;
+        purchase_price: number | null;
+        purchase_at: string | null;
       }
     >();
     if (phones.length) {
-      const { data: owners } = await supabase
-        .from("customer_owners")
-        .select(
-          "customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign, source_platform, source_referral",
-        )
-        .in("customer_phone", phones);
-      for (const o of owners || []) {
+      // Batched, for the same reason the conversation query above is batched: every
+      // number goes into the URL, and past roughly 3,100 characters the request is
+      // refused with a 502 before it reaches PostgREST. One `.in()` with an agent's
+      // whole book crossed that at about 220 numbers.
+      //
+      // The failure was invisible and the opposite of safe. The error was discarded,
+      // so the map came back empty, every conversation lost its owner, and the
+      // owner-isolation filter below then dropped ALL of them — an agent with more
+      // than ~220 customers saw "no conversations yet" with no error anywhere.
+      // Two agents were in that state. So the error is surfaced now as well:
+      // better a visible failure than a silently empty inbox.
+      const owners: OwnerRow[] = [];
+      const OWNER_CHUNK = 120;
+      for (let i = 0; i < phones.length; i += OWNER_CHUNK) {
+        const { data, error } = await supabase
+          .from("customer_owners")
+          .select(
+            "customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign, source_platform, source_referral, lead_status, lead_note, lead_status_by, lead_status_at, purchase_product, purchase_price, purchase_at",
+          )
+          .in("customer_phone", phones.slice(i, i + OWNER_CHUNK));
+        if (error) {
+          return NextResponse.json({ ok: false, error: error.message, conversations: [] }, { status: 500 });
+        }
+        if (data) owners.push(...(data as OwnerRow[]));
+      }
+      for (const o of owners) {
         ownerMap.set(normalizeWhatsAppPhone(String(o.customer_phone || "")), {
           owner_username: o.owner_username ?? null,
           owner_name: o.owner_name ?? null,
           line_brand: o.line_brand ?? null,
           customer_name: o.customer_name ?? null,
           hot_lead: Boolean((o as { hot_lead?: boolean }).hot_lead),
+          lead_status: (o as { lead_status?: string }).lead_status ?? null,
+          lead_note: (o as { lead_note?: string }).lead_note ?? null,
+          lead_status_by: (o as { lead_status_by?: string }).lead_status_by ?? null,
+          lead_status_at: (o as { lead_status_at?: string }).lead_status_at ?? null,
+          purchase_product: (o as { purchase_product?: string }).purchase_product ?? null,
+          purchase_price: (o as { purchase_price?: number }).purchase_price ?? null,
+          purchase_at: (o as { purchase_at?: string }).purchase_at ?? null,
           source_campaign: (o as { source_campaign?: string }).source_campaign ?? null,
           source_platform: (o as { source_platform?: string }).source_platform ?? null,
           source_referral: (o as { source_referral?: Record<string, unknown> }).source_referral ?? null,
@@ -296,12 +360,20 @@ export async function GET(request: NextRequest) {
       const fresh = new Date(Date.now() - 45 * 1000).toISOString();
       // Tolerate the locks table not existing yet (migration not run) — locks are
       // a live convenience, never a reason to fail loading the inbox.
-      const { data: locks } = await supabase
-        .from("whatsapp_conversation_locks")
-        .select("customer_phone, locked_by, locked_by_name, heartbeat_at")
-        .in("customer_phone", phones)
-        .gt("heartbeat_at", fresh);
-      for (const l of locks || []) {
+      // Batched for the same URL-length reason as the ownership map above; this
+      // one is the same `phones` array, so it failed for the same agents.
+      const { data: locks } = await selectInChunks<{
+        customer_phone: string;
+        locked_by: string | null;
+        locked_by_name: string | null;
+      }>(phones, (chunk) =>
+        supabase
+          .from("whatsapp_conversation_locks")
+          .select("customer_phone, locked_by, locked_by_name, heartbeat_at")
+          .in("customer_phone", chunk)
+          .gt("heartbeat_at", fresh),
+      );
+      for (const l of locks) {
         lockMap.set(normalizeWhatsAppPhone(String(l.customer_phone || "")), {
           by: String(l.locked_by || ""),
           byName: (l.locked_by_name as string) ?? null,
@@ -333,6 +405,13 @@ export async function GET(request: NextRequest) {
         instance: (r.instance as string) ?? null,
         is_group: Boolean(r.is_group),
         hot_lead: owner?.hot_lead ?? false,
+        lead_status: owner?.lead_status ?? null,
+        lead_note: owner?.lead_note ?? null,
+        lead_status_by: owner?.lead_status_by ?? null,
+        lead_status_at: owner?.lead_status_at ?? null,
+        purchase_product: owner?.purchase_product ?? null,
+        purchase_price: owner?.purchase_price ?? null,
+        purchase_at: owner?.purchase_at ?? null,
         source_campaign: owner?.source_campaign ?? null,
         source_platform: owner?.source_platform ?? null,
         source_referral: owner?.source_referral ?? null,
