@@ -42,7 +42,15 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
 import { CampaignDashboard } from "@/components/campaign-dashboard";
-import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+import {
+  buildWhatsAppMediaAttachment,
+  shrinkImageIfNeeded,
+  validateWhatsAppMediaFile,
+  whatsAppMediaKind,
+  whatsAppMediaLimit,
+  formatBytes,
+  type WhatsAppMediaAttachment,
+} from "@/lib/whatsapp-media-utils";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
@@ -2539,10 +2547,34 @@ export function OmnichannelInboxWorkspace({
                       e.target.value = "";
                       if (!file) return;
                       try {
-                        setAttachment(await buildWhatsAppMediaAttachment(file));
-                        setSendError("");
+                        // A phone photo is usually 8-12 MB and WhatsApp refuses
+                        // anything over 5, so shrink it here rather than let the
+                        // send fail after the agent thinks it went.
+                        const prepared = await shrinkImageIfNeeded(file);
+                        const check = validateWhatsAppMediaFile(prepared);
+                        if (!check.ok) {
+                          if (check.error === "unsupported_type") {
+                            setSendError(t("نوع الملف ده مش مدعوم على واتساب", "WhatsApp does not support this file type"));
+                          } else {
+                            const kind = whatsAppMediaKind(prepared.type);
+                            const label = { image: t("الصورة", "image"), video: t("الفيديو", "video"), audio: t("الملف الصوتى", "audio file"), document: t("الملف", "file"), sticker: t("الملصق", "sticker") }[kind];
+                            setSendError(
+                              t(
+                                `${label} حجمه ${formatBytes(prepared.size)} وواتساب أقصى حد عنده ${formatBytes(whatsAppMediaLimit(prepared.type))}. اضغطه وجرّب تانى.`,
+                                `This ${kind} is ${formatBytes(prepared.size)} — WhatsApp's limit is ${formatBytes(whatsAppMediaLimit(prepared.type))}. Compress it and try again.`,
+                              ),
+                            );
+                          }
+                          return;
+                        }
+                        setAttachment(await buildWhatsAppMediaAttachment(prepared));
+                        setSendError(
+                          prepared !== file
+                            ? t(`تم ضغط الصورة من ${formatBytes(file.size)} إلى ${formatBytes(prepared.size)} لتناسب واتساب`, `Photo compressed from ${formatBytes(file.size)} to ${formatBytes(prepared.size)} to fit WhatsApp`)
+                            : "",
+                        );
                       } catch {
-                        setSendError(t("نوع أو حجم الملف غير مدعوم (الحد الأقصى 16MB)", "Unsupported file type/size (max 16MB)"));
+                        setSendError(t("تعذّر تجهيز الملف", "Could not prepare the file"));
                       }
                     }}
                   />

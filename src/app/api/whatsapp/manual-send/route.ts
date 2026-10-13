@@ -15,6 +15,7 @@ import {
   isWhatsAppConfigured,
 } from "@/lib/whatsapp-send";
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
+import { whatsAppMediaLimit, formatBytes } from "@/lib/whatsapp-media-utils";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { ensureOdooLeadForWhatsApp } from "@/lib/odoo";
@@ -98,6 +99,26 @@ export async function POST(req: NextRequest) {
 
     const isVoiceNote = Boolean(voiceNote && mediaBase64);
     const hasMedia = Boolean(mediaBase64 && mimeType) || isVoiceNote;
+
+    // Enforce WhatsApp's own per-type ceiling here too, not only in the browser.
+    // The mobile app posts to this same route, and a file WhatsApp will refuse is
+    // better stopped with a readable reason than sent and silently dropped.
+    if (mediaBase64 && mimeType && !isVoiceNote) {
+      // base64 carries 3 bytes in every 4 characters.
+      const approxBytes = Math.floor((String(mediaBase64).length * 3) / 4);
+      const limit = whatsAppMediaLimit(String(mimeType));
+      if (approxBytes > limit) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `حجم الملف ${formatBytes(approxBytes)} وواتساب أقصى حد عنده ${formatBytes(limit)} لهذا النوع. / File is ${formatBytes(approxBytes)}; WhatsApp allows ${formatBytes(limit)} for this type.`,
+            limit,
+            size: approxBytes,
+          },
+          { status: 413 },
+        );
+      }
+    }
     const trimmedMessage = String(message || "").trim();
 
     if (!hasMedia && !trimmedMessage) {
