@@ -111,6 +111,8 @@ type ThreadMessage = {
     location?: { latitude: number; longitude: number; name?: string; address?: string };
     /** Set when this message is a reply: the id of the message it quotes. */
     context?: { id?: string } | null;
+    /** Why WhatsApp refused to deliver this message, straight from Meta. */
+    failure?: { code?: number | null; title?: string | null; detail?: string | null } | null;
   } | null;
 };
 
@@ -2145,6 +2147,17 @@ export function OmnichannelInboxWorkspace({
                                 {m.raw_payload.reaction}
                               </span>
                             </div>
+                          ) : null}
+                          {out && m.status === "failed" ? (
+                            <p
+                              title={m.raw_payload?.failure?.detail || undefined}
+                              className="mt-1 rounded-lg bg-rose-50 px-2 py-1 text-[10.5px] font-bold leading-snug text-rose-700"
+                            >
+                              {t("لم تصل:", "Not delivered:")}{" "}
+                              {m.raw_payload?.failure?.title
+                                || t("رفضها واتساب", "WhatsApp refused it")}
+                              {m.raw_payload?.failure?.code ? ` (${m.raw_payload.failure.code})` : ""}
+                            </p>
                           ) : null}
                           <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? "justify-end text-violet-200" : "text-slate-400"}`}>
                             {timeLabel(m.created_at, locale)}

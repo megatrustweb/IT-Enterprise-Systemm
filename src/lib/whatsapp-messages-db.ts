@@ -297,6 +297,12 @@ export async function updateWhatsAppConversationById(params: {
 const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
 
 /**
+ * `failed` sits outside the ladder on purpose. It is not a later stage of delivery —
+ * it is Meta saying the message will never arrive, and it must be allowed to overwrite
+ * a `sent` that is already recorded. Nothing overwrites a failure afterwards.
+ */
+
+/**
  * Pin an emoji REACTION onto an existing message (WhatsApp-style). A reaction is not
  * a chat message, so we never insert a bubble for it — we attach it to the message it
  * points at. An empty emoji means the customer removed their reaction.
@@ -322,7 +328,16 @@ export async function setMessageReaction(waMessageId: string, emoji: string) {
   return { ok: true };
 }
 
-export async function updateMessageStatusByWaId(waMessageId: string, waStatus: string) {
+export async function updateMessageStatusByWaId(
+  waMessageId: string,
+  waStatus: string,
+  /**
+   * Meta's reason, present only on a failure. Stored on the message so the agent
+   * reads WHY it did not arrive — "failed" on its own sends them to ask IT, which
+   * is exactly the trip this is meant to save.
+   */
+  error?: { code?: number | null; title?: string | null; detail?: string | null } | null,
+) {
   const supabase = getSupabaseAdmin();
   if (!supabase || !waMessageId) return;
 
@@ -334,20 +349,35 @@ export async function updateMessageStatusByWaId(waMessageId: string, waStatus: s
         ? "delivered"
         : s === "SERVER_ACK" || s === "SENT"
           ? "sent"
-          : null;
+          : s === "FAILED" || s === "ERROR" || s === "UNDELIVERED"
+            ? "failed"
+            : null;
   if (!mapped) return;
 
   const { data: existing } = await supabase
     .from("whatsapp_messages")
-    .select("id, status")
+    .select("id, status, raw_payload")
     .eq("wa_message_id", waMessageId)
     .maybeSingle();
   if (!existing?.id) return;
 
-  // Never move backwards.
-  if ((STATUS_RANK[String(existing.status)] || 0) >= STATUS_RANK[mapped]) return;
+  // A failure always wins — except over another failure, which would only overwrite
+  // the first reason with the same one. Everything else climbs the ladder and never
+  // moves backwards (a late SERVER_ACK must not undo a READ already recorded).
+  if (mapped === "failed") {
+    if (existing.status === "failed") return;
+  } else if ((STATUS_RANK[String(existing.status)] || 0) >= STATUS_RANK[mapped]) {
+    return;
+  }
 
-  await supabase.from("whatsapp_messages").update({ status: mapped }).eq("id", existing.id);
+  const patch: { status: string; raw_payload?: Record<string, unknown> } = { status: mapped };
+  if (mapped === "failed" && (error?.code || error?.title || error?.detail)) {
+    patch.raw_payload = {
+      ...((existing.raw_payload as Record<string, unknown> | null) || {}),
+      failure: { code: error.code ?? null, title: error.title ?? null, detail: error.detail ?? null },
+    };
+  }
+  await supabase.from("whatsapp_messages").update(patch).eq("id", existing.id);
 }
 
 export async function upsertWhatsAppConversation(params: {

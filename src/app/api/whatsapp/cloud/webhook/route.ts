@@ -159,7 +159,11 @@ export async function POST(req: NextRequest) {
         );
       }
       try {
-        await updateMessageStatusByWaId(s.waMessageId, s.status);
+        await updateMessageStatusByWaId(s.waMessageId, s.status, {
+          code: s.errorCode,
+          title: s.errorTitle,
+          detail: s.errorDetail,
+        });
       } catch {
         /* best effort */
       }
