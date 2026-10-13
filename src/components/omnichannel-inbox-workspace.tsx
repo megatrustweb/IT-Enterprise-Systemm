@@ -769,10 +769,23 @@ export function OmnichannelInboxWorkspace({
       );
       const json = await res.json();
       if (json.ok && activePhoneRef.current === phone) {
+        // Was the agent already at the bottom BEFORE we swapped the messages in?
+        // Measure first: once React re-renders, the old scroll position is gone.
+        //
+        // The thread refreshes itself every few seconds. It used to jump to the
+        // newest message on every one of those refreshes, which yanked the view
+        // away from whoever had scrolled up to read something — mid-sentence, with
+        // no way to stop it. Now a refresh only follows the conversation down when
+        // the agent is already standing at the bottom; opening a conversation still
+        // lands on the newest message, as it should.
+        const el = threadRef.current;
+        const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
         setMessages(json.messages || []);
-        requestAnimationFrame(() => {
-          threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
-        });
+        if (!background || atBottom) {
+          requestAnimationFrame(() => {
+            threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
+          });
+        }
       }
     } catch {
       /* ignore */
