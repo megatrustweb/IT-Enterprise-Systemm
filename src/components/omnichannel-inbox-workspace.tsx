@@ -177,7 +177,7 @@ function timeLabel(iso: string | null | undefined, locale: string) {
 /*  Component                                                                 */
 /* -------------------------------------------------------------------------- */
 
-type FilterTab = "all" | "unassigned" | "mine" | "unread";
+type FilterTab = "all" | "unassigned" | "mine" | "unread" | "hot";
 
 type OmnichannelInboxWorkspaceProps = {
   /** Restrict this inbox to a single agent's owned conversations (agent page). */
@@ -1224,6 +1224,7 @@ export function OmnichannelInboxWorkspace({
     if (tab === "unassigned" && c.owner_username) return false;
     if (tab === "mine" && (c.owner_username || "").toLowerCase() !== me?.username) return false;
     if (tab === "unread" && !(Number(c.unread_count) > 0)) return false;
+    if (tab === "hot" && !c.hot_lead) return false;
     // Admin brand/agent filters. The dropdowns only render for a manager (seeAll),
     // so a non-manager keeps both at "all" and these are no-ops — no seeAll gate is
     // needed here, and leaving it off keeps the filter honest even if seeAll ever
@@ -1245,13 +1246,28 @@ export function OmnichannelInboxWorkspace({
     seenPhones.add(c.phone);
     return true;
   })
-    // Hot leads pinned to the top for agents; within each group keep the newest-first
-    // order (Array.prototype.sort is stable), so pinning never reshuffles the rest.
-    // The read-only campaign monitor (m_44077) keeps the natural receipt-time order —
-    // hot chats stay in their place with just the 🔥 badge, never jumped to the top.
-    .sort((a, b) =>
-      readOnly ? 0 : Number(Boolean(b.hot_lead)) - Number(Boolean(a.hot_lead)),
-    );
+    // UNREAD FIRST, for agents. A conversation waiting for a reply is the only thing
+    // that needs finding, so it sits at the top until it is opened — which is what
+    // "a new chat is lost among the old ones" was really about.
+    //
+    // Hot leads are NOT pinned any more. Pinning them pushed genuinely waiting
+    // customers below chats the agent had already handled, which is the opposite of
+    // what the badge is for: 🔥 marks a lead in place, it does not reorder the list.
+    //
+    // sort() is stable and the list arrives newest-first, so within "unread" and
+    // within "read" the newest still comes first.
+    //
+    // The read-only campaign monitor keeps the plain receipt-time order — she is
+    // watching arrivals, not working a queue.
+    .sort((a, b) => {
+      if (readOnly) return 0;
+      // The conversation currently open counts as "unread" for ordering only, so it
+      // does not slide down the list the moment it is marked read while the agent is
+      // still reading it.
+      const rank = (c: InboxConversation) =>
+        Number(c.unread_count) > 0 || c.phone === activePhone ? 1 : 0;
+      return rank(b) - rank(a);
+    });
 
   // Ownership counts are scoped to the selected kind (customers/groups/all) so
   // the chips never promise conversations the kind filter is hiding.
@@ -1261,6 +1277,7 @@ export function OmnichannelInboxWorkspace({
     unassigned: kindScoped.filter((c) => !c.owner_username).length,
     mine: kindScoped.filter((c) => (c.owner_username || "").toLowerCase() === me?.username).length,
     unread: kindScoped.filter((c) => Number(c.unread_count) > 0).length,
+    hot: kindScoped.filter((c) => Boolean(c.hot_lead)).length,
   };
 
   const kindCounts = {
@@ -1284,10 +1301,13 @@ export function OmnichannelInboxWorkspace({
           { key: "all", label: t("الكل", "All"), count: null },
         ];
 
-  // The read-only campaign monitor (Toqa) owns nothing, so "Unassigned"/"Mine" are
-  // always 0 and just clutter (and push the tabs off-screen). Give her a focused pair:
-  // "All" + "Unread" (leads that arrived and haven't been opened yet). Agents keep the
-  // usual All/Unassigned/Mine.
+  // The tabs answer the only two questions an agent asks of this list: who is waiting
+  // for a reply, and which lead is worth calling first. "Unassigned"/"Mine" answered
+  // neither — every agent sees their own conversations anyway, so "Mine" was the whole
+  // list and "Unassigned" was permanently 0.
+  //
+  // The read-only campaign monitor owns nothing and works no queue, so she keeps the
+  // plain pair: everything, and what has not been opened yet.
   const filterTabs: { key: FilterTab; label: string; count: number }[] = readOnly
     ? [
         { key: "all", label: t("الكل", "All"), count: counts.all },
@@ -1295,8 +1315,8 @@ export function OmnichannelInboxWorkspace({
       ]
     : [
         { key: "all", label: t("الكل", "All"), count: counts.all },
-        { key: "unassigned", label: t("غير مُعيّنة", "Unassigned"), count: counts.unassigned },
-        { key: "mine", label: t("محادثاتي", "Mine"), count: counts.mine },
+        { key: "hot", label: t("هوت ليدز", "Hot leads"), count: counts.hot },
+        { key: "unread", label: t("غير مقروءة", "Unread"), count: counts.unread },
       ];
 
   const activeNotes = active ? localNotes[active.phone] || [] : [];
