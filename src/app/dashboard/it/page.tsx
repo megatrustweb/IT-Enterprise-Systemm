@@ -115,6 +115,18 @@ const snapchatLeadsModule: DepartmentModule = {
   },
 };
 
+// Admin-only card — connect a Facebook Page (and its Instagram) to MegaChat.
+const messengerPagesModule: DepartmentModule = {
+  href: "/dashboard/admin/messenger",
+  badge: "ADMIN",
+  icon: "shield",
+  title: { ar: "ربط صفحة فيسبوك وانستجرام", en: "Facebook & Instagram Pages" },
+  description: {
+    ar: "ربط صفحة الفيسبوك وحساب الانستجرام على نفس تطبيق ميتا بتاع الواتس، وتحديد البراند لكل صفحة.",
+    en: "Connect the Facebook Page and its Instagram account on the same Meta app as WhatsApp, and map each page to a brand.",
+  },
+};
+
 export default function ItSectionPage() {
   const [username, setUsername] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -132,7 +144,9 @@ export default function ItSectionPage() {
             new Set(itUserProfiles[username as ItUsername].modules.map((m) => m.href)).has(module.href),
           );
     // Only the system owner (admin) sees the User Management card.
-    return isAdmin ? [adminUsersModule, waOnboardingModule, snapchatLeadsModule, ...base] : base;
+    return isAdmin
+      ? [adminUsersModule, waOnboardingModule, snapchatLeadsModule, messengerPagesModule, ...base]
+      : base;
   }, [username, isAdmin]);
 
   return (
