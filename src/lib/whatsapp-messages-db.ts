@@ -236,6 +236,9 @@ export async function updateWhatsAppConversationById(params: {
   last_message: string;
   last_message_at: string;
   incrementUnread?: boolean;
+  /** Who sent it — see upsertWhatsAppConversation. */
+  direction?: string | null;
+  status?: string | null;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -261,6 +264,8 @@ export async function updateWhatsAppConversationById(params: {
       last_message: params.last_message,
       last_message_at: params.last_message_at,
       incrementUnread: params.incrementUnread,
+      direction: params.direction,
+      status: params.status,
     });
   }
 
@@ -273,6 +278,8 @@ export async function updateWhatsAppConversationById(params: {
     .update({
       last_message: params.last_message,
       last_message_at: params.last_message_at,
+      last_message_direction: params.direction ?? null,
+      last_message_status: params.status ?? null,
       unread_count: unreadCount,
       updated_at: params.last_message_at,
       status: "open",
@@ -356,7 +363,7 @@ export async function updateMessageStatusByWaId(
 
   const { data: existing } = await supabase
     .from("whatsapp_messages")
-    .select("id, status, raw_payload")
+    .select("id, status, raw_payload, customer_phone, created_at")
     .eq("wa_message_id", waMessageId)
     .maybeSingle();
   if (!existing?.id) return;
@@ -378,6 +385,20 @@ export async function updateMessageStatusByWaId(
     };
   }
   await supabase.from("whatsapp_messages").update(patch).eq("id", existing.id);
+
+  // Carry the new tick onto the conversation row as well, but ONLY while this is
+  // still the last message — otherwise a late read receipt for an older message
+  // would relabel a newer one. Matching on last_message_at does that in a single
+  // statement: if a newer message has landed, the timestamps no longer agree and
+  // the update touches nothing.
+  if (existing.customer_phone && existing.created_at) {
+    await supabase
+      .from("whatsapp_conversations")
+      .update({ last_message_status: mapped })
+      .eq("customer_phone", existing.customer_phone)
+      .eq("last_message_at", existing.created_at)
+      .eq("last_message_direction", "outbound");
+  }
 }
 
 export async function upsertWhatsAppConversation(params: {
@@ -393,6 +414,13 @@ export async function upsertWhatsAppConversation(params: {
   instance?: string | null;
   /** True for WhatsApp group chats — routed to the separate Groups tab. */
   isGroup?: boolean;
+  /**
+   * Who sent this last message, and how far it got. Stored on the conversation so
+   * the list can show it without reading the thread — an agent scanning 200 rows
+   * could not tell their own last line from the customer's.
+   */
+  direction?: string | null;
+  status?: string | null;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -437,6 +465,8 @@ export async function upsertWhatsAppConversation(params: {
       .update({
         last_message: params.last_message,
         last_message_at: params.last_message_at,
+        last_message_direction: params.direction ?? null,
+        last_message_status: params.status ?? null,
         unread_count: unreadCount,
         updated_at: params.last_message_at,
         status: "open",
@@ -452,6 +482,8 @@ export async function upsertWhatsAppConversation(params: {
       customer_phone: customerPhone,
       last_message: params.last_message,
       last_message_at: params.last_message_at,
+      last_message_direction: params.direction ?? null,
+      last_message_status: params.status ?? null,
       unread_count: params.incrementUnread ? 1 : 0,
       status: "open",
       updated_at: params.last_message_at,

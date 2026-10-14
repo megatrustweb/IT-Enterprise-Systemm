@@ -424,6 +424,7 @@ export async function handleSnapWebhook(
       last_message_at: log.received_at,
       incrementUnread: true,
       instance: number?.key || null,
+      direction: "inbound",
     });
     await setSourcePlatform(phone, "snapchat", {
       source: "snapchat_lead_form",

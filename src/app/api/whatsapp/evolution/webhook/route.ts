@@ -160,6 +160,7 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     // Our own reply shouldn't mark the conversation unread for the team.
     incrementUnread: !outbound,
     isGroup,
+    direction: outbound ? "outbound" : "inbound",
     // Carry the number through: this is what scopes the conversation to a line
     // (and keeps the Birdie Tech Support inbox separate from the sales inboxes).
     instance,
