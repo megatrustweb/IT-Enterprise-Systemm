@@ -49,6 +49,9 @@ export type InboxConversation = {
   /** Who recorded it, and when — so a manager reading the list knows whose call it was. */
   lead_status_by: string | null;
   lead_status_at: string | null;
+  /** When this customer first reached us — how old the lead is, shown in the list
+   *  so an agent can tell a lead from today from one that has been waiting a week. */
+  first_contact_at: string | null;
   /** Set only when the lead was marked as purchased. */
   purchase_product: string | null;
   purchase_price: number | null;
@@ -297,6 +300,7 @@ export async function GET(request: NextRequest) {
       purchase_product?: string | null;
       purchase_price?: number | null;
       purchase_at?: string | null;
+      first_contact_at?: string | null;
     };
 
     // ---- 4) Ownership map -----------------------------------------------------
@@ -318,6 +322,7 @@ export async function GET(request: NextRequest) {
         purchase_product: string | null;
         purchase_price: number | null;
         purchase_at: string | null;
+        first_contact_at: string | null;
       }
     >();
     if (phones.length) {
@@ -338,7 +343,7 @@ export async function GET(request: NextRequest) {
         const { data, error } = await supabase
           .from("customer_owners")
           .select(
-            "customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign, source_platform, source_referral, lead_status, lead_note, lead_status_by, lead_status_at, purchase_product, purchase_price, purchase_at",
+            "customer_phone, owner_username, owner_name, line_brand, customer_name, hot_lead, source_campaign, source_platform, source_referral, lead_status, lead_note, lead_status_by, lead_status_at, purchase_product, purchase_price, purchase_at, first_contact_at",
           )
           .in("customer_phone", phones.slice(i, i + OWNER_CHUNK));
         if (error) {
@@ -360,6 +365,7 @@ export async function GET(request: NextRequest) {
           purchase_product: (o as { purchase_product?: string }).purchase_product ?? null,
           purchase_price: (o as { purchase_price?: number }).purchase_price ?? null,
           purchase_at: (o as { purchase_at?: string }).purchase_at ?? null,
+          first_contact_at: (o as { first_contact_at?: string }).first_contact_at ?? null,
           source_campaign: (o as { source_campaign?: string }).source_campaign ?? null,
           source_platform: (o as { source_platform?: string }).source_platform ?? null,
           source_referral: (o as { source_referral?: Record<string, unknown> }).source_referral ?? null,
@@ -425,6 +431,7 @@ export async function GET(request: NextRequest) {
         purchase_product: owner?.purchase_product ?? null,
         purchase_price: owner?.purchase_price ?? null,
         purchase_at: owner?.purchase_at ?? null,
+        first_contact_at: owner?.first_contact_at ?? null,
         source_campaign: owner?.source_campaign ?? null,
         source_platform: owner?.source_platform ?? null,
         source_referral: owner?.source_referral ?? null,
