@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { selectInChunks } from "@/lib/supabase-chunk";
+import { selectInChunks, selectAllPages } from "@/lib/supabase-chunk";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, canReadSupport } from "@/lib/session";
 import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
@@ -175,10 +175,23 @@ export async function GET(request: NextRequest) {
         .map((a) => String((a as { username: string }).username || "").toLowerCase())
         .filter(Boolean);
       if (!eligibleUsernames.length) return empty();
-      const { data: owned } = await supabase
-        .from("customer_owners")
-        .select("customer_phone")
-        .in("owner_username", eligibleUsernames);
+      // Paged. A plain select stops at 1,000 rows and says so only in a header the
+      // client never sees, so the monitor's visible set was silently capped: the
+      // pool owns 1,696 customers, 696 of them were invisible to her, and a
+      // conversation that arrived today simply did not appear however often she
+      // refreshed. The error is returned rather than dropped — a short list here
+      // looks exactly like a quiet day.
+      const { data: owned, error: ownedError } = await selectAllPages<{ customer_phone: string }>(
+        (from, to) =>
+          supabase
+            .from("customer_owners")
+            .select("customer_phone")
+            .in("owner_username", eligibleUsernames)
+            .range(from, to),
+      );
+      if (ownedError) {
+        return NextResponse.json({ ok: false, error: ownedError.message }, { status: 500 });
+      }
       ownedPhones = Array.from(
         new Set((owned || []).map((r) => String((r as { customer_phone: string }).customer_phone || "")).filter(Boolean)),
       );
