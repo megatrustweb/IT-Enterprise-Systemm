@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { createOdooWonOpportunity, createModerationSale, createCallCenterSale, isOdooConfigured, teamForBrand } from "@/lib/odoo";
 import { markCustomerSale } from "@/lib/customer-owners-db";
+import { readSession, canManageCallCenter, isReadOnlyMonitor } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,21 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
+
+  // Who is recording this sale is decided here, not by the caller. The agent name
+  // used to be read straight from the request body (with an x-ops-username header
+  // as a fallback), so anyone with a session could book revenue against a
+  // colleague's name — and the mobile app now reaches this endpoint from a phone.
+  // A manager may still record on someone's behalf; an agent may only record their
+  // own, and the read-only campaign monitor may record nothing at all.
+  const session = readSession(request);
+  if (!session?.u) {
+    return NextResponse.json({ ok: false, message: "unauthorized" }, { status: 401 });
+  }
+  if (isReadOnlyMonitor(session)) {
+    return NextResponse.json({ ok: false, message: "read_only" }, { status: 403 });
+  }
+
   try {
     const body = (await request.json()) as {
       amount?: number | string;
@@ -44,7 +60,10 @@ export async function POST(request: NextRequest) {
     const salePhone = String(body.phone || "").trim();
     if (salePhone) void markCustomerSale(salePhone);
 
-    const agentUsername = String(body.agentUsername || request.headers.get("x-ops-username") || "").trim().toLowerCase();
+    const me = String(session.u).toLowerCase();
+    const requested = String(body.agentUsername || "").trim().toLowerCase();
+    const agentUsername =
+      requested && requested !== me && canManageCallCenter(session) ? requested : me;
     const currency = String(body.currency || "").trim().toUpperCase() || "SAR";
     const isModeration = String(body.source || "").toLowerCase() === "moderation";
     const productName = String(body.productName || "").trim();
