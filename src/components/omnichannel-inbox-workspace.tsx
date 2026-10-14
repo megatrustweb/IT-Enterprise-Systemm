@@ -79,6 +79,8 @@ type InboxConversation = {
   is_group?: boolean;
   /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
   hot_lead?: boolean;
+  /** When this customer first wrote to us — the age of the lead. */
+  first_contact_at?: string | null;
   /** What the customer said, recorded by the agent — see LEAD_STATUS below. */
   lead_status?: string | null;
   lead_note?: string | null;
@@ -152,6 +154,26 @@ const LEAD_STATUS = {
 type LeadStatusKey = keyof typeof LEAD_STATUS;
 
 const LEAD_STATUS_KEYS = Object.keys(LEAD_STATUS) as LeadStatusKey[];
+
+/**
+ * How old a lead is, in words, for the line under the customer's name: an agent
+ * scanning the list needs to know at a glance whether this is someone who wrote
+ * an hour ago or someone who has been waiting since last week.
+ */
+function leadAgeLabel(iso: string | null | undefined, isAr: boolean, locale: string): string | null {
+  if (!iso) return null;
+  const started = new Date(iso);
+  if (Number.isNaN(started.getTime())) return null;
+
+  const days = Math.floor((Date.now() - started.getTime()) / 86400000);
+  if (days <= 0) return isAr ? "عميل جديد اليوم" : "New today";
+  if (days === 1) return isAr ? "من أمس" : "Since yesterday";
+  if (days < 30) return isAr ? `من ${days} يوم` : `${days} days ago`;
+
+  // Past a month the exact day matters more than the count.
+  const date = started.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  return isAr ? `من ${date}` : `Since ${date}`;
+}
 
 function leadStatusOf(value: string | null | undefined) {
   const key = String(value || "") as LeadStatusKey;
@@ -1890,7 +1912,17 @@ export function OmnichannelInboxWorkspace({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-black text-slate-900" dir="ltr">{title}</p>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-black text-slate-900" dir="ltr">{title}</p>
+                          {(() => {
+                            const age = leadAgeLabel(c.first_contact_at, isAr, locale);
+                            return age ? (
+                              <p className="truncate text-[10px] font-bold text-slate-400" dir="auto">
+                                🗓 {age}
+                              </p>
+                            ) : null;
+                          })()}
+                        </div>
                         <div className="flex shrink-0 items-center gap-1">
                           {/* Hot-lead flame — inline next to the time (not overlapping it).
                               Clickable toggle for agents/moderation/managers; a read-only
