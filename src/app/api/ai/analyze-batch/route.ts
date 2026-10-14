@@ -4,6 +4,7 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, isReadOnlyMonitor, canManageCallCenter } from "@/lib/session";
 import { analyzeConversation } from "@/lib/ai-analysis";
 import { campaignPoolUsernames } from "@/lib/campaign-pool";
+import { selectAllPages } from "@/lib/supabase-chunk";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +53,13 @@ export async function POST(req: NextRequest) {
   const poolArr = Array.from(pool);
   const poolPhones = new Set<string>();
   for (let i = 0; i < poolArr.length; i += 100) {
-    const { data } = await supabase.from("customer_owners").select("customer_phone").in("owner_username", poolArr.slice(i, i + 100));
+    const chunk = poolArr.slice(i, i + 100);
+    // Paged: chunking the OWNERS does not cap the ROWS, and this pool owns well over
+    // the 1,000 a plain select returns. A short list here quietly shrinks the set of
+    // leads the batch will analyse.
+    const { data } = await selectAllPages<{ customer_phone: string }>((from, to) =>
+      supabase.from("customer_owners").select("customer_phone").in("owner_username", chunk).range(from, to),
+    );
     for (const o of (data || []) as { customer_phone: string }[]) poolPhones.add(normalizeWhatsAppPhone(String(o.customer_phone || "")));
   }
 
