@@ -3,6 +3,8 @@ node_modules/
 .next-build/
 .next-old/
 .next-failed/
+.next-verify/
+.next-prev*/
 .env*
 !.env.example
 *.ovpn
