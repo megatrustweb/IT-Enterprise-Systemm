@@ -398,6 +398,7 @@ export async function seedAssignedLeadIntoWhatsApp(input: {
       customer_phone: phone,
       last_message: `📋 Lead assigned: ${name}`,
       last_message_at: new Date().toISOString(),
+      direction: "inbound",
     });
   } catch (error) {
     console.warn("[seedAssignedLeadIntoWhatsApp] failed:", error);

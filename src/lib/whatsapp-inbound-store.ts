@@ -36,12 +36,14 @@ export async function saveWhatsAppInboundEvent(input: InboundEventInput) {
         last_message: body,
         last_message_at: createdAt,
         incrementUnread: true,
+        direction: "inbound",
       })
     : await upsertWhatsAppConversation({
         customer_phone: input.customer_phone,
         last_message: body,
         last_message_at: createdAt,
         incrementUnread: true,
+        direction: "inbound",
       });
 
   return {
@@ -72,6 +74,10 @@ export async function saveWhatsAppOutboundEvent(input: OutboundEventInput) {
     // Keep the reply on the same conversation the customer wrote to. Without
     // this an outbound support reply would land on the customer's sales thread.
     instance: (input.raw_payload as { instance?: string } | null)?.instance ?? null,
+    // Every outbound path in the system funnels through here, so this one line
+    // is what lets the list show a tick on our own messages.
+    direction: "outbound",
+    status: input.status ?? "sent",
   });
 
   await saveLidMappingFromOutboundMessage({

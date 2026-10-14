@@ -106,6 +106,7 @@ async function handleInbound(m: ParsedInbound) {
     incrementUnread: true,
     isGroup: false,
     instance: number.key,
+    direction: "inbound",
   });
 
   // Auto-distribute a brand-new (unowned) conversation EQUALLY across the sales

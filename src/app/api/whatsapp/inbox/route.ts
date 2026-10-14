@@ -209,7 +209,7 @@ export async function GET(request: NextRequest) {
       let q = supabase
         .from("whatsapp_conversations")
         .select(
-          "customer_phone, customer_name, last_message, last_message_at, unread_count, status, updated_at, instance, is_group",
+          "customer_phone, customer_name, last_message, last_message_at, last_message_direction, last_message_status, unread_count, status, updated_at, instance, is_group",
         )
         .order("last_message_at", { ascending: false })
         .limit(limit);
@@ -244,6 +244,8 @@ export async function GET(request: NextRequest) {
       customer_name: string | null;
       last_message: string | null;
       last_message_at: string | null;
+      last_message_direction: string | null;
+      last_message_status: string | null;
       unread_count: number | null;
       status: string | null;
       updated_at: string | null;
@@ -416,6 +418,10 @@ export async function GET(request: NextRequest) {
         customer_name: owner?.customer_name ?? (r.customer_name as string) ?? null,
         last_message: String(r.last_message || ""),
         last_message_at: r.last_message_at || r.updated_at || null,
+        // Who wrote that last line, and how far it got — the list shows a tick on
+        // ours, nothing on the customer's, the way WhatsApp does.
+        last_message_direction: (r.last_message_direction as string) ?? null,
+        last_message_status: (r.last_message_status as string) ?? null,
         unread_count: Number(r.unread_count || 0),
         status: String(r.status || "open"),
         owner_username: owner?.owner_username ?? null,

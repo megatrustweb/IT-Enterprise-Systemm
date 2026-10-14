@@ -79,6 +79,9 @@ type InboxConversation = {
   is_group?: boolean;
   /** Agent flagged this customer as a hot lead → pinned to the top of the list. */
   hot_lead?: boolean;
+  /** Who wrote the last line, and how far it got — the ticks in the list. */
+  last_message_direction?: string | null;
+  last_message_status?: string | null;
   /** When this customer first wrote to us — the age of the lead. */
   first_contact_at?: string | null;
   /** What the customer said, recorded by the agent — see LEAD_STATUS below. */
@@ -96,6 +99,26 @@ type InboxConversation = {
   /** Raw CTWA ad referral (headline, source url, thumbnail) for the contact panel. */
   source_referral?: Record<string, unknown> | null;
 };
+
+/**
+ * WhatsApp's own answer to "who said this last": a tick on our messages, nothing
+ * on the customer's. Without it a list of 200 rows gives no way to tell whether
+ * the agent is waiting on a reply or the customer is waiting on them — which is
+ * the single thing that list is read for.
+ */
+function LastMessageTick({
+  direction,
+  status,
+}: {
+  direction?: string | null;
+  status?: string | null;
+}) {
+  if (direction !== "outbound") return null;
+  if (status === "failed") return <span className="me-1 font-bold text-rose-500">✕</span>;
+  if (status === "read") return <span className="me-1 font-bold text-sky-500">✓✓</span>;
+  if (status === "delivered") return <span className="me-1 font-bold text-slate-400">✓✓</span>;
+  return <span className="me-1 font-bold text-slate-400">✓</span>;
+}
 
 type MessageSearchHit = {
   phone: string;
@@ -1947,7 +1970,13 @@ export function OmnichannelInboxWorkspace({
                           <span className="text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at, locale)}</span>
                         </div>
                       </div>
-                      <p className="mt-0.5 truncate text-xs font-medium text-slate-500">{c.last_message}</p>
+                      <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
+                        <LastMessageTick
+                          direction={c.last_message_direction}
+                          status={c.last_message_status}
+                        />
+                        {c.last_message}
+                      </p>
                       <div className="mt-1.5 flex items-center gap-1.5">
                         {c.owner_name ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
