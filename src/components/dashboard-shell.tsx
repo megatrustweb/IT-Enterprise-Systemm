@@ -323,6 +323,10 @@ function getSessionSipExtension(sessionUsername: string | null) {
 }
 
 function isDashboardPathAllowed(pathname: string, allowedPaths: string[]) {
+  // Everyone owns their own account page, whatever else they are allowed to see.
+  // Granted here rather than appended to each of the seven path lists so that no
+  // existing role's permissions are touched.
+  if (pathname.startsWith("/dashboard/account")) return true;
   if (pathname === "/dashboard") return allowedPaths.includes("/dashboard");
   return allowedPaths
     .filter((path) => path !== "/dashboard")
@@ -788,6 +792,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [dbAllowedPaths, setDbAllowedPaths] = useState<string[]>([]);
   const [displayName, setDisplayName] = useState("MegaMatrix User");
   const [displayTitle, setDisplayTitle] = useState("Ops Session");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
   const [unreadNotificationIds, setUnreadNotificationIds] = useState<Set<string>>(
     () => new Set(),
@@ -1001,7 +1006,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     const fetchEmployeeIdentity = async () => {
       const { data, error } = await supabase
         .from("employees")
-        .select("full_name, job_title, username")
+        .select("full_name, job_title, username, avatar_url")
         .eq("id", employeeId)
         .maybeSingle();
 
@@ -1010,11 +1015,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       if (error || !data) {
         setDisplayName("MegaMatrix User");
         setDisplayTitle(userRole === "it_staff" ? "IT Department" : "Employee");
+        setAvatarUrl(null);
         return;
       }
 
       setDisplayName(data.full_name || "MegaMatrix User");
       setDisplayTitle(data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"));
+      setAvatarUrl(
+        (data as { avatar_url?: string | null }).avatar_url || null,
+      );
       localStorage.setItem("ops_matrix_display_name", data.full_name || "MegaMatrix User");
       localStorage.setItem(
         "ops_matrix_display_title",
@@ -1708,8 +1717,23 @@ export default function DashboardShell({ children }: DashboardShellProps) {
             </div>
 
             <div className="flex shrink-0 items-center gap-1 sm:ms-auto sm:gap-2 lg:gap-3">
-              <div className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 md:flex ${isLightWorkspacePage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md"}`}>
-                <UserCircle2 className={`h-5 w-5 shrink-0 ${isBirdieAgentPage ? "text-blue-600" : isLightWorkspacePage ? "text-teal-600" : "text-cyan-300"}`} />
+              {/* The name card is the way into the employee's own account: their
+                  picture and their password. It used to take an IT ticket. */}
+              <Link
+                href="/dashboard/account"
+                title={language === "en" ? "My account" : "حسابى"}
+                className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 transition hover:-translate-y-0.5 md:flex ${isLightWorkspacePage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm hover:border-teal-300" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md hover:border-cyan-300/50"}`}
+              >
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarUrl}
+                    alt={displayName}
+                    className="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-cyan-300/40"
+                  />
+                ) : (
+                  <UserCircle2 className={`h-5 w-5 shrink-0 ${isBirdieAgentPage ? "text-blue-600" : isLightWorkspacePage ? "text-teal-600" : "text-cyan-300"}`} />
+                )}
                 <div className="min-w-0">
                   <p className={`max-w-48 truncate text-sm font-bold ${isLightWorkspacePage ? "text-slate-800" : "text-slate-100"}`}>
                     {displayName}
@@ -1718,7 +1742,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                     {displayTitle}
                   </p>
                 </div>
-              </div>
+              </Link>
 
               <button
                 type="button"
@@ -1821,6 +1845,30 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 )}
               </div>
               )}
+
+              {/* The same account page, for phones: the name card beside it is
+                  md-and-up only, and most of the team works from a phone. */}
+              <Link
+                href="/dashboard/account"
+                title={language === "en" ? "My account" : "حسابى"}
+                aria-label={language === "en" ? "My account" : "حسابى"}
+                className={`group inline-flex mobile-touch items-center justify-center rounded-xl px-2.5 transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 md:hidden ${
+                  isLightWorkspacePage
+                    ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-200 hover:bg-teal-50"
+                    : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/30"
+                }`}
+              >
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarUrl}
+                    alt={displayName}
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <UserCircle2 className="h-5 w-5" />
+                )}
+              </Link>
 
               <LanguageSwitcher variant="light" />
               <button

@@ -176,10 +176,25 @@ function issue(
 export async function GET(request: NextRequest) {
   const session = readSession(request);
   if (!session) return NextResponse.json({ ok: true, authenticated: false });
+
+  // The avatar is read live rather than carried in the cookie: a picture changed
+  // today should not wait for a 30-day token to expire before it is seen.
+  let avatarUrl: string | null = null;
+  const supabase = getSupabaseAdmin();
+  if (supabase) {
+    const { data } = await supabase
+      .from("employees")
+      .select("avatar_url")
+      .eq("username", String(session.u).toLowerCase())
+      .maybeSingle();
+    avatarUrl = (data as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+  }
+
   return NextResponse.json({
     ok: true,
     authenticated: true,
     username: session.u,
+    avatarUrl,
     displayName: session.n ?? null,
     role: session.r ?? null,
     team: session.t ?? null,
