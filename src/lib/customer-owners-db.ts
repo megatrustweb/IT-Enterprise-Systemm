@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
+import { selectInChunks } from "@/lib/supabase-chunk";
 
 /**
  * Test / demo accounts that must NEVER receive live leads (they can still log in for
@@ -444,11 +445,11 @@ export async function filterPhonesOwnedByAgent(
   );
   if (!normalized.length) return new Set();
 
-  const { data } = await supabase
-    .from("customer_owners")
-    .select("customer_phone")
-    .eq("owner_username", username)
-    .in("customer_phone", normalized);
+  // Batched: the caller passes a whole page of numbers, and an unbatched `.in()`
+  // is refused past roughly 220 of them — which would read as "owns none of these".
+  const { data } = await selectInChunks<{ customer_phone: string }>(normalized, (chunk) =>
+    supabase.from("customer_owners").select("customer_phone").eq("owner_username", username).in("customer_phone", chunk),
+  );
 
-  return new Set((data || []).map((row) => String((row as { customer_phone: string }).customer_phone)));
+  return new Set(data.map((row) => String(row.customer_phone)));
 }

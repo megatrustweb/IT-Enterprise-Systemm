@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { selectInChunks } from "@/lib/supabase-chunk";
 
 /**
  * Opt-in gate — the single biggest anti-ban lever.
@@ -66,12 +67,19 @@ export async function getOptInStatusBatch(phonesInput: string[]): Promise<OptInS
     return phones.map((phone) => ({ phone, level: "none", lastInboundAt: null, allowedForCampaign: false }));
   }
 
-  const { data } = await supabase
-    .from("whatsapp_messages")
-    .select("customer_phone, created_at")
-    .in("customer_phone", phones)
-    .eq("direction", "inbound")
-    .order("created_at", { ascending: false });
+  // A campaign can carry thousands of numbers. Unbatched, the request is refused
+  // before it runs and every recipient reads as "never messaged us" — which is the
+  // answer that decides whether a campaign may send to them at all.
+  const { data } = await selectInChunks<{ customer_phone: string; created_at: string }>(
+    phones,
+    (chunk) =>
+      supabase
+        .from("whatsapp_messages")
+        .select("customer_phone, created_at")
+        .in("customer_phone", chunk)
+        .eq("direction", "inbound")
+        .order("created_at", { ascending: false }),
+  );
 
   const latest = new Map<string, string>();
   for (const row of data || []) {

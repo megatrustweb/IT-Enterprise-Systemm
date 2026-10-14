@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { EGYPT_CALLS_TABLE, BIRDIE_CALLS_TABLE, type CallCenterLogRow } from "@/lib/call-center-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { selectInChunks } from "@/lib/supabase-chunk";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -195,15 +196,20 @@ export async function GET(req: Request) {
     if (!whatsAppMessages.length) {
       const phoneCandidates = getPhoneCandidates(callLogs);
       if (phoneCandidates.length > 0) {
-        const { data } = await supabase
-          .from("whatsapp_messages")
-          .select("id, customer_phone, body, direction, created_at, status")
-          .eq("raw_payload->>brand", brand)
-          .in("customer_phone", phoneCandidates)
-          .order("created_at", { ascending: false })
-          .limit(1000);
+        // Batched: the candidates come from the agent's call log, which for a busy
+        // month runs well past the number of values a single `.in()` survives — the
+        // request is then refused and the summary silently shows no messages.
+        const { data } = await selectInChunks<WhatsAppMessageRow>(phoneCandidates, (chunk) =>
+          supabase
+            .from("whatsapp_messages")
+            .select("id, customer_phone, body, direction, created_at, status")
+            .eq("raw_payload->>brand", brand)
+            .in("customer_phone", chunk)
+            .order("created_at", { ascending: false })
+            .limit(1000),
+        );
 
-        whatsAppMessages = (data || []) as WhatsAppMessageRow[];
+        whatsAppMessages = data as WhatsAppMessageRow[];
       }
     }
 
