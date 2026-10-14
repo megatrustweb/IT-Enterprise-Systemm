@@ -155,7 +155,12 @@ export async function middleware(req: NextRequest) {
       String(session.ar || "").toLowerCase() === "monitor")
   ) {
     const home = "/dashboard/crm/omnichannel-inbox";
-    if (!pathname.startsWith(home)) {
+    // Their own account page is the one exception: it reads and writes only the
+    // signed-in user's own row, so letting a monitor set a picture or change their
+    // password opens nothing. Without this they are the only staff who would still
+    // need IT to reset a password for them.
+    const ownAccount = pathname.startsWith("/dashboard/account");
+    if (!ownAccount && !pathname.startsWith(home)) {
       const m = req.nextUrl.clone();
       m.pathname = home;
       m.search = "";
