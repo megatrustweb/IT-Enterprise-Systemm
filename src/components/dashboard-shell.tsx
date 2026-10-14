@@ -156,6 +156,7 @@ const adminAllowedPaths = [
   "/dashboard/admin/users",
   "/dashboard/admin/whatsapp-onboarding",
   "/dashboard/admin/snapchat",
+  "/dashboard/admin/messenger",
 ];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
