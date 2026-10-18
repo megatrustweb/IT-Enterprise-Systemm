@@ -79,7 +79,11 @@ export async function GET(request: NextRequest) {
     const team = String(params.get("team") || "").trim().toLowerCase();
     const search = String(params.get("search") || "").trim();
     const archived = params.get("archived") === "1";
-    const limit = Math.min(Math.max(Number(params.get("limit") ?? 200), 1), 500);
+    // 500 by default. It was 200, which was comfortable when an agent owned a
+    // hundred-odd customers; after the respond.io migration the smallest book is
+    // ~390 and the largest ~2,900, so 200 cut most agents off mid-list. 500 is
+    // the ceiling the query is batched for, and stays the hard cap.
+    const limit = Math.min(Math.max(Number(params.get("limit") ?? 500), 1), 500);
 
     const wantsSupport = team === SUPPORT_TEAM;
 
