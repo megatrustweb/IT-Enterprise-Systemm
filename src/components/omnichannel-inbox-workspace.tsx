@@ -53,6 +53,7 @@ import {
 } from "@/lib/whatsapp-media-utils";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { numberTag } from "@/lib/whatsapp-number-tags";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 
@@ -120,6 +121,44 @@ function LastMessageTick({
   return <span className="me-1 font-bold text-slate-400">✓</span>;
 }
 
+/**
+ * Which of our numbers this row or message belongs to.
+ *
+ * A sales thread merges every line a customer has written on, because the history
+ * is fetched by phone alone. That is deliberate — but it means a tagged line's
+ * messages sit next to the old line's with nothing to tell them apart, and an
+ * agent replying needs to know which number they are on. Only lines listed in
+ * whatsapp-number-tags carry a tag, so every existing conversation looks exactly
+ * as it did.
+ */
+function NumberTagChip({
+  instance,
+  compact = false,
+  onDark = false,
+}: {
+  instance?: string | null;
+  compact?: boolean;
+  /** Drawn on an outbound bubble, whose background is already violet. */
+  onDark?: boolean;
+}) {
+  const tag = numberTag(instance);
+  if (!tag) return null;
+  return (
+    <span
+      title={tag.title}
+      dir="auto"
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border font-bold ${
+        onDark
+          ? "border-white/40 bg-white/20 text-white"
+          : "border-violet-200 bg-violet-100 text-violet-700"
+      } ${compact ? "px-1.5 py-0 text-[9px]" : "px-1.5 py-0.5 text-[10px]"}`}
+    >
+      <Sparkles className={compact ? "h-2 w-2" : "h-2.5 w-2.5"} />
+      {tag.label}
+    </span>
+  );
+}
+
 type MessageSearchHit = {
   phone: string;
   customer_name: string | null;
@@ -155,6 +194,11 @@ type ThreadMessage = {
     context?: { id?: string } | null;
     /** Why WhatsApp refused to deliver this message, straight from Meta. */
     failure?: { code?: number | null; title?: string | null; detail?: string | null } | null;
+    /**
+     * Which of OUR numbers carried this message. The thread is merged by phone, so
+     * two lines can appear in it; this is what tells them apart.
+     */
+    instance?: string | null;
   } | null;
 };
 
@@ -1978,6 +2022,7 @@ export function OmnichannelInboxWorkspace({
                         {c.last_message}
                       </p>
                       <div className="mt-1.5 flex items-center gap-1.5">
+                        <NumberTagChip instance={c.instance} />
                         {c.owner_name ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                             <User2 className="h-2.5 w-2.5" />{c.owner_name.split(" ")[0]}
@@ -2099,6 +2144,7 @@ export function OmnichannelInboxWorkspace({
                       ) : (
                         <><MessageCircle className="h-3 w-3" />{active.phone}</>
                       )}
+                      <NumberTagChip instance={active.instance} />
                     </p>
                   </div>
                 </div>
@@ -2484,6 +2530,7 @@ export function OmnichannelInboxWorkspace({
                             </p>
                           ) : null}
                           <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? "justify-end text-violet-200" : "text-slate-400"}`}>
+                            <NumberTagChip instance={m.raw_payload?.instance} compact onDark={out} />
                             {timeLabel(m.created_at, locale)}
                             {out && m.status === "sending" && <Loader2 className="h-3 w-3 animate-spin" />}
                             {out && m.status === "failed" && <span className="text-rose-200">✕</span>}
