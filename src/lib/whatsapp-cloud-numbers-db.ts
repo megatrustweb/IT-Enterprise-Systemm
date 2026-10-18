@@ -34,6 +34,19 @@ export type CloudNumber = {
    * Birdie girls). Omitted → fall back to brand-scoped distribution.
    */
   distribute_to?: string[];
+  /**
+   * Keep this number OUT of the cold-outbound rotation: it still receives, and an
+   * agent still replies on it to anyone who wrote to it (sticky), but it is never
+   * picked for a customer who has not written yet.
+   *
+   * Why this exists: a number joins its brand's pool the moment it is added, and
+   * resolveCloudSendNumber hands a customer with no history to pool[hash % len].
+   * Adding one number therefore moves a share of every campaign and every
+   * agent-initiated first message onto it silently. For a line that was just
+   * migrated — unproven quality rating, display name not yet approved — that is a
+   * way to get it limited before it has done any work.
+   */
+  replies_only?: boolean;
 };
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -84,6 +97,10 @@ export async function upsertCloudNumber(input: CloudNumber): Promise<{ ok: boole
     ...(Array.isArray(input.distribute_to) && input.distribute_to.length
       ? { distribute_to: input.distribute_to.map((u) => String(u).toLowerCase()) }
       : {}),
+    // Only written when the caller actually said something about it, so an update
+    // that does not mention the flag leaves it as it was (the merge below spreads
+    // this over the stored row) rather than silently clearing it.
+    ...(typeof input.replies_only === "boolean" ? { replies_only: input.replies_only } : {}),
   };
   const idx = list.findIndex((n) => n.key === key || n.phone_number_id === clean.phone_number_id);
   if (idx >= 0) list[idx] = { ...list[idx], ...clean };
@@ -168,10 +185,20 @@ export async function resolveCloudSendNumber(
   const list = await readAll();
   const pool = poolForBrand(list, brand);
   if (!pool.length) return null;
+
+  // Sticky is checked against the WHOLE pool: a replies-only number must still be
+  // the one an agent answers on when the customer wrote to it.
   if (customerPhone) {
     const sticky = await stickyKey(customerPhone, pool);
     if (sticky) return sticky;
-    return pool[hashPhone(customerPhone) % pool.length];
   }
-  return pool[0];
+
+  // Cold outbound picks only from numbers that accept it. If every number in the
+  // pool is replies-only the whole pool is used rather than failing the send —
+  // refusing to send would be a worse outcome than using an unpreferred number.
+  const coldPool = pool.filter((n) => !n.replies_only);
+  const usable = coldPool.length ? coldPool : pool;
+
+  if (customerPhone) return usable[hashPhone(customerPhone) % usable.length];
+  return usable[0];
 }
