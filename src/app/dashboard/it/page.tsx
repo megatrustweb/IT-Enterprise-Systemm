@@ -66,6 +66,16 @@ const allModules: DepartmentModule[] = [
     },
   },
   {
+    href: "/dashboard/calls/gateway",
+    badge: "TELEPHONY",
+    icon: "phone",
+    title: { ar: "سجل الخطوط الأرضية", en: "Landline Call Log" },
+    description: {
+      ar: "كل مكالمة صادرة وواردة على الجيتواى، بالخط الفعلى — بحث وتصدير.",
+      en: "Every inbound and outbound call on the gateway, with the physical line — search and export.",
+    },
+  },
+  {
     href: "/dashboard/taskedin-migration",
     badge: "MIGRATION",
     icon: "database",
