@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
 
   let q = supabase
     .from("gateway_calls")
-    .select("started_at,src,dst,direction,port,duration,billsec,disposition,device", { count: "exact" })
+    .select("started_at,src,dst,direction,port,duration,billsec,disposition,device,extension", { count: "exact" })
     .order("started_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -108,6 +108,16 @@ export async function GET(req: NextRequest) {
 
   const port = (p.get("port") || "").trim();
   if (port) q = q.eq("port", port);
+
+  // One or more extensions, comma separated. Outbound carries the extension
+  // that dialled; inbound carries the one that actually answered, which the
+  // gateway cannot know and the PBX is asked for separately.
+  const ext = (p.get("extension") || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => /^\d{2,8}$/.test(x));
+  if (ext.length === 1) q = q.eq("extension", ext[0]);
+  else if (ext.length > 1) q = q.in("extension", ext);
 
   const result = (p.get("result") || "").trim().toUpperCase();
   if (result) q = q.eq("disposition", result);
