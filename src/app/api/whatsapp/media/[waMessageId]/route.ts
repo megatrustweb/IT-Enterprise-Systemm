@@ -27,6 +27,23 @@ function getSupabaseAdmin(): SupabaseClient | null {
 }
 
 /**
+ * A miss must never be cached.
+ *
+ * 404 and 410 are both cacheable by default, and the success path below asks for
+ * a year of immutable caching — so a browser that asked for an attachment before
+ * it had been downloaded would keep showing "no longer available" forever, even
+ * once the file was sitting on disk. That is exactly what happened to the media
+ * imported from respond.io: agents opened the threads while the upload was still
+ * running, and the dead answer stuck.
+ */
+function miss(status: number, body: string) {
+  return new NextResponse(body, {
+    status,
+    headers: { "Cache-Control": "no-store, must-revalidate" },
+  });
+}
+
+/**
  * GET /api/whatsapp/media/<waMessageId>
  *
  * Streams a WhatsApp attachment (image, video, voice note, document) so the agent
@@ -44,11 +61,11 @@ export async function GET(
   const { waMessageId } = await params;
 
   if (!isSafeMediaId(waMessageId)) {
-    return new NextResponse("Not found", { status: 404 });
+    return miss(404, "Not found");
   }
 
   const supabase = getSupabaseAdmin();
-  if (!supabase) return new NextResponse("Not configured", { status: 500 });
+  if (!supabase) return miss(500, "Not configured");
 
   const { data: message } = await supabase
     .from("whatsapp_messages")
@@ -57,7 +74,7 @@ export async function GET(
     .limit(1)
     .maybeSingle();
 
-  if (!message) return new NextResponse("Not found", { status: 404 });
+  if (!message) return miss(404, "Not found");
 
   const raw = (message.raw_payload || {}) as {
     source?: string;
@@ -65,7 +82,7 @@ export async function GET(
     media?: { mimetype?: string; filename?: string; kind?: string; cloud_media_id?: string };
   };
   const instance = String(raw.instance || "").toLowerCase();
-  if (!instance) return new NextResponse("Not found", { status: 404 });
+  if (!instance) return miss(404, "Not found");
 
   // ---- the same wall the inbox enforces, applied to the file itself ----
   // Support media is served to a session that may read the line, OR to an Odoo
@@ -79,7 +96,7 @@ export async function GET(
       normalizeWhatsAppPhone(authedPhone) ===
         normalizeWhatsAppPhone(String(message.customer_phone || ""));
     if (!tokenMatchesFile && !canReadSupport(readSession(request))) {
-      return new NextResponse("Not found", { status: 404 });
+      return miss(404, "Not found");
     }
   }
 
@@ -113,7 +130,7 @@ export async function GET(
   }
 
   // 3) Gone from WhatsApp and never captured — nothing to serve.
-  if (!stored) return new NextResponse("Media expired", { status: 410 });
+  if (!stored) return miss(410, "Media expired");
 
   const file = await import("fs").then((fs) => fs.promises.readFile(stored!.filePath));
   const download = request.nextUrl.searchParams.get("download") === "1";
