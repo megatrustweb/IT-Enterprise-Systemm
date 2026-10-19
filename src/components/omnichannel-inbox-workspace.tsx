@@ -6,6 +6,7 @@ import {
   BadgeDollarSign,
   BarChart3,
   Check,
+  Clock,
   CheckCheck,
   Eye,
   Facebook,
@@ -54,6 +55,7 @@ import {
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { numberTag } from "@/lib/whatsapp-number-tags";
+import { serviceWindow, formatRemaining, formatSince } from "@/lib/whatsapp-service-window";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 
@@ -2601,6 +2603,44 @@ export function OmnichannelInboxWorkspace({
                     </button>
                   </div>
                 ) : null}
+                {(() => {
+                  // WhatsApp refuses free text more than 24h after the customer's
+                  // last message (131047). The agent used to discover that only
+                  // after writing a full reply and pressing send, so say it first.
+                  if (mode !== "reply") return null;
+                  const win = serviceWindow(messages);
+                  if (win.open) return null;
+                  return (
+                    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
+                      <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+                      <p className="min-w-0 flex-1 text-[11.5px] font-bold leading-snug text-amber-900">
+                        {win.reason === "never_wrote"
+                          ? t(
+                              "العميل ده لسه مبعتش أى رسالة — واتساب مبيسمحش بنص حر، لازم قالب معتمد.",
+                              "This customer has never written — WhatsApp allows only an approved template.",
+                            )
+                          : t(
+                              `آخر رسالة من العميل من ${formatSince(win.lastInboundAt!, true)} — عدّت الـ24 ساعة، فواتساب هيرفض أى نص حر. استخدم قالب معتمد.`,
+                              `The customer last wrote ${formatSince(win.lastInboundAt!, false)} ago — past the 24-hour window, so WhatsApp will refuse plain text. Use an approved template.`,
+                            )}
+                      </p>
+                      {!readOnly && (
+                        <button
+                          onClick={() => {
+                            setTplPhone(active.phone);
+                            setTplName(active.customer_name || "");
+                            setTplSel("");
+                            setTplErr("");
+                            setTplOpen(true);
+                          }}
+                          className="shrink-0 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-amber-700"
+                        >
+                          {t("اختار قالب", "Pick a template")}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="mb-2 flex items-center gap-1">
                   <button onClick={() => setMode("reply")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "reply" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-100"}`}>
                     <MessageCircle className="h-3.5 w-3.5" />{t("رد", "Reply")}
@@ -2688,13 +2728,17 @@ export function OmnichannelInboxWorkspace({
                   />
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={mode === "note" || (lockedByOther && mode === "reply")}
+                    disabled={
+                      mode === "note" ||
+                      (lockedByOther && mode === "reply") ||
+                      !serviceWindow(messages).open
+                    }
                     title={t("إرفاق ملف / صورة / فيديو", "Attach file / image / video")}
                     className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-violet-600 disabled:opacity-30"
                   >
                     <Paperclip className="h-4.5 w-4.5" />
                   </button>
-                  {mode === "reply" && !lockedByOther && (
+                  {mode === "reply" && !lockedByOther && serviceWindow(messages).open && (
                     <VoiceRecorderButton onRecorded={sendVoiceNote} isAr={isAr} />
                   )}
                   <textarea
@@ -2713,7 +2757,9 @@ export function OmnichannelInboxWorkspace({
                         ? t("المحادثة مقفولة — موظف آخر بيرد", "Locked — another agent is replying")
                         : mode === "note"
                           ? t("ملاحظة داخلية للفريق...", "Internal note...")
-                          : t("اكتب رسالتك...", "Type your message...")
+                          : !serviceWindow(messages).open
+                            ? t("برّا الـ24 ساعة — لازم قالب معتمد", "Outside the 24-hour window — template required")
+                            : t("اكتب رسالتك...", "Type your message...")
                     }
                     className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
                   />
@@ -2722,6 +2768,9 @@ export function OmnichannelInboxWorkspace({
                     disabled={
                       sending ||
                       (lockedByOther && mode === "reply") ||
+                      // Closed window: the send would come back 131047. An internal
+                      // note never leaves the system, so it stays available.
+                      (mode === "reply" && !serviceWindow(messages).open) ||
                       (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)
                     }
                     className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
