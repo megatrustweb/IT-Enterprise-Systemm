@@ -53,8 +53,16 @@ function captureCloudMedia(numberKey: string, m: ParsedInbound, phoneNumberId: s
 
 async function handleInbound(m: ParsedInbound) {
   const number = await getCloudNumberByPhoneNumberId(m.phoneNumberId);
-  // Unknown number = not one of ours; ignore rather than mis-file it.
-  if (!number) return;
+  // Unknown number = not one of ours; ignore rather than mis-file it. Say so,
+  // though: a message silently dropped here is indistinguishable from a message
+  // Meta never sent, and the two need completely different fixes.
+  if (!number) {
+    console.warn(
+      `[Cloud webhook] DROPPED inbound for unknown phone_number_id=${m.phoneNumberId} ` +
+        `from=${m.from || "?"} — add it in the numbers admin to accept it`,
+    );
+    return;
+  }
 
   const customerPhone = String(m.from || "").replace(/\D/g, "");
   if (!customerPhone) return;
@@ -145,12 +153,31 @@ export async function POST(req: NextRequest) {
   try {
     const raw = await req.text();
     const signature = req.headers.get("x-hub-signature-256");
+
+    // Which number Meta is talking about, read before anything can reject the
+    // body. A webhook that drops traffic without a word cannot be debugged: a
+    // number we were told to expect and never saw looked identical to a number
+    // nobody had written to, and that cost a day of guessing.
+    const seenPhoneIds = Array.from(
+      new Set((raw.match(/"phone_number_id"\s*:\s*"(\d+)"/g) || []).map((m) => m.replace(/\D/g, ""))),
+    );
+
     if (!verifyCloudSignature(raw, signature)) {
+      console.warn(
+        `[Cloud webhook] REJECTED bad signature — ${raw.length} bytes, ` +
+          `phone_number_id=${seenPhoneIds.join(",") || "none"}, ` +
+          `signature_header=${signature ? "present" : "MISSING"}`,
+      );
       return NextResponse.json({ ok: false, error: "bad signature" }, { status: 401 });
     }
 
     const payload = JSON.parse(raw);
     const { messages, statuses } = parseCloudWebhook(payload);
+
+    console.info(
+      `[Cloud webhook] accepted phone_number_id=${seenPhoneIds.join(",") || "none"} ` +
+        `messages=${messages.length} statuses=${statuses.length}`,
+    );
 
     for (const s of statuses) {
       // A `failed` status is the ONLY place Meta tells us WHY a message wasn't delivered
