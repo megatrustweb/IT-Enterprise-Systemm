@@ -36,6 +36,16 @@ type CloudNumber = {
   brand: Brand;
   label: string;
   active: boolean;
+  /**
+   * A token belonging to THIS number's Meta business. Left empty, the number
+   * uses the shared WHATSAPP_CLOUD_ACCESS_TOKEN — which only works for numbers
+   * in the same business as that token. A number in another business answers
+   * "missing permissions" to it: sending fails and the card below shows a
+   * connection error although the number is healthy.
+   */
+  access_token?: string;
+  /** Server-reported: a token is stored for this number (the value never comes back). */
+  has_token?: boolean;
   info?: NumberInfo;
 };
 
@@ -62,6 +72,7 @@ const emptyForm = (): CloudNumber => ({
   brand: "birdie",
   label: "",
   active: true,
+  access_token: "",
 });
 
 export function WhatsAppNumbersManager() {
@@ -233,6 +244,28 @@ export function WhatsAppNumbersManager() {
             <Field label="WhatsApp Business Account ID (WABA)">
               <input value={form.waba_id} onChange={(e) => setForm({ ...form, waba_id: e.target.value.trim() })} placeholder="098765432109876" dir="ltr" className={`${inputCls} font-mono`} />
             </Field>
+            <Field label={t("توكن خاص بهذا الرقم (اختياري)", "Token for this number (optional)")}>
+              <input
+                type="password"
+                value={form.access_token ?? ""}
+                onChange={(e) => setForm({ ...form, access_token: e.target.value.trim() })}
+                placeholder={t("اتركه فارغاً لاستخدام التوكن العام", "Leave empty to use the shared token")}
+                dir="ltr"
+                className={`${inputCls} font-mono`}
+                autoComplete="off"
+              />
+              <span className="mt-1 block text-[10.5px] font-semibold leading-snug text-slate-400">
+                {form.has_token
+                  ? t(
+                      "فيه توكن محفوظ بالفعل. اتركه فارغاً للإبقاء عليه، أو الصق واحداً جديداً ليحل محله.",
+                      "A token is already saved. Leave empty to keep it, or paste a new one to replace it.",
+                    )
+                  : t(
+                      "املأه فقط لو الرقم تحت حساب Meta Business مختلف عن باقي الأرقام.",
+                      "Only needed when this number sits under a different Meta Business than the others.",
+                    )}
+              </span>
+            </Field>
           </div>
           {msg && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{msg}</p>}
           <div className="mt-4 flex gap-2">
@@ -264,7 +297,7 @@ export function WhatsAppNumbersManager() {
                   </div>
                 </div>
                 <div className="flex gap-1">
-                  <button onClick={() => { setForm(n); setMsg(""); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-violet-600"><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => { setForm({ ...n, access_token: "" }); setMsg(""); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-violet-600"><Pencil className="h-4 w-4" /></button>
                   <button onClick={() => void remove(n.key)} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>

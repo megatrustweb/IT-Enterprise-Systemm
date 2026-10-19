@@ -26,14 +26,23 @@ export async function GET(req: NextRequest) {
   const numbers = await listCloudNumbers();
   const configured = isCloudConfigured();
 
+  // The per-number token never leaves the server. The screen only needs to know
+  // whether one is set, so it reports a boolean and the secret stays here — a
+  // manager session is not a reason to put a live Meta token in a browser, a
+  // devtools tab or a screenshot.
+  const strip = (n: Awaited<ReturnType<typeof listCloudNumbers>>[number]) => {
+    const { access_token, ...rest } = n;
+    return { ...rest, has_token: Boolean((access_token || "").trim()) };
+  };
+
   const withInfo = configured
     ? await Promise.all(
         numbers.map(async (n) => {
           const info = await getCloudNumberInfo(n.phone_number_id).catch(() => null);
-          return { ...n, info };
+          return { ...strip(n), info };
         }),
       )
-    : numbers.map((n) => ({ ...n, info: null }));
+    : numbers.map((n) => ({ ...strip(n), info: null }));
 
   return NextResponse.json({ ok: true, configured, numbers: withInfo });
 }
@@ -62,6 +71,13 @@ export async function POST(req: NextRequest) {
     brand: body.brand,
     label: String(body.label || ""),
     active: body.active !== false,
+    // An EMPTY box means "leave it as it is", not "delete it". The edit form
+    // cannot show the stored token (it never leaves the server), so it always
+    // opens blank — forwarding that blank would wipe the token every time a
+    // manager renamed a number.
+    ...(typeof body.access_token === "string" && body.access_token.trim()
+      ? { access_token: body.access_token.trim() }
+      : {}),
   });
   if (!result.ok) return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   return NextResponse.json({ ok: true });
