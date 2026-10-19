@@ -24,7 +24,16 @@ type Row = {
   billsec: number;
   disposition: string | null;
   device: string;
+  extension: string | null;
 };
+
+/**
+ * The extensions worth a one-click filter. 120 and 10001000 take almost all of
+ * the answered inbound traffic between them, and looking at "just those two" is
+ * the question that gets asked, so it is a button rather than something to type
+ * twice.
+ */
+const QUICK_EXTENSIONS = ["120", "10001000"];
 
 const PAGE = 200;
 
@@ -44,6 +53,7 @@ export default function GatewayCallLogPage() {
   const [result, setResult] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [extension, setExtension] = useState("");
   const [exporting, setExporting] = useState(false);
 
   const query = useCallback(
@@ -54,9 +64,10 @@ export default function GatewayCallLogPage() {
       if (result) p.set("result", result);
       if (from) p.set("from", from);
       if (to) p.set("to", to);
+      if (extension) p.set("extension", extension);
       return "/api/calls/gateway?" + p.toString();
     },
-    [search, direction, result, from, to],
+    [search, direction, result, from, to, extension],
   );
 
   const load = useCallback(async () => {
@@ -85,9 +96,9 @@ export default function GatewayCallLogPage() {
   // as "the filter found nothing".
   useEffect(() => {
     setPage(0);
-  }, [search, direction, result, from, to]);
+  }, [search, direction, result, from, to, extension]);
 
-  const anyFilter = Boolean(search || direction || result || from || to);
+  const anyFilter = Boolean(search || direction || result || from || to || extension);
 
   function clearAll() {
     setSearch("");
@@ -95,6 +106,7 @@ export default function GatewayCallLogPage() {
     setResult("");
     setFrom("");
     setTo("");
+    setExtension("");
   }
 
   /**
@@ -113,6 +125,7 @@ export default function GatewayCallLogPage() {
         t("الرقم", "Number"),
         t("الاتجاه", "Direction"),
         t("الخط", "Line"),
+        t("التحويلة", "Extension"),
         t("المدة (ث)", "Duration (s)"),
         t("مدة الكلام (ث)", "Talk time (s)"),
         t("النتيجة", "Result"),
@@ -122,6 +135,7 @@ export default function GatewayCallLogPage() {
         farEnd(x),
         x.direction === "inbound" ? t("وارد", "Inbound") : t("صادر", "Outbound"),
         x.port || "",
+        x.extension || "",
         String(x.duration),
         String(x.billsec),
         dispositionLabel(x.disposition, isAr),
@@ -203,6 +217,13 @@ export default function GatewayCallLogPage() {
           <option value="NO ANSWER">{t("لم يرد", "No answer")}</option>
           <option value="BUSY">{t("مشغول", "Busy")}</option>
         </select>
+        <input
+          value={extension}
+          onChange={(e) => setExtension(e.target.value.replace(/[^\d,]/g, ""))}
+          placeholder={t("تحويلة (أو أكتر بفاصلة)", "Extension (or several, comma separated)")}
+          dir="ltr"
+          className={selectCls}
+        />
         <div className="flex gap-2">
           <input
             type="date"
@@ -222,6 +243,21 @@ export default function GatewayCallLogPage() {
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
+        <button
+          onClick={() =>
+            setExtension(
+              extension === QUICK_EXTENSIONS.join(",") ? "" : QUICK_EXTENSIONS.join(","),
+            )
+          }
+          className={
+            "rounded-full px-2.5 py-1 text-[11px] font-bold transition " +
+            (extension === QUICK_EXTENSIONS.join(",")
+              ? "bg-violet-600 text-white"
+              : "bg-violet-50 text-violet-700 hover:bg-violet-100")
+          }
+        >
+          {t("120 و 10001000 فقط", "Only 120 and 10001000")}
+        </button>
         <span>
           {t("الإجمالى:", "Total:")}{" "}
           <span className="text-slate-900">{total.toLocaleString()}</span>
@@ -249,6 +285,7 @@ export default function GatewayCallLogPage() {
               <th className="px-3 py-2.5 text-start">{t("الرقم", "Number")}</th>
               <th className="px-3 py-2.5 text-start">{t("الاتجاه", "Direction")}</th>
               <th className="px-3 py-2.5 text-start">{t("الخط", "Line")}</th>
+              <th className="px-3 py-2.5 text-start">{t("التحويلة", "Extension")}</th>
               <th className="px-3 py-2.5 text-start">{t("المدة", "Duration")}</th>
               <th className="px-3 py-2.5 text-start">{t("النتيجة", "Result")}</th>
             </tr>
@@ -256,13 +293,13 @@ export default function GatewayCallLogPage() {
           <tbody>
             {loading && !rows.length ? (
               <tr>
-                <td colSpan={6} className="px-3 py-10 text-center text-slate-400">
+                <td colSpan={7} className="px-3 py-10 text-center text-slate-400">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </td>
               </tr>
             ) : !rows.length ? (
               <tr>
-                <td colSpan={6} className="px-3 py-10 text-center text-sm font-semibold text-slate-400">
+                <td colSpan={7} className="px-3 py-10 text-center text-sm font-semibold text-slate-400">
                   {anyFilter
                     ? t("لا توجد مكالمات بهذه الفلاتر", "No calls match these filters")
                     : t("لا توجد مكالمات بعد", "No calls yet")}
@@ -291,6 +328,15 @@ export default function GatewayCallLogPage() {
                     )}
                   </td>
                   <td className="px-3 py-2.5 font-semibold text-slate-500">{x.port || "—"}</td>
+                  <td className="px-3 py-2.5">
+                    {x.extension ? (
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                        {x.extension}
+                      </span>
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-600">
                     {humanDuration(x.billsec || x.duration, isAr)}
                   </td>
