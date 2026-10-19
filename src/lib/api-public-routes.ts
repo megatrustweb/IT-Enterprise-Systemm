@@ -25,6 +25,11 @@ const PUBLIC_EXACT: readonly string[] = [
   "/api/calls/events",
   "/api/calls/cdr",
   "/api/calls/incoming",
+  // The analog gateway's call log, pushed by a cron on the same PBX over the
+  // same CALL_WEBHOOK_TOKEN. POST verifies that token before reading anything.
+  // The GET on this path serves the log to the dashboard and checks the session
+  // itself, so listing it here opens the push, not the data.
+  "/api/calls/gateway",
   // Meta WhatsApp Cloud API — GET is the hub verify handshake, POST is signed with
   // x-hub-signature-256 and the route rejects a bad signature before reading it.
   "/api/whatsapp/cloud/webhook",
