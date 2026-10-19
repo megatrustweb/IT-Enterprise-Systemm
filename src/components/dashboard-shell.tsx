@@ -151,6 +151,7 @@ const adminAllowedPaths = [
   "/dashboard/invoices",
   "/dashboard/invoices/service-invoices/hetzner",
   "/dashboard/monitoring",
+  "/dashboard/calls/gateway",
   "/dashboard/taskedin-migration",
   "/dashboard/it-access-coordination",
   "/dashboard/admin/users",
@@ -651,6 +652,7 @@ const navGroupsConfig: NavGroup[] = [
       "/dashboard/assets",
       "/dashboard/employees",
       "/dashboard/monitoring",
+      "/dashboard/calls/gateway",
       "/dashboard/taskedin-migration",
       "/dashboard/admin/users",
     ],
@@ -714,6 +716,10 @@ const navItemCopy: Record<
   "/dashboard/monitoring": {
     ar: { title: "المراقبة الحية", description: "متابعة الخدمات والبنية التحتية" },
     en: { title: "Live Monitoring", description: "Infrastructure and service health" },
+  },
+  "/dashboard/calls/gateway": {
+    ar: { title: "سجل الخطوط الأرضية", description: "كل مكالمة صادرة وواردة على الجيتواى" },
+    en: { title: "Landline Call Log", description: "Every inbound and outbound call on the gateway" },
   },
   "/dashboard/taskedin-migration": {
     ar: { title: "ترحيل Taskedin", description: "تدقيق وترحيل بيانات التشغيل القديمة" },
