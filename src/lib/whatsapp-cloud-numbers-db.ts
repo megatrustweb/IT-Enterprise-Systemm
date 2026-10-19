@@ -47,6 +47,22 @@ export type CloudNumber = {
    * way to get it limited before it has done any work.
    */
   replies_only?: boolean;
+  /**
+   * A token that belongs to THIS number's business, used instead of
+   * WHATSAPP_CLOUD_ACCESS_TOKEN when talking to Meta about it.
+   *
+   * The module header promises "one token can drive every number in the
+   * business" — true, and the trap is in the last four words. These numbers are
+   * spread over more than one Meta business, and a System-User token is scoped
+   * to the business that issued it. The shared token therefore sees birdie_sa
+   * and gets "Object does not exist, cannot be loaded due to missing
+   * permissions" for the others: sending fails and the admin screen shows a
+   * connection error for a number that is perfectly healthy.
+   *
+   * Optional on purpose. A number without one keeps using the shared token, so
+   * adding this field changes nothing for the numbers that already work.
+   */
+  access_token?: string;
 };
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -101,6 +117,11 @@ export async function upsertCloudNumber(input: CloudNumber): Promise<{ ok: boole
     // that does not mention the flag leaves it as it was (the merge below spreads
     // this over the stored row) rather than silently clearing it.
     ...(typeof input.replies_only === "boolean" ? { replies_only: input.replies_only } : {}),
+    // Same rule as replies_only: only written when the caller said something, so
+    // an edit that does not mention the token cannot silently erase it.
+    ...(typeof input.access_token === "string"
+      ? { access_token: input.access_token.trim() }
+      : {}),
   };
   const idx = list.findIndex((n) => n.key === key || n.phone_number_id === clean.phone_number_id);
   if (idx >= 0) list[idx] = { ...list[idx], ...clean };
@@ -201,4 +222,33 @@ export async function resolveCloudSendNumber(
 
   if (customerPhone) return usable[hashPhone(customerPhone) % usable.length];
   return usable[0];
+}
+
+
+/**
+ * The token to use when talking to Meta about this phone number: the number's
+ * own, or null to fall back to the shared one. Never throws — a lookup failure
+ * must degrade to the shared token, not stop a send.
+ */
+export async function tokenForPhoneNumberId(phoneNumberId: string): Promise<string | null> {
+  try {
+    const n = await getCloudNumberByPhoneNumberId(String(phoneNumberId || "").trim());
+    const t = (n?.access_token || "").trim();
+    return t || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same, for the calls that are addressed to a WABA rather than a number. */
+export async function tokenForWabaId(wabaId: string): Promise<string | null> {
+  try {
+    const want = String(wabaId || "").trim();
+    if (!want) return null;
+    const list = await readAll();
+    const hit = list.find((n) => n.waba_id === want && (n.access_token || "").trim());
+    return (hit?.access_token || "").trim() || null;
+  } catch {
+    return null;
+  }
 }

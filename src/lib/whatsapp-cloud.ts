@@ -5,9 +5,16 @@
  * Numbers live on Meta's servers (no phone, no QR, no disconnects), each
  * identified by a Phone Number ID under a WhatsApp Business Account (WABA).
  *
- * One access token (a Business System-User token) can drive every number in the
- * business. Inbound arrives on a single webhook and is fanned out by the
- * phone_number_id in each event's metadata.
+ * One access token (a Business System-User token) drives every number in the
+ * SAME Meta business. Ours are spread across more than one business, and a
+ * System-User token is scoped to the business that issued it — so a number can
+ * be perfectly healthy and still answer "Object does not exist, cannot be loaded
+ * due to missing permissions" to the shared token. Each number may therefore
+ * carry its own `access_token` (see whatsapp-cloud-numbers-db); the shared one
+ * is the fallback, so numbers that already work are untouched.
+ *
+ * Inbound arrives on a single webhook and is fanned out by the phone_number_id
+ * in each event's metadata.
  *
  * Secrets (in .env):
  *   WHATSAPP_CLOUD_ACCESS_TOKEN  — permanent System-User token
@@ -29,14 +36,45 @@ export function cloudConfig() {
   };
 }
 
+/**
+ * The token for a given number, or the shared one. Looked up lazily and never
+ * allowed to throw: if the config cannot be read we fall back rather than fail
+ * a send.
+ */
+async function tokenFor(phoneNumberId?: string | null): Promise<string | null> {
+  const id = String(phoneNumberId || "").trim();
+  if (!id) return null;
+  try {
+    const { tokenForPhoneNumberId } = await import("@/lib/whatsapp-cloud-numbers-db");
+    return await tokenForPhoneNumberId(id);
+  } catch {
+    return null;
+  }
+}
+
+async function tokenForWaba(wabaId?: string | null): Promise<string | null> {
+  const id = String(wabaId || "").trim();
+  if (!id) return null;
+  try {
+    const { tokenForWabaId } = await import("@/lib/whatsapp-cloud-numbers-db");
+    return await tokenForWabaId(id);
+  } catch {
+    return null;
+  }
+}
+
 export function isCloudConfigured(): boolean {
   return Boolean(cloudConfig().token);
 }
 
 type GraphResult = { ok: boolean; status: number; json: Record<string, unknown> | null };
 
-async function graphFetch(path: string, init?: RequestInit): Promise<GraphResult> {
-  const { token } = cloudConfig();
+async function graphFetch(
+  path: string,
+  init?: RequestInit,
+  tokenOverride?: string | null,
+): Promise<GraphResult> {
+  const token = (tokenOverride || "").trim() || cloudConfig().token;
   if (!token) return { ok: false, status: 500, json: { error: { message: "WHATSAPP_CLOUD_ACCESS_TOKEN not set" } } };
   const res = await fetch(`${GRAPH_BASE}${path}`, {
     ...init,
@@ -65,7 +103,7 @@ async function postMessage(phoneNumberId: string, payload: Record<string, unknow
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }),
-  });
+  }, await tokenFor(phoneNumberId));
   if (!res.ok) return { ok: false, wa_message_id: null, error: graphError(res.json, res.status), status: res.status };
   return { ok: true, wa_message_id: messageIdFrom(res.json) };
 }
@@ -130,7 +168,7 @@ export async function uploadCloudMedia(
   mime: string,
   filename = "attachment",
 ): Promise<{ id: string | null; error?: string }> {
-  const { token } = cloudConfig();
+  const token = (await tokenFor(phoneNumberId)) || cloudConfig().token;
   if (!token) return { id: null, error: "not configured" };
   const form = new FormData();
   form.append("messaging_product", "whatsapp");
@@ -168,10 +206,14 @@ export async function sendCloudVoice(phoneNumberId: string, to: string, mediaId:
 }
 
 /** Resolve a received media id to a temporary download URL, then fetch the bytes. */
-export async function downloadCloudMedia(mediaId: string): Promise<{ buffer: Buffer; mime: string } | null> {
-  const { token } = cloudConfig();
+export async function downloadCloudMedia(
+  mediaId: string,
+  /** The number the media arrived on — decides which token can read it. */
+  phoneNumberId?: string | null,
+): Promise<{ buffer: Buffer; mime: string } | null> {
+  const token = (await tokenFor(phoneNumberId)) || cloudConfig().token;
   if (!token || !mediaId) return null;
-  const meta = await graphFetch(`/${mediaId}`);
+  const meta = await graphFetch(`/${mediaId}`, undefined, token);
   const url = (meta.json as { url?: string } | null)?.url;
   const mime = String((meta.json as { mime_type?: string } | null)?.mime_type || "application/octet-stream");
   if (!url) return null;
@@ -194,6 +236,8 @@ export type CloudNumberInfo = {
 export async function getCloudNumberInfo(phoneNumberId: string): Promise<CloudNumberInfo> {
   const res = await graphFetch(
     `/${phoneNumberId}?fields=verified_name,display_phone_number,quality_rating,code_verification_status`,
+    undefined,
+    await tokenFor(phoneNumberId),
   );
   if (!res.ok) {
     return {
@@ -221,7 +265,7 @@ export async function markCloudRead(phoneNumberId: string, waMessageId: string):
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: waMessageId }),
-  });
+  }, await tokenFor(phoneNumberId));
   return res.ok;
 }
 
@@ -246,7 +290,11 @@ function bodyVarCount(text: string): number {
 /** List the message templates on a WABA (used to pick one for business-initiated sends). */
 export async function listCloudTemplates(wabaId: string): Promise<CloudTemplate[]> {
   if (!wabaId) return [];
-  const res = await graphFetch(`/${wabaId}/message_templates?fields=name,status,category,language,components&limit=200`);
+  const res = await graphFetch(
+    `/${wabaId}/message_templates?fields=name,status,category,language,components&limit=200`,
+    undefined,
+    await tokenForWaba(wabaId),
+  );
   const data = (res.json as { data?: Array<Record<string, unknown>> } | null)?.data;
   if (!Array.isArray(data)) return [];
   return data.map((tpl) => {

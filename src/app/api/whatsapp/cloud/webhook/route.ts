@@ -35,12 +35,14 @@ export async function GET(req: NextRequest) {
 }
 
 /** Download an inbound media file in the background and keep it locally. */
-function captureCloudMedia(numberKey: string, m: ParsedInbound) {
+function captureCloudMedia(numberKey: string, m: ParsedInbound, phoneNumberId: string) {
   if (!m.media || !m.waMessageId) return;
   const { media, waMessageId } = m;
   void (async () => {
     try {
-      const file = await downloadCloudMedia(media.id);
+      // Meta will only hand the bytes to a token scoped to the business that
+      // owns this number, so say which number it arrived on.
+      const file = await downloadCloudMedia(media.id, phoneNumberId);
       if (!file) return;
       await storeMedia(numberKey, waMessageId, extensionForMime(file.mime), file.buffer);
     } catch {
@@ -97,7 +99,7 @@ async function handleInbound(m: ParsedInbound) {
 
   if ((result as { duplicate?: boolean })?.duplicate) return;
 
-  if (m.media) captureCloudMedia(number.key, m);
+  if (m.media) captureCloudMedia(number.key, m, number.phone_number_id);
 
   await upsertWhatsAppConversation({
     customer_phone: customerPhone,

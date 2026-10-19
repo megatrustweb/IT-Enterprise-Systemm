@@ -6,6 +6,7 @@ import { verifyEmbedToken } from "@/lib/wa-embed-token";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { fetchEvolutionMedia } from "@/lib/whatsapp-evolution";
 import { downloadCloudMedia } from "@/lib/whatsapp-cloud";
+import { getCloudNumberByKey } from "@/lib/whatsapp-cloud-numbers-db";
 import {
   findStoredMedia,
   storeMedia,
@@ -93,7 +94,10 @@ export async function GET(
   if (!stored) {
     const cloudMediaId = raw.media?.cloud_media_id;
     if (raw.source === "cloud" && cloudMediaId) {
-      const file = await downloadCloudMedia(cloudMediaId);
+      // Which of our numbers this arrived on decides which token Meta accepts,
+      // because the numbers are spread over more than one Meta business.
+      const owning = await getCloudNumberByKey(instance).catch(() => null);
+      const file = await downloadCloudMedia(cloudMediaId, owning?.phone_number_id);
       if (file) {
         await storeMedia(instance, waMessageId, extensionForMime(file.mime), file.buffer);
         stored = await findStoredMedia(instance, waMessageId);
