@@ -259,6 +259,26 @@ export async function getCloudNumberInfo(phoneNumberId: string): Promise<CloudNu
   };
 }
 
+/**
+ * React to a message with an emoji; an empty emoji takes our reaction back. A
+ * reaction is a message like any other to Meta, so the 24-hour window applies.
+ * (Meta offers no way to EDIT a message sent through the API, only reactions.)
+ */
+export async function sendCloudReaction(
+  phoneNumberId: string,
+  to: string,
+  messageId: string,
+  emoji: string,
+): Promise<CloudSendResult> {
+  const digits = toDigits(to);
+  if (!digits || !messageId) return { ok: false, wa_message_id: null, error: "Invalid number" };
+  return postMessage(phoneNumberId, {
+    to: digits,
+    type: "reaction",
+    reaction: { message_id: messageId, emoji },
+  });
+}
+
 /** Mark an inbound message as read (blue ticks on the customer's side). */
 export async function markCloudRead(phoneNumberId: string, waMessageId: string): Promise<boolean> {
   const res = await graphFetch(`/${phoneNumberId}/messages`, {
@@ -323,19 +343,74 @@ export function buildTemplateComponents(bodyParams: string[]): unknown[] {
   ];
 }
 
+/**
+ * Build a CAROUSEL template's send `components`: the message BODY (ordered vars)
+ * plus a CAROUSEL with one entry per card. Each card fills its own IMAGE header
+ * (by Meta media id, or a public https link) and its BODY variable (the caption).
+ * The card's button is a static URL in the approved template, so it needs no
+ * per-send parameter. Card order must match the approved template's cards.
+ */
+export function buildCarouselComponents(
+  bodyParams: string[],
+  cards: Array<{ image: string; caption: string }>,
+): unknown[] {
+  const comps: unknown[] = [];
+  if (bodyParams.length) {
+    comps.push({ type: "body", parameters: bodyParams.map((text) => ({ type: "text", text: String(text ?? "") })) });
+  }
+  comps.push({
+    type: "carousel",
+    cards: cards.map((c, i) => {
+      const img = String(c.image || "");
+      const image = /^https?:\/\//i.test(img) ? { link: img } : { id: img };
+      return {
+        card_index: i,
+        components: [
+          { type: "header", parameters: [{ type: "image", image }] },
+          { type: "body", parameters: [{ type: "text", text: String(c.caption ?? "") }] },
+        ],
+      };
+    }),
+  });
+  return comps;
+}
+
 /* ------------------------------ Webhook ------------------------------ */
 
-/** Verify Meta's webhook signature (X-Hub-Signature-256: sha256=...). */
+/**
+ * Verify Meta's webhook signature (X-Hub-Signature-256: sha256=...).
+ *
+ * More than one Meta APP can deliver to this endpoint, and each signs with its
+ * OWN secret. Numbers onboarded under the "Test" app are signed with one; the
+ * ones under "MegaChat" with another. Checking a single secret silently rejects
+ * everything from the other app — the log fills with "bad signature" for a
+ * number that looks perfectly healthy in Meta's dashboard, which is exactly how
+ * a day went missing on number 006.
+ *
+ * So every configured secret is tried. The comparison stays constant-time, and
+ * a request that matches none is still refused.
+ */
 export function verifyCloudSignature(rawBody: string, signatureHeader: string | null): boolean {
-  const { appSecret } = cloudConfig();
-  if (!appSecret) return true; // not enforcing if no secret configured
+  const secrets = [
+    cloudConfig().appSecret,
+    (process.env.MEGACHAT_APP_SECRET || "").trim(),
+  ].filter(Boolean) as string[];
+
+  if (!secrets.length) return true; // not enforcing if nothing is configured
   if (!signatureHeader) return false;
-  const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
-  try {
-    return crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expected));
-  } catch {
-    return false;
+
+  const given = Buffer.from(signatureHeader);
+  for (const secret of secrets) {
+    const expected = Buffer.from(
+      "sha256=" + crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex"),
+    );
+    try {
+      if (given.length === expected.length && crypto.timingSafeEqual(given, expected)) return true;
+    } catch {
+      /* length mismatch or malformed header — try the next secret */
+    }
   }
+  return false;
 }
 
 /**

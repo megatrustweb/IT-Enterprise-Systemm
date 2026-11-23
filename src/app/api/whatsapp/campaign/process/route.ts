@@ -3,7 +3,10 @@ import { isValidCronKey } from "@/lib/cron-key";
 import { readSession } from "@/lib/session";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { resolveWhatsAppSend, sendWhatsAppText, sendWhatsAppTemplate } from "@/lib/whatsapp-send";
-import { buildTemplateComponents } from "@/lib/whatsapp-cloud";
+import { isReplyOnlyInstance } from "@/lib/whatsapp-evolution";
+import { lastInboundLineFor } from "@/lib/whatsapp-messages-db";
+import { checkReplyOnlyAllowed } from "@/lib/whatsapp-reply-only-gate";
+import { buildTemplateComponents, buildCarouselComponents } from "@/lib/whatsapp-cloud";
 import { checkSendAllowed, randomSendDelayMs, sleep, type RateLimitConfig } from "@/lib/whatsapp-rate-limit";
 import { getOptInStatus } from "@/lib/whatsapp-optin";
 import { renderTemplate } from "@/lib/whatsapp-template";
@@ -35,11 +38,24 @@ async function process() {
     const brand = campaign.brand ? normalizeCallCenterBrand(campaign.brand) : null;
     // Template campaigns carry a marker; they send an APPROVED template instead of
     // free-form text, and skip the opt-in gate (business-initiated is allowed cold).
-    let tpl: { name: string; lang: string } | null = null;
+    let tpl: {
+      name: string;
+      lang: string;
+      carousel?: { body: string[]; cards: Array<{ id: string; cap: string }> };
+    } | null = null;
     if (typeof campaign.template === "string" && campaign.template.startsWith("@@TPL@@")) {
       try {
         const p = JSON.parse(campaign.template.slice("@@TPL@@".length));
         tpl = { name: String(p.name), lang: String(p.lang || "ar") };
+        if (p.carousel && Array.isArray(p.carousel.cards)) {
+          tpl.carousel = {
+            body: Array.isArray(p.carousel.body) ? p.carousel.body.map((v: unknown) => String(v ?? "")) : [],
+            cards: p.carousel.cards.map((c: { id?: string; cap?: string }) => ({
+              id: String(c.id || ""),
+              cap: String(c.cap || ""),
+            })),
+          };
+        }
       } catch {
         tpl = null;
       }
@@ -58,9 +74,30 @@ async function process() {
       const [recipient] = await nextPendingRecipients(campaign.id, 1);
       if (!recipient) break; // campaign drained
 
+      // A customer whose real thread lives on a REPLY-ONLY line (the
+      // respond.io-migrated number, or Melsya's own Evolution line) must be
+      // answered on that exact line, never on another number from the brand
+      // pool — sending from elsewhere opens a second, duplicate conversation
+      // row for a customer who already has one (see manual-send/route.ts,
+      // which this mirrors, for the 2026-11-12 incident that proved it).
+      const inboundLine = await lastInboundLineFor(recipient.phone).catch(() => null);
+      const sendPool = inboundLine && isReplyOnlyInstance(inboundLine) ? inboundLine : brand;
+
+      // A reply-only line never starts a conversation on its own: if the
+      // customer hasn't written on it within the window, skip them this tick
+      // rather than silently falling back to a different (wrong) number.
+      if (sendPool && isReplyOnlyInstance(sendPool)) {
+        const gate = await checkReplyOnlyAllowed(recipient.phone, sendPool);
+        if (!gate.allowed) {
+          await markRecipient(recipient.id, "skipped", { error: "reply_only_window_closed" });
+          await bumpCampaignCounts(campaign.id, "skipped");
+          continue;
+        }
+      }
+
       // Pick this recipient's number from the pool (sticky + even distribution),
       // so bulk volume spreads across all of the brand's numbers.
-      const target = await resolveWhatsAppSend(brand, recipient.phone);
+      const target = await resolveWhatsAppSend(sendPool, recipient.phone);
       if (!target) {
         blocked = "no_connected_instance";
         break;
@@ -90,9 +127,24 @@ async function process() {
       let evo;
       let savedBody: string;
       if (tpl) {
-        const bodyParams = Object.values(recipient.variables || {}).map((v) => String(v ?? ""));
         savedBody = `📋 قالب: ${tpl.name}`;
-        evo = await sendWhatsAppTemplate(target, recipient.phone, tpl.name, tpl.lang, buildTemplateComponents(bodyParams));
+        if (tpl.carousel) {
+          // Carousel: {{1}} is the per-recipient name, then the campaign's shared
+          // body vars (discount/duration/coupon); cards are the same for everyone.
+          const name = String(recipient.variables?.name || "").trim() || "عميلنا العزيز";
+          const bodyParams = [name, ...tpl.carousel.body];
+          const cards = tpl.carousel.cards.map((c) => ({ image: c.id, caption: c.cap }));
+          evo = await sendWhatsAppTemplate(
+            target,
+            recipient.phone,
+            tpl.name,
+            tpl.lang,
+            buildCarouselComponents(bodyParams, cards),
+          );
+        } else {
+          const bodyParams = Object.values(recipient.variables || {}).map((v) => String(v ?? ""));
+          evo = await sendWhatsAppTemplate(target, recipient.phone, tpl.name, tpl.lang, buildTemplateComponents(bodyParams));
+        }
       } else {
         savedBody = renderTemplate(campaign.template, recipient.variables || {});
         evo = await sendWhatsAppText(target, recipient.phone, savedBody);

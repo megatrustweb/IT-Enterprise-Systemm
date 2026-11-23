@@ -19,21 +19,50 @@ function callsPathForBrand(brand: Brand): string {
  */
 export default function AgentDeskPage() {
   const [brand, setBrand] = useState<Brand>("sanad");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
 
   useEffect(() => {
     const b = (localStorage.getItem("ops_matrix_brand") || "sanad").toLowerCase();
     setBrand((["sanad", "birdie", "melsya", "uae"].includes(b) ? b : "sanad") as Brand);
+    try {
+      const saved = localStorage.getItem("mc_theme");
+      if (saved === "light" || saved === "dark") setTheme(saved);
+    } catch {
+      /* localStorage unavailable — keep default theme */
+    }
   }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: "dark" | "light" = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("mc_theme", next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   // MegaChat inbox uses the sanad/birdie/uae scoping; Melsya rides on birdie.
   const inboxBrand = brand === "melsya" ? "birdie" : brand;
+  const isRedesigned = brand === "birdie" || brand === "melsya";
 
   return (
     <div className="space-y-3">
-      <AgentViewSwitcher current="whatsapp" callsPath={callsPathForBrand(brand)} />
+      <AgentViewSwitcher
+        current="whatsapp"
+        callsPath={callsPathForBrand(brand)}
+        whatsappOnly={isRedesigned}
+      />
       {/* Cold-start (messaging brand-new numbers) is OFF — it soft-banned the Sanad
           number on 2026-08-01. Re-enable only on the official WhatsApp API. */}
-      <OmnichannelInboxWorkspace enableCalling defaultBrand={inboxBrand} />
+      <OmnichannelInboxWorkspace
+        enableCalling
+        defaultBrand={inboxBrand}
+        theme={isRedesigned ? theme : undefined}
+        onToggleTheme={isRedesigned ? toggleTheme : undefined}
+      />
     </div>
   );
 }

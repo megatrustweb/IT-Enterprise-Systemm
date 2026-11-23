@@ -28,7 +28,15 @@ export type NumberTag = {
    * Which palette to draw. Kept abstract rather than naming colours: the web and
    * the mobile app style it their own way, and neither should hardcode a line.
    */
-  tone: "new";
+  tone: "new" | "brand";
+  /**
+   * An actual brand logo to draw instead of (or alongside) the tone's icon —
+   * for a different BRAND's number living in the same shared inbox, a colour
+   * chip alone isn't enough: agents need the real mark at a glance. A public
+   * path under /Logos, same ones already used across the app (login page,
+   * call-center workspace, departments page).
+   */
+  logo?: string;
 };
 
 /**
@@ -36,13 +44,54 @@ export type NumberTag = {
  * API numbers is the `key` field in .data/cloud-numbers.json.
  */
 const TAGS: Readonly<Record<string, NumberTag>> = {
-  // +966 59 549 0006 — the line migrated off respond.io. Tagged because its
-  // history arrived from another system and its conversations merge into threads
-  // that already existed on the older Birdie number.
+  // Every customer-facing line carries its brand (owner's decision, 2026-11-19):
+  // agents asked to see at a glance which brand each incoming message belongs to.
+  // +966 57 362 5009 — Birdie's official Cloud number.
+  birdie_sa: {
+    label: "بيردي",
+    title: "وصلت على رقم بيردي الرسمي +966 57 362 5009",
+    tone: "brand",
+    logo: "/Logos/Birdie.jpg",
+  },
+  // +966 59 549 0006 — the Birdie line migrated off respond.io. Its own label,
+  // because its threads merge with the official number's and agents must still
+  // tell the two lines apart.
   birdie_respond: {
-    label: "الرقم الجديد",
-    title: "وصلت على الرقم الجديد +966 59 549 0006",
-    tone: "new",
+    label: "بيردي ريسبوند",
+    title: "وصلت على رقم بيردي ريسبوند +966 59 549 0006",
+    tone: "brand",
+    logo: "/Logos/Birdie.jpg",
+  },
+  // +971 54 494 9408 — Melsya's own number sharing the same Birdie-staffed
+  // inbox. Tagged with Melsya's real logo (not just a colour) because the
+  // whole point is telling a DIFFERENT BRAND's customer apart from Birdie's at
+  // a glance, not just a different line of the same brand.
+  melsya_2: {
+    label: "ميلسا",
+    title: "وصلت من رقم ميلسا +971 54 494 9408",
+    tone: "brand",
+    logo: "/Logos/Melsya.jpg",
+  },
+  // +966 53 767 6715 — Melsya's official Cloud number.
+  melsya_sa: {
+    label: "ميلسا",
+    title: "وصلت على رقم ميلسا الرسمي +966 53 767 6715",
+    tone: "brand",
+    logo: "/Logos/Melsya.jpg",
+  },
+  // +971 58 671 3309 — Mismon (the lotus from its logo, cropped to fit the chip).
+  mismon: {
+    label: "مس مون",
+    title: "وصلت على رقم مس مون +971 58 671 3309",
+    tone: "brand",
+    logo: "/Logos/Mismon.png",
+  },
+  // +20 108 080 5821 — Iboria.
+  iboria: {
+    label: "إيبوريا",
+    title: "وصلت على رقم إيبوريا +20 108 080 5821",
+    tone: "brand",
+    logo: "/Logos/Iboria.png",
   },
 };
 
@@ -56,4 +105,28 @@ export function numberTag(instance: unknown): NumberTag | null {
 /** Does this line carry a tag? Cheaper than numberTag when only the test matters. */
 export function hasNumberTag(instance: unknown): boolean {
   return numberTag(instance) !== null;
+}
+
+/**
+ * instance key -> its REAL commercial brand, for display ("whose customer is
+ * this"). Deliberately separate from normalizeCallCenterBrand in
+ * call-center-workspaces.ts, which routes Melsya's numbers into the Birdie
+ * WORKSPACE on purpose — right for which team's inbox a chat appears in, wrong
+ * for telling an agent which brand actually owns this customer right now.
+ */
+const INSTANCE_BRAND: Readonly<Record<string, string>> = {
+  melsya_2: "melsya",
+  melsya_sa: "melsya",
+  birdie_respond: "birdie",
+  birdie_sa: "birdie",
+};
+
+/** The real brand for a line, or null when the instance is unrecognized. */
+export function realBrandForInstance(instance: unknown): string | null {
+  const key = String(instance ?? "").trim().toLowerCase();
+  if (!key) return null;
+  if (INSTANCE_BRAND[key]) return INSTANCE_BRAND[key];
+  const base = key.replace(/_\d+$/, "");
+  if (base === "sanad" || base === "birdie" || base === "uae") return base;
+  return null;
 }

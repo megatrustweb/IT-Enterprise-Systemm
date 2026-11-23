@@ -19,7 +19,26 @@ export const CALL_CENTER_WORKSPACES: Record<CallCenterBrand, CallCenterWorkspace
   },
 };
 
+/**
+ * Lines whose name does not end in a digit, so the suffix strip below cannot
+ * recover the brand from them. Without this, "birdie_respond" fell through to
+ * "sanad" and every message from the number we brought back from respond.io
+ * would have been filed under the Egyptian workspace — invisible to the Birdie
+ * team that owns those 10,707 conversations.
+ */
+const INSTANCE_BRAND_ALIASES: Record<string, CallCenterBrand> = {
+  birdie_respond: "birdie",
+  // The support line's name doesn't end in a digit either, and its "_support"
+  // segment isn't "birdie"/"melsya" so the suffix strip below would also miss it
+  // and mis-tag every support message as "sanad". The OLD support instance was
+  // just the bare string "birdie" (no strip needed, it matched directly) — this
+  // keeps new support messages tagged the same way its history always was.
+  birdie_support_2: "birdie",
+};
+
 export function normalizeCallCenterBrand(value: unknown): CallCenterBrand {
+  const alias = INSTANCE_BRAND_ALIASES[String(value || "").toLowerCase().trim()];
+  if (alias) return alias;
   // Accepts a brand OR an Evolution instance name. Pool members carry their base
   // brand ("birdie_2" -> "birdie"); without the suffix strip they used to fall
   // through to "sanad", mis-tagging every message from the extra Saudi numbers.

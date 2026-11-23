@@ -3,6 +3,9 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { upsertWhatsAppConversation } from "@/lib/whatsapp-messages-db";
 import { selectInChunks } from "@/lib/supabase-chunk";
+import { isSupportInstance, isSupportTeam, SUPPORT_TEAM, SUPPORT_DEFAULT_AGENT } from "@/lib/whatsapp-support";
+import { realBrandForInstance } from "@/lib/whatsapp-number-tags";
+import { evolutionLineAgents } from "@/lib/whatsapp-evolution-lines";
 
 /**
  * Test / demo accounts that must NEVER receive live leads (they can still log in for
@@ -21,49 +24,73 @@ function admin(): SupabaseClient | null {
  * Auto-catch: when an AGENT messages a customer, register that customer under the
  * agent (ownership) — but ONLY if the customer has no owner yet. Never steals a
  * customer already owned by another agent.
+ *
+ * `instance` (the number this send went out on) is required to cross the support
+ * wall: Technical Support is its own department, so one of its agents replying on
+ * some OTHER line (e.g. covering a sales number) must never silently make them
+ * that customer's owner — that line's normal distribution/isolation stays in charge.
+ * Pass it whenever the caller knows it; omitting it only skips this one guard.
+ *
+ * Best-effort (never throws): most call sites await this directly AFTER the
+ * WhatsApp message has already been sent and saved, with no try/catch of their own
+ * around the call (one, the Evolution webhook's support-line fallback, already
+ * wraps it itself — `void autoCatchOwner(...).catch(() => null)`). Without this,
+ * a transient lookup/DB hiccup here could surface to an agent as a false "failed"
+ * error for a message that actually went through, while also leaving the customer
+ * ownerless with no trace. Mirrors autoDistributeInbound's existing try/catch style.
  */
 export async function autoCatchOwner(
   phoneInput: string,
   agentUsername: string | null | undefined,
   agentName?: string | null,
+  instance?: string | null,
 ): Promise<{ caught: boolean; owner: string | null }> {
-  const username = String(agentUsername || "").trim().toLowerCase();
-  const phone = normalizeWhatsAppPhone(String(phoneInput || ""));
-  if (!username || !phone) return { caught: false, owner: null };
+  try {
+    const username = String(agentUsername || "").trim().toLowerCase();
+    const phone = normalizeWhatsAppPhone(String(phoneInput || ""));
+    if (!username || !phone) return { caught: false, owner: null };
 
-  // Only real registered agents catch (skip admin / "campaign" / unknown senders).
-  const { data: agent } = await getAgentByUsername(username);
-  if (!agent) return { caught: false, owner: null };
+    // Only real registered agents catch (skip admin / "campaign" / unknown senders).
+    const { data: agent } = await getAgentByUsername(username);
+    if (!agent) return { caught: false, owner: null };
 
-  const supabase = admin();
-  if (!supabase) return { caught: false, owner: null };
+    if (isSupportTeam(agent.team) && !isSupportInstance(instance)) {
+      return { caught: false, owner: null };
+    }
 
-  const { data: existing } = await supabase
-    .from("customer_owners")
-    .select("owner_username")
-    .eq("customer_phone", phone)
-    .maybeSingle();
+    const supabase = admin();
+    if (!supabase) return { caught: false, owner: null };
 
-  // Already owned by someone -> leave it.
-  if (existing?.owner_username) {
-    return { caught: false, owner: existing.owner_username };
+    const { data: existing } = await supabase
+      .from("customer_owners")
+      .select("owner_username")
+      .eq("customer_phone", phone)
+      .maybeSingle();
+
+    // Already owned by someone -> leave it.
+    if (existing?.owner_username) {
+      return { caught: false, owner: existing.owner_username };
+    }
+
+    const nowIso = new Date().toISOString();
+    await supabase.from("customer_owners").upsert(
+      {
+        customer_phone: phone,
+        owner_username: agent.username,
+        owner_name: agent.display_name,
+        line_brand: agent.brand ?? null,
+        assigned_by: agent.username,
+        first_contact_at: nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: "customer_phone" },
+    );
+
+    return { caught: true, owner: agent.username };
+  } catch (err) {
+    console.error(`[autoCatchOwner] threw for ${phoneInput}:`, err instanceof Error ? err.message : err);
+    return { caught: false, owner: null };
   }
-
-  const nowIso = new Date().toISOString();
-  await supabase.from("customer_owners").upsert(
-    {
-      customer_phone: phone,
-      owner_username: agent.username,
-      owner_name: agent.display_name,
-      line_brand: agent.brand ?? null,
-      assigned_by: agent.username,
-      first_contact_at: nowIso,
-      updated_at: nowIso,
-    },
-    { onConflict: "customer_phone" },
-  );
-
-  return { caught: true, owner: agent.username };
 }
 
 /**
@@ -133,7 +160,15 @@ export async function autoDistributeInbound(
         String((a as { username: string }).username).localeCompare(String((b as { username: string }).username)),
       );
 
-    if (!eligible.length) return { assigned: false, owner: null };
+    if (!eligible.length) {
+      // Silent until now: a lead with nobody eligible to take it used to vanish
+      // with no trace, and attributeCampaignReply's OWN separate round-robin
+      // (a different counter) would then grab it instead — two uncoordinated
+      // rotations competing for the same unowned lead, which is why a customer
+      // sometimes lands on an agent nobody expected.
+      console.warn(`[autoDistributeInbound] no eligible agent for ${phone} (brand=${leadBrand || "none"})`);
+      return { assigned: false, owner: null };
+    }
 
     // Round-robin position = how many we've auto-distributed so far.
     const { count } = await supabase
@@ -156,9 +191,16 @@ export async function autoDistributeInbound(
       },
       { onConflict: "customer_phone" },
     );
-    if (error) return { assigned: false, owner: null };
+    if (error) {
+      console.error(`[autoDistributeInbound] upsert failed for ${phone} -> ${agent.username}:`, error.message);
+      return { assigned: false, owner: null };
+    }
     return { assigned: true, owner: agent.username };
-  } catch {
+  } catch (err) {
+    console.error(
+      `[autoDistributeInbound] threw for ${phoneInput}:`,
+      err instanceof Error ? err.message : err,
+    );
     return { assigned: false, owner: null };
   }
 }
@@ -453,4 +495,157 @@ export async function filterPhonesOwnedByAgent(
   );
 
   return new Set(data.map((row) => String(row.customer_phone)));
+}
+
+/**
+ * Reconciliation sweep for autoDistributeInbound's "no eligible agent" branch above:
+ * a brand-new inbound conversation that arrived at the exact moment no agent was
+ * active for its brand is left ownerless ON PURPOSE (never mis-assigned) — but until
+ * now nothing ever came back to retry it once an agent is active again. This finds
+ * real conversations that still have no row in customer_owners at all and gives
+ * autoDistributeInbound another chance at them, using its existing rotation exactly
+ * as the webhooks already do.
+ *
+ * Reads from whatsapp_unowned_conversations (a DB view doing the actual LEFT JOIN /
+ * owner_username IS NULL anti-join) rather than pulling the N most-recently-active
+ * conversations system-wide and checking which of those happen to be unowned: at
+ * this app's traffic volume the top-N most recent conversations are nearly always
+ * already owned, so a genuinely unowned one — by definition less likely to have
+ * fresh activity — would rarely even land inside that window (measured: a first
+ * version built this way checked 0 of the 14 real unowned conversations that
+ * existed at that moment). The view already excludes instance = 'birdie_respond'
+ * (the respond.io backlog — thousands of already-known unassigned leads a
+ * separate, existing daily-drip cron drains deliberately slowly, 10 per active
+ * agent per day; sweeping it in here would dump that whole backlog onto the
+ * rotation at once instead of leaving it to that cron), is_group, and
+ * status = 'archived'.
+ *
+ * Best-effort and bounded to a page (opts?.limit ?? 200) rather than the whole
+ * view, so one run stays cheap enough to repeat on a schedule.
+ */
+export async function sweepUnownedConversations(
+  opts?: { limit?: number },
+): Promise<{ checked: number; assigned: number; skipped: number }> {
+  const supabase = admin();
+  if (!supabase) return { checked: 0, assigned: 0, skipped: 0 };
+
+  const limit = opts?.limit ?? 200;
+
+  type Candidate = { customer_phone: string | null; instance: string | null; last_message_at: string | null };
+  const { data: candidates, error: candErr } = await supabase
+    .from("whatsapp_unowned_conversations")
+    .select("customer_phone, instance, last_message_at")
+    .order("last_message_at", { ascending: false })
+    .limit(limit);
+
+  if (candErr) {
+    console.error(`[sweepUnownedConversations] candidate query failed:`, candErr.message);
+    return { checked: 0, assigned: 0, skipped: 0 };
+  }
+
+  const rows = (candidates || []) as Candidate[];
+
+  let checked = 0;
+  let assigned = 0;
+  let skipped = 0;
+  const seen = new Set<string>();
+
+  for (const row of rows) {
+    const phone = normalizeWhatsAppPhone(String(row.customer_phone || ""));
+    if (!phone || seen.has(phone)) continue;
+    seen.add(phone);
+    checked += 1;
+
+    const instance = row.instance ?? null;
+    if (isSupportInstance(instance)) {
+      // Technical Support has its own default-agent catch path; this sweep is not it.
+      skipped += 1;
+      continue;
+    }
+
+    const instanceBrand = realBrandForInstance(instance);
+    const brand: "birdie" | "melsya" | null =
+      instanceBrand === "birdie" || instanceBrand === "melsya" ? instanceBrand : null;
+    if (!brand) {
+      // Not a brand/queue autoDistributeInbound's rotation was built for (e.g. sanad,
+      // uae, or an unrecognized instance) — leave it alone rather than guessing.
+      skipped += 1;
+      continue;
+    }
+
+    const result = await autoDistributeInbound(phone, {
+      brand,
+      agentUsernames: evolutionLineAgents(instance) || undefined,
+    });
+    if (result.assigned) {
+      assigned += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+
+  console.log(`[sweepUnownedConversations] checked=${checked} assigned=${assigned} skipped=${skipped}`);
+  return { checked, assigned, skipped };
+}
+
+/**
+ * Round-robin the Technical Support queue across every active support-team agent,
+ * instead of dumping everything on one hardcoded default. Used both for a fresh
+ * inbound message that has no owner yet and for a sales/moderation handoff.
+ *
+ * LEAST-LOADED rather than a count-mod rotation: autoCatchOwner and setOwner
+ * (the two functions both feeds end up calling) tag assigned_by with the AGENT's
+ * own username, not a shared marker — so there is no single counter to rotate
+ * against without changing those two shared, heavily-used functions. Picking
+ * whoever currently owns fewer of the support queue's customers self-balances
+ * instead: correct however many came from each feed, and self-healing if a case
+ * is ever reassigned by hand. Falls back to SUPPORT_DEFAULT_AGENT only if the
+ * support team is somehow empty, so this never returns nothing.
+ */
+export async function nextSupportAgent(): Promise<{ username: string; name: string | null }> {
+  const supabase = admin();
+  if (!supabase) return { username: SUPPORT_DEFAULT_AGENT, name: null };
+
+  const { data: agents } = await supabase
+    .from("call_center_agents")
+    .select("username, display_name, role, status")
+    .eq("team", SUPPORT_TEAM);
+
+  const eligible = (agents || [])
+    .filter((a) => {
+      const role = String((a as { role?: string }).role || "").toLowerCase();
+      const status = String((a as { status?: string }).status || "active").toLowerCase();
+      // Managers and any paused/inactive agent are out of the rotation, exactly
+      // like the sales round-robin — a paused agent should not keep getting fed
+      // new support cases.
+      if (role === "manager" || status === "inactive" || status === "paused") return false;
+      return true;
+    })
+    .map((a) => ({
+      username: String((a as { username: string }).username).toLowerCase(),
+      name: (a as { display_name?: string }).display_name || null,
+    }))
+    .sort((a, b) => a.username.localeCompare(b.username));
+
+  if (!eligible.length) return { username: SUPPORT_DEFAULT_AGENT, name: null };
+  if (eligible.length === 1) return eligible[0];
+
+  const usernames = eligible.map((a) => a.username);
+  const { data: owned } = await supabase.from("customer_owners").select("owner_username").in("owner_username", usernames);
+  const loadByUser = new Map<string, number>(usernames.map((u) => [u, 0]));
+  for (const row of owned || []) {
+    const u = String((row as { owner_username?: string }).owner_username || "").toLowerCase();
+    if (loadByUser.has(u)) loadByUser.set(u, (loadByUser.get(u) || 0) + 1);
+  }
+
+  let pick = eligible[0];
+  let pickLoad = loadByUser.get(pick.username) ?? 0;
+  for (const a of eligible.slice(1)) {
+    const load = loadByUser.get(a.username) ?? 0;
+    if (load < pickLoad) {
+      pick = a;
+      pickLoad = load;
+    }
+  }
+  return pick;
 }

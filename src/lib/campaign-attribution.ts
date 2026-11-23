@@ -53,7 +53,7 @@ export async function attributeCampaignReply(phoneInput: string): Promise<void> 
         .filter((a) => {
           const role = String((a as { role?: string }).role || "").toLowerCase();
           const status = String((a as { status?: string }).status || "active").toLowerCase();
-          if (role === "manager" || status === "inactive") return false;
+          if (role === "manager" || status !== "active") return false; // paused = suspended: no new leads
           if ((a as { team?: string }).team === "call_center") {
             return ["birdie", "melsya"].includes(String((a as { brand?: string }).brand || "").toLowerCase());
           }
@@ -62,14 +62,23 @@ export async function attributeCampaignReply(phoneInput: string): Promise<void> 
         .sort((a, b) => String((a as { username: string }).username).localeCompare(String((b as { username: string }).username)));
 
       if (eligible.length) {
-        // Round-robin by how many campaign-sourced customers already exist.
+        // Same rotation as autoDistributeInbound (customer-owners-db.ts), on the
+        // SAME counter ("assigned_by = auto-distribute"). This used to count
+        // only "source_campaign IS NOT NULL" — a separate tally from the main
+        // webhook's distribution — so the two round-robins advanced at
+        // different rates and competed for the same unowned lead: whichever one
+        // happened to run (or the other silently failed) decided the agent,
+        // which looked like a customer landing on someone nobody expected.
         const { count } = await supabase
           .from("customer_owners")
           .select("*", { count: "exact", head: true })
-          .not("source_campaign", "is", null);
+          .eq("assigned_by", "auto-distribute");
         const idx = (count ?? 0) % eligible.length;
         const agent = eligible[idx] as { username: string };
-        await setOwner(phone, agent.username, null);
+        const { ok } = await setOwner(phone, agent.username, null);
+        if (!ok) {
+          console.error(`[attributeCampaignReply] setOwner failed for ${phone} -> ${agent.username}`);
+        }
       }
     }
 
@@ -78,7 +87,7 @@ export async function attributeCampaignReply(phoneInput: string): Promise<void> 
       .from("customer_owners")
       .update({ source_campaign: campaignName, source_campaign_at: new Date().toISOString() })
       .eq("customer_phone", phone);
-  } catch {
-    /* best-effort */
+  } catch (err) {
+    console.error(`[attributeCampaignReply] threw for ${phoneInput}:`, err instanceof Error ? err.message : err);
   }
 }

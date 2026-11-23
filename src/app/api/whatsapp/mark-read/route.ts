@@ -4,6 +4,7 @@ import { readSession, isReadOnlyMonitor } from "@/lib/session";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone, isWhatsAppLidPhone } from "@/lib/whatsappPhoneUtils";
 import { markInstanceMessagesRead, resolveSendInstance } from "@/lib/whatsapp-evolution";
+import { isUnrestrictedInstance } from "@/lib/whatsapp-evolution-lines";
 import { markCloudRead } from "@/lib/whatsapp-cloud";
 import { getCloudNumberByKey, resolveCloudSendNumber } from "@/lib/whatsapp-cloud-numbers-db";
 import { markWhatsAppConversationReadByPhone } from "@/lib/whatsapp-messages-db";
@@ -67,9 +68,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, unreadCleared: true, marked: ok, via: "cloud" });
     }
 
-    const instance = await resolveSendInstance(brand, phone);
+    // Mismon and Iboria customers get their receipt from their own line. The inbox
+    // posts no brand, and the no-brand pool — where these lines used to be found —
+    // no longer contains them. Every other line keeps exactly the old behaviour.
+    const lastLine = String((rows[0].raw_payload as { instance?: string } | null)?.instance || "").toLowerCase();
+    const instance = lastLine && isUnrestrictedInstance(lastLine) ? lastLine : await resolveSendInstance(brand, phone);
     if (!instance) return NextResponse.json({ ok: true, unreadCleared: true, marked: false, reason: "no-instance" });
-    const keys = rows.map((r) => {
+    const lineRows = instance === lastLine
+      ? rows.filter((r) => String((r.raw_payload as { instance?: string } | null)?.instance || "").toLowerCase() === lastLine)
+      : rows;
+    const keys = lineRows.map((r) => {
       const p = String(r.customer_phone || "").replace(/\D/g, "");
       const jid = isWhatsAppLidPhone(String(r.customer_phone || "")) ? `${p}@lid` : `${p}@s.whatsapp.net`;
       return { remoteJid: jid, fromMe: false, id: String(r.wa_message_id) };

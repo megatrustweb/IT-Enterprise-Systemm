@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 import { createModerationOpportunity } from "@/lib/odoo";
-import { fetchModerators } from "@/lib/moderation";
+import { fetchActiveModerators } from "@/lib/moderation";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     if (!sheet) return NextResponse.json({ ok: false, error: "الملف فارغ" }, { status: 400 });
     const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, blankrows: false });
 
-    const mods = await fetchModerators();
+    const mods = await fetchActiveModerators(); // suspended moderators get no new leads
     if (!mods.length) return NextResponse.json({ ok: false, error: "لا يوجد موديريتورون مؤهّلون للتوزيع" }, { status: 400 });
 
     const seen = new Set<string>();

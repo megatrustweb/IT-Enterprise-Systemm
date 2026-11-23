@@ -29,14 +29,59 @@ import {
   Search,
   Send,
   Users,
+  Copy,
+  Pencil,
+  Forward,
+  Zap,
+  Mail,
+  MailOpen,
+  Plus as PlusIcon,
+  X,
 } from "lucide-react";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
-import { buildWhatsAppMediaAttachment, type WhatsAppMediaAttachment } from "@/lib/whatsapp-media-utils";
+import {
+  buildWhatsAppMediaAttachment,
+  shrinkImageIfNeeded,
+  validateWhatsAppMediaFile,
+  whatsAppMediaLimit,
+  formatBytes,
+  type WhatsAppMediaAttachment,
+} from "@/lib/whatsapp-media-utils";
+import { ForwardDialog, type ForwardStatus } from "@/components/whatsapp-forward-dialog";
+import { QUICK_REACTIONS, REACTION_LIBRARY } from "@/components/whatsapp-reaction-picker";
+import { searchQuickReplies, type QuickReply } from "@/lib/support-quick-replies";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 import { InboundCallReceiver, sipExtensionForUsername } from "@/components/inbound-call-receiver";
 import { normalizeSupportSaudiDial } from "@/lib/support-dial";
+import { numberTag } from "@/lib/whatsapp-number-tags";
 
 const SUPPORT_TEAM = "birdie_support";
+
+/**
+ * "الرقم الجديد" — which of our lines a conversation arrived on.
+ *
+ * Only the line brought over from respond.io carries a tag; every other number
+ * renders exactly as before. It matters here because a thread is keyed by the
+ * customer's phone alone, so the history of the old Birdie number and the new
+ * one merge into a single conversation. Without the chip an agent reading that
+ * thread cannot tell which number the customer is actually on.
+ *
+ * The web inbox has had this since the migration; the phone app had not, and
+ * most of the sales team works from the phone.
+ */
+function LineChip({ instance }: { instance?: string | null }) {
+  const tag = numberTag(instance);
+  if (!tag) return null;
+  return (
+    <span
+      title={tag.title}
+      className="shrink-0 rounded-full bg-violet-100 px-1.5 py-[1px] text-[10px] font-bold text-violet-700"
+    >
+      {tag.label}
+    </span>
+  );
+}
+
 
 type Me = {
   username: string;
@@ -88,8 +133,102 @@ type ThreadMessage = {
   direction: string;
   status?: string | null;
   wa_message_id?: string | null;
-  raw_payload?: { media?: MessageMedia; media_kind?: string; media_data_url?: string } | null;
+  raw_payload?: {
+    media?: MessageMedia;
+    media_kind?: string;
+    media_data_url?: string;
+    /** The line the message is on (reactions go out on it). */
+    instance?: string | null;
+    /** The customer's reaction, and ours. */
+    reaction?: string;
+    agent_reaction?: string;
+    agent_reaction_by?: string | null;
+    /** Edited (by us or the customer), and the text it was first sent with. */
+    edited_at?: string;
+    original_body?: string;
+    /** Who sent it from the system, and on which backend (Cloud lines cannot be edited). */
+    sent_by?: string;
+    provider?: "cloud" | "evolution";
+    /** Sent from the system as a forward of another chat's message. */
+    forwarded?: boolean;
+  } | null;
 };
+
+/** A chat whose MESSAGES hold the searched word (the list's WhatsApp-style search). */
+type MessageSearchHit = {
+  phone: string;
+  customer_name: string | null;
+  instance?: string | null;
+  snippet: string;
+  direction: string | null;
+  matched_at: string | null;
+  count: number;
+  message_id?: string;
+};
+
+/** WhatsApp lets the sender edit a message for 15 minutes. */
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/** The searched word, marked inside a line. */
+function highlightMatch(text: string, q: string) {
+  const needle = q.trim();
+  const at = needle ? text.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded bg-amber-200/80 px-0.5 font-bold text-slate-900">{text.slice(at, at + needle.length)}</mark>
+      {text.slice(at + needle.length)}
+    </>
+  );
+}
+
+/** A long press (or a right click): the phone's way to open a message's or a chat's menu. */
+function useLongPress(onLong: () => void, ms = 450) {
+  const timer = useRef<number | null>(null);
+  const fired = useRef(false);
+  const clear = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    fired,
+    handlers: {
+      onTouchStart: () => {
+        fired.current = false;
+        clear();
+        timer.current = window.setTimeout(() => {
+          fired.current = true;
+          try {
+            navigator.vibrate?.(15);
+          } catch {
+            /* no vibration */
+          }
+          onLong();
+        }, ms);
+      },
+      onTouchEnd: clear,
+      onTouchMove: clear,
+      onTouchCancel: clear,
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault();
+        clear();
+        fired.current = true;
+        onLong();
+      },
+    },
+  };
+}
+
+/**
+ * Date formatters built once. toLocale*String with options builds a new
+ * Intl.DateTimeFormat on every call, and the list and the thread call these for
+ * every row on every render: most of the render time on a phone (2026-11-19).
+ * Same options, same output.
+ */
+const FMT_TIME = new Intl.DateTimeFormat("ar-EG", { hour: "2-digit", minute: "2-digit" });
+const FMT_DAY_MONTH = new Intl.DateTimeFormat("ar-EG", { day: "2-digit", month: "2-digit" });
+const FMT_FULL_DATE = new Intl.DateTimeFormat("ar-EG", { day: "2-digit", month: "long", year: "numeric" });
 
 function timeLabel(iso: string | null): string {
   if (!iso) return "";
@@ -97,11 +236,11 @@ function timeLabel(iso: string | null): string {
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return FMT_TIME.format(d);
   const yst = new Date(now);
   yst.setDate(now.getDate() - 1);
   if (d.toDateString() === yst.toDateString()) return "أمس";
-  return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "2-digit" });
+  return FMT_DAY_MONTH.format(d);
 }
 
 /** Stable per-day key for grouping messages under date separators. */
@@ -121,7 +260,7 @@ function dayLabel(iso: string | null): string {
   const yst = new Date(now);
   yst.setDate(now.getDate() - 1);
   if (d.toDateString() === yst.toDateString()) return "أمس";
-  return d.toLocaleDateString("ar-EG", { day: "2-digit", month: "long", year: "numeric" });
+  return FMT_FULL_DATE.format(d);
 }
 
 /** Make URLs in a message (e.g. a shared location's Maps link) clickable. */
@@ -218,6 +357,28 @@ export function MobileSupportApp() {
   const activePhoneRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // 2026-11-22: the desktop inbox's WhatsApp features, on the phone.
+  // Editing one of our own messages: the composer holds its text until saved.
+  const [editing, setEditing] = useState<ThreadMessage | null>(null);
+  // The message whose menu is open (long press): reactions, copy, edit, forward.
+  const [sheetMsg, setSheetMsg] = useState<ThreadMessage | null>(null);
+  // The message being forwarded to other chats of the same line.
+  const [forwardMsg, setForwardMsg] = useState<ThreadMessage | null>(null);
+  // Technical Support: the chat whose menu is open in the list (mark read / unread).
+  const [rowSheet, setRowSheet] = useState<Conversation | null>(null);
+  // The list search also finds a word inside the messages.
+  const [wordHits, setWordHits] = useState<MessageSearchHit[] | null>(null);
+  const [wordSearching, setWordSearching] = useState(false);
+  // Open a chat on the message a search hit points at, and flash it.
+  const [pendingJump, setPendingJump] = useState<{ phone: string; q: string; messageId?: string } | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  // "Edit" is offered for 15 minutes; this keeps that honest on screen.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Register the service worker so the app is installable / launchable as a PWA.
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -311,20 +472,45 @@ export function MobileSupportApp() {
 
   /* --------------------------------- list --------------------------------- */
 
-  const loadList = useCallback(async () => {
+  // List-load bookkeeping (2026-11-19): a POLL never starts while another list
+  // request is still running, and an answer identical to the last one, applied to
+  // a list nobody has touched since, keeps the same array so the list does not
+  // re-render for nothing.
+  const listInFlightRef = useRef(0);
+  const lastListRef = useRef<{ text: string; applied: Conversation[] | null }>({ text: "", applied: null });
+
+  const loadList = useCallback(async (opts?: { poll?: boolean }) => {
     if (!me) return;
+    if (opts?.poll && listInFlightRef.current > 0) return;
     const scope = scopeFor(me);
     const params = new URLSearchParams({ all: "1", limit: "500" });
     if (scope.team) params.set("team", scope.team);
+    listInFlightRef.current += 1;
+    // A list request that never answers (a stalled mobile connection) must not
+    // hold back the polls behind it: it is given up after 30 s.
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 30_000);
     try {
       // The API is authoritative: it downgrades all=1 to own-conversations for a
       // non-manager, gates the support line, and excludes support for everyone else.
-      const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`, { cache: "no-store" });
-      const json = await res.json();
-      if (json.ok) setConversations(json.conversations || []);
+      const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`, { cache: "no-store", signal: controller.signal });
+      const text = await res.text();
+      const unchanged = text === lastListRef.current.text;
+      const json = JSON.parse(text);
+      if (json.ok) {
+        const fresh: Conversation[] = json.conversations || [];
+        setConversations((prev) => {
+          if (unchanged && prev === lastListRef.current.applied) return prev;
+          lastListRef.current.applied = fresh;
+          return fresh;
+        });
+        lastListRef.current.text = text;
+      }
     } catch {
       /* ignore */
     } finally {
+      window.clearTimeout(abortTimer);
+      listInFlightRef.current = Math.max(0, listInFlightRef.current - 1);
       setLoadingList(false);
     }
   }, [me]);
@@ -332,10 +518,20 @@ export function MobileSupportApp() {
   useEffect(() => {
     if (!me) return;
     void loadList();
+    // Paused while the app is in the background or the screen is off, and caught
+    // up the moment it is shown again (2026-11-19).
     const id = window.setInterval(() => {
-      if (activePhoneRef.current === null) void loadList();
+      if (document.hidden) return;
+      if (activePhoneRef.current === null) void loadList({ poll: true });
     }, 12000);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      if (!document.hidden && activePhoneRef.current === null) void loadList({ poll: true });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [me, loadList]);
 
   // Deep link from a tapped notification (/m?phone=…) — open that chat once loaded.
@@ -367,6 +563,15 @@ export function MobileSupportApp() {
     }
   }
 
+  // The last thread answer applied: a background refresh that brings nothing new
+  // keeps the same messages array, does not re-render, and does not yank the view
+  // back to the bottom while the agent is reading higher up.
+  const lastThreadRef = useRef<{ phone: string; text: string; applied: ThreadMessage[] | null }>({
+    phone: "",
+    text: "",
+    applied: null,
+  });
+
   const loadThread = useCallback(async (phone: string, background = false) => {
     if (!background) setLoadingThread(true);
     // Only the support workspace asks for the support half of a thread; the server
@@ -377,10 +582,19 @@ export function MobileSupportApp() {
         `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${scopeQ}`,
         { cache: "no-store" },
       );
-      const json = await res.json();
+      const text = await res.text();
+      const same = background && lastThreadRef.current.phone === phone && lastThreadRef.current.text === text;
+      const json = JSON.parse(text);
       if (json.ok && activePhoneRef.current === phone) {
-        setMessages(json.messages || []);
-        requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }));
+        setMessages((prev) => {
+          if (same && prev === lastThreadRef.current.applied) return prev;
+          const next: ThreadMessage[] = json.messages || [];
+          lastThreadRef.current.applied = next;
+          return next;
+        });
+        lastThreadRef.current.phone = phone;
+        lastThreadRef.current.text = text;
+        if (!same) requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }));
       }
     } catch {
       /* ignore */
@@ -390,6 +604,9 @@ export function MobileSupportApp() {
   }, []);
 
   function openChat(c: Conversation) {
+    // A freshly opened chat always takes its first answer as new (and scrolls
+    // to the newest message), even if it is the same text as the last visit.
+    lastThreadRef.current = { phone: "", text: "", applied: null };
     setActive(c);
     activePhoneRef.current = c.phone;
     setScreen("chat");
@@ -398,6 +615,9 @@ export function MobileSupportApp() {
     setAttachment(null);
     setSendError("");
     setLock(null);
+    setEditing(null);
+    setSheetMsg(null);
+    setForwardMsg(null);
     setConversations((prev) => prev.map((x) => (x.phone === c.phone ? { ...x, unread_count: 0 } : x)));
     // Mark "seen": clears the unread badge everywhere (app + desktop stay in sync)
     // and sends the blue ✓✓ read receipt to the customer — like WhatsApp + Web.
@@ -434,9 +654,20 @@ export function MobileSupportApp() {
     const inst = active.instance || "";
     const beat = window.setInterval(async () => {
       const r = await callLock(phone, inst, "heartbeat");
-      if (activePhoneRef.current === phone && r.ok) setLock({ held: Boolean(r.held), byName: r.lockedByName ?? null });
-      void loadThread(phone, true);
+      // Same holder as before: keep the same object, so the whole thread is not
+      // re-rendered every 12 s for nothing.
+      if (activePhoneRef.current === phone && r.ok) {
+        const held = Boolean(r.held), byName = r.lockedByName ?? null;
+        setLock((prev) => (prev && prev.held === held && prev.byName === byName ? prev : { held, byName }));
+      }
+      // The heartbeat keeps this chat the agent's even in the background; the
+      // thread itself is only re-read while it can be seen (2026-11-19).
+      if (!document.hidden) void loadThread(phone, true);
     }, 12000);
+    const onVisibility = () => {
+      if (!document.hidden && activePhoneRef.current === phone) void loadThread(phone, true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     const release = () => {
       navigator.sendBeacon?.(
         "/api/whatsapp/lock",
@@ -446,12 +677,17 @@ export function MobileSupportApp() {
     window.addEventListener("beforeunload", release);
     return () => {
       window.clearInterval(beat);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", release);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, active?.phone]);
 
   async function send() {
+    if (editing) {
+      await saveEdit();
+      return;
+    }
     const text = composer.trim();
     if ((!text && !attachment) || !active || sending) return;
     if (lockedByOther) {
@@ -559,6 +795,355 @@ export function MobileSupportApp() {
       setSending(false);
     }
   }
+
+  /* --------------------- message actions (2026-11-22) --------------------- */
+
+  const isSupportUser = Boolean(me && scopeFor(me).isSupport);
+  const readOnlyUser = Boolean(me && scopeFor(me).readOnly);
+
+  /** Our own text message, sent from the system by this agent, on an Evolution line, under 15 minutes old. */
+  function canEditMessage(m: ThreadMessage): boolean {
+    if (readOnlyUser || !me || lockedByOther) return false;
+    if (String(m.direction || "").toLowerCase() === "inbound") return false;
+    if (!m.wa_message_id || m.status === "failed" || m.status === "sending") return false;
+    const rp = m.raw_payload || {};
+    if (rp.media || rp.media_kind) return false;
+    if (rp.provider !== "evolution") return false;
+    if (String(rp.sent_by || "").toLowerCase() !== me.username.toLowerCase()) return false;
+    return nowTick - new Date(m.created_at).getTime() < EDIT_WINDOW_MS;
+  }
+
+  function canReactTo(m: ThreadMessage): boolean {
+    if (readOnlyUser || !me || lockedByOther) return false;
+    return Boolean(m.wa_message_id && m.raw_payload?.instance && m.status !== "failed" && m.status !== "sending");
+  }
+
+  function canForward(m: ThreadMessage): boolean {
+    if (readOnlyUser || !me || m.id.startsWith("tmp-") || m.status === "failed" || m.status === "sending") return false;
+    const rp = m.raw_payload || {};
+    if (rp.media || (rp.media_kind === "audio" && rp.media_data_url)) return true;
+    const body = (m.body || "").trim();
+    return Boolean(body) && body !== "(no text)" && !/^\[.+\]$/.test(body);
+  }
+
+  function startEdit(m: ThreadMessage) {
+    setSheetMsg(null);
+    setAttachment(null);
+    setSendError("");
+    setEditing(m);
+    setComposer(m.body || "");
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setComposer("");
+  }
+
+  async function saveEdit() {
+    const target = editing;
+    const text = composer.trim();
+    if (!target || !text || !active) return;
+    if (text === (target.body || "").trim()) {
+      cancelEdit();
+      return;
+    }
+    if (Date.now() - new Date(target.created_at).getTime() >= EDIT_WINDOW_MS) {
+      setSendError("عدّت 15 دقيقة على الرسالة — واتساب مبيسمحش بتعديلها");
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    const before = target;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === target.id
+          ? { ...m, body: text, raw_payload: { ...(m.raw_payload || {}), edited_at: new Date().toISOString(), original_body: m.raw_payload?.original_body ?? m.body } }
+          : m,
+      ),
+    );
+    setEditing(null);
+    setComposer("");
+    try {
+      const res = await fetch("/api/whatsapp/message/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: target.id, text }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        setMessages((prev) => prev.map((m) => (m.id === before.id ? before : m)));
+        setSendError(json?.error || "تعذّر تعديل الرسالة");
+      }
+    } catch {
+      setMessages((prev) => prev.map((m) => (m.id === before.id ? before : m)));
+      setSendError("تعذّر تعديل الرسالة");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Send a reaction; the one we already put there takes it back (WhatsApp's toggle). */
+  async function sendReaction(m: ThreadMessage, emoji: string) {
+    setSheetMsg(null);
+    const previous = m.raw_payload?.agent_reaction || "";
+    const next = previous === emoji ? "" : emoji;
+    const paint = (value: string) =>
+      setMessages((prev) =>
+        prev.map((x) => {
+          if (x.id !== m.id) return x;
+          const rp = { ...(x.raw_payload || {}) };
+          if (value) rp.agent_reaction = value;
+          else delete rp.agent_reaction;
+          return { ...x, raw_payload: rp };
+        }),
+      );
+    paint(next);
+    try {
+      const res = await fetch("/api/whatsapp/message/react", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: m.id, emoji: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        paint(previous);
+        setSendError(json?.error || "تعذّر إرسال الريأكشن");
+      }
+    } catch {
+      paint(previous);
+      setSendError("تعذّر إرسال الريأكشن");
+    }
+  }
+
+  async function copyMessage(m: ThreadMessage) {
+    setSheetMsg(null);
+    const text = (m.body || "").trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+    } catch {
+      setSendError("تعذّر النسخ");
+    }
+  }
+
+  /** Check, shrink and stage one file (from the paperclip or a paste). */
+  async function attachFile(file: File) {
+    try {
+      const prepared = await shrinkImageIfNeeded(file);
+      const check = validateWhatsAppMediaFile(prepared);
+      if (!check.ok) {
+        setSendError(
+          check.error === "unsupported_type"
+            ? "نوع الملف ده مش مدعوم على واتساب"
+            : `الملف حجمه ${formatBytes(prepared.size)} وواتساب أقصى حد عنده ${formatBytes(whatsAppMediaLimit(prepared.type))}`,
+        );
+        return;
+      }
+      setAttachment(await buildWhatsAppMediaAttachment(prepared));
+      setSendError("");
+    } catch {
+      setSendError("تعذّر تجهيز الملف");
+    }
+  }
+
+  /** A photo or video pasted into the composer (the keyboard's clipboard). Text on the clipboard wins. */
+  function onComposerPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const data = e.clipboardData;
+    const files = Array.from(data?.files || []).length
+      ? Array.from(data.files)
+      : Array.from(data?.items || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter((f): f is File => Boolean(f));
+    if (!files.length || (data.getData("text/plain") || "").trim()) return;
+    e.preventDefault();
+    if (editing || lockedByOther) return;
+    void attachFile(files[0]);
+  }
+
+  /** The other customers of the same line, newest first. */
+  const forwardLine = (forwardMsg ? (active?.instance || forwardMsg.raw_payload?.instance || "") : "").toLowerCase();
+  const forwardCandidates = forwardMsg
+    ? conversations.filter((c, i, all) => {
+        if (c.is_group || c.phone === active?.phone || all.findIndex((x) => x.phone === c.phone) !== i) return false;
+        return !forwardLine || String(c.instance || "").toLowerCase() === forwardLine;
+      })
+    : [];
+
+  function blobToBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  /** Re-send the message to each chosen chat through manual-send (every rule of a normal send applies). */
+  async function forwardMessage(m: ThreadMessage, phones: string[], report: (phone: string, s: ForwardStatus) => void): Promise<string | null> {
+    if (!me) return "سجّل دخول الأول";
+    const rp = m.raw_payload || {};
+    const body = (m.body || "").trim();
+    const caption = body && !/^\[.+\]$/.test(body) && body !== "(no text)" ? body : undefined;
+    let payload: Record<string, unknown>;
+    try {
+      if (rp.media_kind === "audio" && rp.media_data_url) {
+        const [head, data] = String(rp.media_data_url).split(",");
+        payload = { mediaBase64: data, mimeType: head.replace(/^data:/, "").replace(/;base64$/, "") || "audio/ogg", voiceNote: true };
+      } else if (rp.media && m.wa_message_id) {
+        const res = await fetch(`/api/whatsapp/media/${encodeURIComponent(m.wa_message_id)}`);
+        if (!res.ok) return "الملف ده مبقاش متاح، فمينفعش يتحول";
+        const blob = await res.blob();
+        const mime = String(rp.media.mimetype || blob.type || "application/octet-stream").split(";")[0].trim();
+        if (blob.size > whatsAppMediaLimit(mime)) return `الملف حجمه ${formatBytes(blob.size)} وواتساب أقصى حد عنده ${formatBytes(whatsAppMediaLimit(mime))}`;
+        const base64 = await blobToBase64(blob);
+        const isVoice = String(rp.media.kind || "").toLowerCase() === "audio" && mime.includes("ogg");
+        const ext = (mime.split("/")[1] || "bin").replace("jpeg", "jpg").replace("quicktime", "mov");
+        payload = isVoice
+          ? { mediaBase64: base64, mimeType: mime, voiceNote: true }
+          : { mediaBase64: base64, mimeType: mime, filename: rp.media.filename || `file.${ext}`, message: caption };
+      } else if (caption) {
+        payload = { message: caption };
+      } else {
+        return "مفيش حاجة في الرسالة دي تتحول";
+      }
+    } catch {
+      return "تعذّر تجهيز الرسالة للتحويل";
+    }
+    for (const phone of phones) {
+      const target = conversations.find((c) => c.phone === phone);
+      report(phone, { state: "sending" });
+      try {
+        const res = await fetch("/api/whatsapp/manual-send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone,
+            ...payload,
+            agentId: me.username,
+            agentName: me.displayName,
+            customerName: target?.customer_name || undefined,
+            brand: isSupportUser ? SUPPORT_TEAM : target?.line_brand || me.brand || undefined,
+            conversationInstance: target?.instance || undefined,
+            forwarded: true,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        report(phone, res.ok && json?.ok !== false ? { state: "ok" } : { state: "error", error: json?.error || "موصلتش" });
+      } catch {
+        report(phone, { state: "error", error: "خطأ في الاتصال" });
+      }
+    }
+    void loadList();
+    return null;
+  }
+
+  /** Technical Support: back to unread (in the system only), or read without opening. */
+  async function markUnread(phone: string) {
+    setRowSheet(null);
+    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: Math.max(1, Number(c.unread_count) || 0) } : c)));
+    try {
+      const res = await fetch("/api/whatsapp/conversations/unread", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) setSendError(json?.error || "تعذّر تعليم المحادثة كغير مقروءة");
+    } catch {
+      setSendError("تعذّر تعليم المحادثة كغير مقروءة");
+    }
+  }
+
+  async function markRead(phone: string) {
+    setRowSheet(null);
+    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+    await fetch("/api/whatsapp/conversations/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone }),
+    }).catch(() => null);
+  }
+
+  /** From an open chat: mark it unread and go back to the list (an open chat would read it again). */
+  async function leaveAsUnread() {
+    const phone = activePhoneRef.current;
+    if (!phone) return;
+    await markUnread(phone);
+    closeChat();
+  }
+
+  // The list's word search: what is typed is also looked up inside the messages, once typing pauses.
+  useEffect(() => {
+    const q = search.trim();
+    if (!me || readOnlyUser || q.length < 2) {
+      setWordHits(null);
+      setWordSearching(false);
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      setWordSearching(true);
+      const scopeQ = isSupportUser ? `&scope=${SUPPORT_TEAM}` : "";
+      fetch(`/api/whatsapp/history/search?q=${encodeURIComponent(q)}${scopeQ}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (alive) setWordHits(j?.ok ? (j.results as MessageSearchHit[]) : []);
+        })
+        .catch(() => {
+          if (alive) setWordHits([]);
+        })
+        .finally(() => {
+          if (alive) setWordSearching(false);
+        });
+    }, 500);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [search, me, readOnlyUser, isSupportUser]);
+
+  function openWordHit(h: MessageSearchHit) {
+    const known = conversations.find((c) => c.phone === h.phone);
+    openChat(
+      known || {
+        phone: h.phone,
+        customer_name: h.customer_name,
+        last_message: h.snippet,
+        last_message_at: h.matched_at,
+        unread_count: 0,
+        instance: h.instance ?? null,
+        line_brand: null,
+        is_group: false,
+        locked_by: null,
+        locked_by_name: null,
+      },
+    );
+    setPendingJump({ phone: h.phone, q: search, messageId: h.message_id });
+  }
+
+  // A chat opened from a search hit lands on the matching message and flashes it.
+  useEffect(() => {
+    if (!pendingJump || !active || pendingJump.phone !== active.phone || messages.length === 0) return;
+    const q = pendingJump.q.trim().toLowerCase();
+    const target =
+      (pendingJump.messageId ? messages.find((m) => m.id === pendingJump.messageId) : undefined) ||
+      [...messages].reverse().find((m) => q && (m.body || "").toLowerCase().includes(q));
+    setPendingJump(null);
+    if (!target) return;
+    window.setTimeout(() => {
+      document.getElementById(`m-msg-${target.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setFlashId(target.id);
+      window.setTimeout(() => setFlashId((cur) => (cur === target.id ? null : cur)), 2400);
+    }, 150);
+  }, [pendingJump, active, messages]);
 
   /* ------------------------------ new chat ------------------------------ */
 
@@ -693,13 +1278,18 @@ export function MobileSupportApp() {
       {...{ active, messages, loadingThread, composer, setComposer, attachment, setAttachment, sending, sendError,
         lock, lockedByOther, threadRef, fileRef, send, sendVoiceNote, closeChat, canCall,
         readOnly: Boolean(scopeFor(me).readOnly),
-        onCall: () => callCustomer(active.phone, active.customer_name) }}
+        onCall: () => callCustomer(active.phone, active.customer_name),
+        meUsername: me.username, isSupport: scopeFor(me).isSupport, editing, cancelEdit, nowTick, flashId,
+        openSheet: (m: ThreadMessage) => setSheetMsg(m), attachFile, onComposerPaste,
+        onLeaveUnread: () => void leaveAsUnread() }}
     />
   ) : (
     <ListScreen
       {...{ me, teamTitle: scopeFor(me).title, conversations: filtered, loadingList, search, setSearch,
         listTab, setListTab, groupCount, notifState, enableNotifications, openChat, reload: loadList, doLogout,
-        onNewChat: () => setNewChatOpen(true) }}
+        onNewChat: () => setNewChatOpen(true),
+        wordHits, wordSearching, openWordHit,
+        onRowMenu: scopeFor(me).isSupport && !scopeFor(me).readOnly ? (c: Conversation) => setRowSheet(c) : undefined }}
     />
   );
 
@@ -712,7 +1302,145 @@ export function MobileSupportApp() {
         <InboundCallReceiver showPanel incomingEnabled inboundModalVariant="dark" />
       )}
       {screenEl}
+
+      {/* A message's menu (long press): reactions, copy, edit, forward. */}
+      {sheetMsg && (
+        <MessageSheet
+          message={sheetMsg}
+          canReact={canReactTo(sheetMsg)}
+          canEdit={canEditMessage(sheetMsg)}
+          canForward={canForward(sheetMsg)}
+          editMinutesLeft={Math.max(0, Math.ceil((EDIT_WINDOW_MS - (nowTick - new Date(sheetMsg.created_at).getTime())) / 60000))}
+          onReact={(e) => void sendReaction(sheetMsg, e)}
+          onCopy={() => void copyMessage(sheetMsg)}
+          onEdit={() => startEdit(sheetMsg)}
+          onForward={() => {
+            setForwardMsg(sheetMsg);
+            setSheetMsg(null);
+          }}
+          onClose={() => setSheetMsg(null)}
+        />
+      )}
+
+      {forwardMsg && (
+        <ForwardDialog
+          preview={(() => {
+            const rp = forwardMsg.raw_payload || {};
+            const kind = String(rp.media?.kind || (rp.media_kind === "audio" ? "audio" : "")).toLowerCase();
+            const label = kind === "image" || kind === "sticker" ? "📷 صورة" : kind === "video" ? "🎬 فيديو" : kind === "audio" ? "🎤 رسالة صوتية" : kind ? `📄 ${rp.media?.filename || "ملف"}` : "";
+            const caption = /^\[.+\]$/.test((forwardMsg.body || "").trim()) ? "" : (forwardMsg.body || "").trim();
+            return [label, caption].filter(Boolean).join(" — ") || "رسالة";
+          })()}
+          lineLabel={forwardLine ? (forwardLine === "birdie_support_2" ? "خط الدعم الفني" : numberTag(forwardLine)?.label || forwardLine) : null}
+          candidates={forwardCandidates}
+          isAr
+          onForward={(phones, report) => forwardMessage(forwardMsg, phones, report)}
+          onClose={() => setForwardMsg(null)}
+        />
+      )}
+
+      {/* Technical Support: a chat's menu in the list (long press). */}
+      {rowSheet && (
+        <div className="fixed inset-0 z-[90] flex items-end bg-slate-900/40" onClick={() => setRowSheet(null)}>
+          <div dir="rtl" className="w-full rounded-t-3xl bg-white pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3" onClick={(e) => e.stopPropagation()}>
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300" />
+            <p className="truncate px-5 pb-2 text-sm font-black text-slate-900" dir="auto">{rowSheet.customer_name || rowSheet.phone}</p>
+            <button
+              onClick={() => void (Number(rowSheet.unread_count) > 0 ? markRead(rowSheet.phone) : markUnread(rowSheet.phone))}
+              className="flex w-full items-center gap-3 px-5 py-3.5 text-start text-[15px] font-bold text-slate-800 active:bg-slate-50"
+            >
+              {Number(rowSheet.unread_count) > 0 ? <MailOpen className="h-5 w-5 text-[#0f2c52]" /> : <Mail className="h-5 w-5 text-[#0f2c52]" />}
+              {Number(rowSheet.unread_count) > 0 ? "تعليم كمقروءة" : "تعليم كغير مقروءة"}
+            </button>
+            <button onClick={() => setRowSheet(null)} className="w-full px-5 py-3 text-center text-sm font-bold text-slate-500 active:bg-slate-50">
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+/* ============================ Message menu sheet =========================== */
+
+function MessageSheet(props: {
+  message: ThreadMessage;
+  canReact: boolean;
+  canEdit: boolean;
+  canForward: boolean;
+  editMinutesLeft: number;
+  onReact: (emoji: string) => void;
+  onCopy: () => void;
+  onEdit: () => void;
+  onForward: () => void;
+  onClose: () => void;
+}) {
+  const [full, setFull] = useState(false);
+  const [tab, setTab] = useState(REACTION_LIBRARY[0].key);
+  const current = props.message.raw_payload?.agent_reaction || "";
+  const hasText = Boolean((props.message.body || "").trim()) && !/^\[.+\]$/.test((props.message.body || "").trim());
+  const group = REACTION_LIBRARY.find((g) => g.key === tab) || REACTION_LIBRARY[0];
+  const emojiBtn = (e: string, big: boolean) => (
+    <button
+      key={e}
+      onClick={() => props.onReact(e)}
+      className={`flex items-center justify-center rounded-full leading-none transition active:scale-125 ${big ? "h-11 w-11 text-[26px]" : "h-10 w-10 text-[24px]"} ${e === current ? "bg-blue-100 ring-2 ring-[#0f2c52]/40" : ""}`}
+    >
+      {e}
+    </button>
+  );
+  return (
+    <div className="fixed inset-0 z-[90] flex items-end bg-slate-900/40" onClick={props.onClose}>
+      <div dir="rtl" className="w-full rounded-t-3xl bg-white pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300" />
+        {props.canReact && (
+          <div className="px-3">
+            <div className="flex items-center justify-between gap-1 rounded-full bg-slate-100 px-2 py-1" dir="ltr">
+              {QUICK_REACTIONS.map((e) => emojiBtn(e, true))}
+              <button onClick={() => setFull((v) => !v)} aria-label="كل الإيموجي" className={`flex h-11 w-11 items-center justify-center rounded-full text-slate-500 ${full ? "bg-white" : ""}`}>
+                <PlusIcon className="h-5 w-5" />
+              </button>
+            </div>
+            {full && (
+              <div className="mt-2">
+                <div className="mb-1 flex gap-1" dir="ltr">
+                  {REACTION_LIBRARY.map((g) => (
+                    <button key={g.key} onClick={() => setTab(g.key)} className={`flex h-9 flex-1 items-center justify-center rounded-lg text-lg ${tab === g.key ? "bg-blue-100" : "bg-slate-50"}`}>
+                      {g.icon}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid max-h-52 grid-cols-8 gap-0.5 overflow-y-auto" dir="ltr">
+                  {group.emojis.map((e) => emojiBtn(e, false))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="mt-2">
+          {hasText && (
+            <button onClick={props.onCopy} className="flex w-full items-center gap-3 px-5 py-3.5 text-start text-[15px] font-bold text-slate-800 active:bg-slate-50">
+              <Copy className="h-5 w-5 text-[#0f2c52]" />نسخ
+            </button>
+          )}
+          {props.canEdit && (
+            <button onClick={props.onEdit} className="flex w-full items-center gap-3 px-5 py-3.5 text-start text-[15px] font-bold text-slate-800 active:bg-slate-50">
+              <Pencil className="h-5 w-5 text-[#0f2c52]" />تعديل
+              <span className="ms-auto text-[11px] font-semibold text-slate-400">فاضل {props.editMinutesLeft} دقيقة</span>
+            </button>
+          )}
+          {props.canForward && (
+            <button onClick={props.onForward} className="flex w-full items-center gap-3 px-5 py-3.5 text-start text-[15px] font-bold text-slate-800 active:bg-slate-50">
+              <Forward className="h-5 w-5 text-[#0f2c52]" />تحويل
+            </button>
+          )}
+          <button onClick={props.onClose} className="w-full px-5 py-3 text-center text-sm font-bold text-slate-500 active:bg-slate-50">
+            إلغاء
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -781,8 +1509,12 @@ function ListScreen(props: {
   notifState: "default" | "granted" | "denied" | "unsupported"; enableNotifications: () => void;
   openChat: (c: Conversation) => void; reload: () => void; doLogout: () => void;
   onNewChat: () => void;
+  wordHits: MessageSearchHit[] | null; wordSearching: boolean; openWordHit: (h: MessageSearchHit) => void;
+  /** Technical Support only: a long press opens the chat's menu (mark read / unread). */
+  onRowMenu?: (c: Conversation) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const showWords = props.search.trim().length >= 2 && (props.wordSearching || (props.wordHits?.length ?? 0) > 0);
   return (
     <div dir="rtl" className="relative flex h-[100dvh] flex-col bg-[#efeae2]">
       {/* Header */}
@@ -825,7 +1557,7 @@ function ListScreen(props: {
           <input
             value={props.search}
             onChange={(e) => props.setSearch(e.target.value)}
-            placeholder="بحث بالاسم أو الرقم"
+            placeholder="بحث بالاسم أو الرقم أو كلمة"
             className="flex-1 bg-transparent text-sm font-semibold text-slate-700 outline-none"
           />
         </div>
@@ -870,44 +1602,47 @@ function ListScreen(props: {
       <div className="flex-1 overflow-y-auto bg-white">
         {props.loadingList ? (
           <div className="flex h-40 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[#0f2c52]" /></div>
-        ) : props.conversations.length === 0 ? (
+        ) : props.conversations.length === 0 && !showWords ? (
           <div className="flex h-40 flex-col items-center justify-center gap-2 text-slate-400">
             <p className="text-sm font-bold">{props.listTab === "groups" ? "لا توجد جروبات" : "لا توجد محادثات"}</p>
           </div>
         ) : (
-          props.conversations.map((c) => {
-            const title = c.customer_name || c.phone;
-            const busy = c.locked_by && c.locked_by.toLowerCase() !== props.me.username.toLowerCase();
-            return (
-              <button
-                key={c.phone}
-                onClick={() => props.openChat(c)}
-                className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-start active:bg-slate-50"
-              >
-                <div
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-black text-white"
-                  style={{ background: c.is_group ? "#4a6572" : avatarColor(c.phone) }}
+          <>
+          {props.conversations.map((c) => (
+            <ConversationRow key={c.phone} c={c} me={props.me} openChat={props.openChat} onRowMenu={props.onRowMenu} />
+          ))}
+          {showWords && (
+            <div>
+              <p className="sticky top-0 z-10 flex items-center gap-1.5 border-y border-slate-100 bg-slate-50 px-4 py-2 text-[12px] font-black text-slate-500">
+                <Search className="h-3.5 w-3.5" />
+                <span className="truncate">رسائل فيها «{props.search.trim()}»</span>
+                {props.wordSearching ? <Loader2 className="ms-auto h-3.5 w-3.5 animate-spin" /> : <span className="ms-auto rounded-full bg-white px-2 text-[11px]">{props.wordHits?.length ?? 0}</span>}
+              </p>
+              {(props.wordHits || []).map((h) => (
+                <button
+                  key={`w-${h.phone}`}
+                  onClick={() => props.openWordHit(h)}
+                  className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-start active:bg-slate-50"
                 >
-                  {c.is_group ? <Users className="h-6 w-6" /> : title.slice(0, 1).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-[15px] font-bold text-slate-900" dir="auto">{title}</p>
-                    <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at)}</span>
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-black text-white" style={{ background: avatarColor(h.phone) }}>
+                    {(h.customer_name || h.phone).slice(0, 1).toUpperCase()}
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1.5">
-                    <p className="min-w-0 flex-1 truncate text-start text-[13px] font-medium text-slate-500" dir="auto">{c.last_message}</p>
-                    {busy && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
-                    {c.unread_count > 0 && (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c9a24b] px-1.5 text-[11px] font-black text-[#0f2c52]">
-                        {c.unread_count}
-                      </span>
-                    )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-[15px] font-bold text-slate-900" dir="auto">{h.customer_name || h.phone}</p>
+                      <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(h.matched_at)}</span>
+                    </div>
+                    <p className="mt-0.5 truncate text-start text-[13px] font-medium text-slate-500" dir="auto">
+                      {String(h.direction || "").toLowerCase() === "outbound" ? <span className="font-bold text-slate-400">انت: </span> : null}
+                      {highlightMatch(h.snippet, props.search)}
+                    </p>
+                    {h.count > 1 && <p className="mt-0.5 text-[11px] font-bold text-[#0f2c52]/70">{h.count} رسائل فيها الكلمة</p>}
                   </div>
-                </div>
-              </button>
-            );
-          })
+                </button>
+              ))}
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -928,6 +1663,114 @@ function ListScreen(props: {
   );
 }
 
+/* ============================ Conversation row ============================= */
+
+function ConversationRow({ c, me, openChat, onRowMenu }: {
+  c: Conversation; me: Me; openChat: (c: Conversation) => void; onRowMenu?: (c: Conversation) => void;
+}) {
+  const title = c.customer_name || c.phone;
+  const busy = c.locked_by && c.locked_by.toLowerCase() !== me.username.toLowerCase();
+  const press = useLongPress(() => onRowMenu?.(c));
+  return (
+    <button
+      onClick={() => {
+        if (press.fired.current) {
+          press.fired.current = false;
+          return;
+        }
+        openChat(c);
+      }}
+      {...(onRowMenu ? press.handlers : {})}
+      className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-start active:bg-slate-50"
+      style={onRowMenu ? { WebkitTouchCallout: "none", userSelect: "none" } : undefined}
+    >
+      <div
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-black text-white"
+        style={{ background: c.is_group ? "#4a6572" : avatarColor(c.phone) }}
+      >
+        {c.is_group ? <Users className="h-6 w-6" /> : title.slice(0, 1).toUpperCase()}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="truncate text-[15px] font-bold text-slate-900" dir="auto">{title}</p>
+          <LineChip instance={c.instance} />
+          <span className="shrink-0 text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at)}</span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <p className="min-w-0 flex-1 truncate text-start text-[13px] font-medium text-slate-500" dir="auto">{c.last_message}</p>
+          {busy && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
+          {c.unread_count > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c9a24b] px-1.5 text-[11px] font-black text-[#0f2c52]">
+              {c.unread_count}
+            </span>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+/* ============================== Message bubble ============================= */
+
+function MessageBubble({ m, out, flash, openSheet }: {
+  m: ThreadMessage; out: boolean; flash: boolean; openSheet?: (m: ThreadMessage) => void;
+}) {
+  const press = useLongPress(() => openSheet?.(m));
+  const hasMedia = Boolean(m.raw_payload?.media);
+  const isPlaceholder = /^\[.+\]$/.test((m.body || "").trim());
+  const theirs = m.raw_payload?.reaction || "";
+  const ours = m.raw_payload?.agent_reaction || "";
+  const pills = theirs && ours && theirs === ours ? [{ e: theirs, n: 2 }] : [theirs, ours].filter(Boolean).map((e) => ({ e, n: 1 }));
+  return (
+    <div
+      {...(openSheet ? press.handlers : {})}
+      className={`relative max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm transition-shadow ${pills.length ? "mb-3" : ""} ${flash ? "ring-2 ring-amber-400 ring-offset-2" : ""} ${out ? "rounded-tr-sm bg-[#dbe7fb]" : "rounded-tl-sm bg-white"}`}
+      style={openSheet ? { WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" } : undefined}
+    >
+      {m.raw_payload?.forwarded ? (
+        <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold italic text-slate-500">
+          <Forward className="h-3 w-3" />محوّلة
+        </p>
+      ) : null}
+      {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
+        <audio controls src={m.raw_payload.media_data_url} className="h-9 max-w-[210px]" />
+      ) : hasMedia ? (
+        <WhatsAppMessageMedia
+          waMessageId={m.wa_message_id}
+          media={m.raw_payload!.media!}
+          caption={isPlaceholder ? undefined : m.body}
+          outbound={out}
+          isAr
+        />
+      ) : (
+        <p dir="auto" className="whitespace-pre-wrap break-words text-start text-[14.5px] font-medium leading-6 text-slate-800">{linkify(m.body)}</p>
+      )}
+      <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-[#0f2c52]/70" : "text-slate-400"}`}>
+        {m.raw_payload?.edited_at ? <span className="font-semibold italic">معدّلة</span> : null}
+        {timeLabel(m.created_at)}
+        {out && m.status === "sending" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+        {out && m.status === "failed" && <span className="text-rose-500">✕</span>}
+        {out && m.status === "sent" && <Check className="h-3 w-3" />}
+        {out && m.status === "delivered" && <CheckCheck className="h-3 w-3" />}
+        {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-500" />}
+      </p>
+      {pills.length > 0 && (
+        <button
+          onClick={() => openSheet?.(m)}
+          className={`absolute -bottom-3.5 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[13px] leading-none shadow-sm ${out ? "start-2" : "end-2"}`}
+        >
+          {pills.map((p) => (
+            <span key={p.e} className="inline-flex items-center gap-0.5">
+              {p.e}
+              {p.n > 1 ? <span className="text-[10px] font-bold text-slate-500">{p.n}</span> : null}
+            </span>
+          ))}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /* =============================== Chat screen ============================== */
 
 function ChatScreen(props: {
@@ -939,9 +1782,39 @@ function ChatScreen(props: {
   threadRef: React.RefObject<HTMLDivElement | null>; fileRef: React.RefObject<HTMLInputElement | null>;
   send: () => void; sendVoiceNote: (base64: string, mime: string) => Promise<void>; closeChat: () => void;
   canCall: boolean; onCall: () => void; readOnly?: boolean;
+  meUsername: string; isSupport: boolean;
+  editing: ThreadMessage | null; cancelEdit: () => void; nowTick: number; flashId: string | null;
+  openSheet: (m: ThreadMessage) => void;
+  attachFile: (f: File) => Promise<void>;
+  onComposerPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onLeaveUnread: () => void;
 }) {
   const { active } = props;
   const title = active.customer_name || active.phone;
+  // Technical Support's ready-made replies: the ⚡ sheet, or "/" at the start of a message.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState("");
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const canQuick = props.isSupport && !props.readOnly && !props.editing;
+  const slashMode = canQuick && /^\/[^\n]*$/.test(props.composer) && props.composer !== slashDismissed;
+  const quickList: QuickReply[] = canQuick && (quickOpen || slashMode) ? searchQuickReplies(slashMode ? props.composer.slice(1) : quickQuery) : [];
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const pickQuick = (r: QuickReply) => {
+    const cur = props.composer;
+    const next = !cur.trim() || /^\/[^\n]*$/.test(cur) ? r.text : `${cur.replace(/\s+$/, "")}\n${r.text}`;
+    props.setComposer(next);
+    setQuickOpen(false);
+    setQuickQuery("");
+    setSlashDismissed(null);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+  // The composer grows with its text (a quick reply runs several lines).
+  useEffect(() => {
+    const box = composerRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 112)}px`;
+  }, [props.composer]);
   return (
     <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#efeae2]">
       {/* Header */}
@@ -954,8 +1827,18 @@ function ChatScreen(props: {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold" dir="ltr">{title}</p>
-          <p className="truncate text-[11px] font-medium text-blue-200/70" dir="ltr">{active.phone}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-[11px] font-medium text-blue-200/70" dir="ltr">{active.phone}</p>
+            {/* Which of our lines this thread is on — the reply goes out on it. */}
+            <LineChip instance={active.instance} />
+          </div>
         </div>
+        {/* Technical Support: leave this chat as unread for later (in the system only). */}
+        {props.isSupport && !props.readOnly && !active.is_group && (
+          <button onClick={props.onLeaveUnread} className="rounded-full p-2 active:bg-white/10" aria-label="غير مقروءة" title="ترجع غير مقروءة">
+            <Mail className="h-5 w-5" />
+          </button>
+        )}
         {/* Call the customer via the call-center line (WebRTC) — like WhatsApp's call icon. */}
         {props.canCall && !active.is_group && (
           <button onClick={props.onCall} className="rounded-full p-2 active:bg-white/10" aria-label="اتصال">
@@ -975,8 +1858,6 @@ function ChatScreen(props: {
         ) : (
           props.messages.map((m, idx) => {
             const out = String(m.direction || "").toLowerCase() !== "inbound";
-            const hasMedia = Boolean(m.raw_payload?.media);
-            const isPlaceholder = /^\[.+\]$/.test((m.body || "").trim());
             const prev = props.messages[idx - 1];
             const showDate = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
             return (
@@ -986,31 +1867,14 @@ function ChatScreen(props: {
                     <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-bold text-slate-500 shadow-sm">{dayLabel(m.created_at)}</span>
                   </div>
                 )}
-                <div className={`flex ${out ? "justify-start" : "justify-end"}`}>
-                <div className={`max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm ${out ? "rounded-tr-sm bg-[#dbe7fb]" : "rounded-tl-sm bg-white"}`}>
-                  {m.raw_payload?.media_kind === "audio" && m.raw_payload?.media_data_url ? (
-                    <audio controls src={m.raw_payload.media_data_url} className="h-9 max-w-[210px]" />
-                  ) : hasMedia ? (
-                    <WhatsAppMessageMedia
-                      waMessageId={m.wa_message_id}
-                      media={m.raw_payload!.media!}
-                      caption={isPlaceholder ? undefined : m.body}
-                      outbound={out}
-                      isAr
-                    />
-                  ) : (
-                    <p dir="auto" className="whitespace-pre-wrap break-words text-start text-[14.5px] font-medium leading-6 text-slate-800">{linkify(m.body)}</p>
-                  )}
-                  <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-[#0f2c52]/70" : "text-slate-400"}`}>
-                    {timeLabel(m.created_at)}
-                    {out && m.status === "sending" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-                    {out && m.status === "failed" && <span className="text-rose-500">✕</span>}
-                    {/* sent = single ✓ · delivered = grey ✓✓ · read = blue ✓✓ */}
-                    {out && m.status === "sent" && <Check className="h-3 w-3" />}
-                    {out && m.status === "delivered" && <CheckCheck className="h-3 w-3" />}
-                    {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-500" />}
-                  </p>
-                </div>
+                <div id={`m-msg-${m.id}`} className={`flex ${out ? "justify-start" : "justify-end"}`}>
+                  {/* Long press opens the message's menu: reactions, copy, edit, forward. */}
+                  <MessageBubble
+                    m={m}
+                    out={out}
+                    flash={props.flashId === m.id}
+                    openSheet={props.readOnly || m.id.startsWith("tmp-") ? undefined : props.openSheet}
+                  />
                 </div>
               </Fragment>
             );
@@ -1036,6 +1900,63 @@ function ChatScreen(props: {
         {props.sendError && (
           <p className="mb-1.5 rounded-full bg-rose-100 px-3 py-1.5 text-center text-xs font-bold text-rose-700">{props.sendError}</p>
         )}
+        {props.editing && (
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl border-r-4 border-emerald-500 bg-white px-3 py-2">
+            <Pencil className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-black text-emerald-700">
+                تعديل الرسالة · فاضل {Math.max(0, Math.ceil((EDIT_WINDOW_MS - (props.nowTick - new Date(props.editing.created_at).getTime())) / 60000))} دقيقة
+              </p>
+              <p className="truncate text-xs font-semibold text-slate-500" dir="auto">{props.editing.body}</p>
+            </div>
+            <button onClick={props.cancelEdit} className="p-1 text-slate-400" aria-label="إلغاء التعديل"><X className="h-4 w-4" /></button>
+          </div>
+        )}
+        {quickList.length > 0 || (canQuick && (quickOpen || slashMode)) ? (
+          <div className="mb-1.5 overflow-hidden rounded-2xl bg-white shadow-lg">
+            <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
+              <Zap className="h-4 w-4 shrink-0 text-emerald-600" />
+              {slashMode ? (
+                <p className="flex-1 text-[12px] font-bold text-slate-500">ردود جاهزة — كمّل كتابة عشان تدوّر</p>
+              ) : (
+                <input
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  placeholder="دوّر في الردود الجاهزة..."
+                  className="flex-1 bg-transparent text-sm font-semibold text-slate-800 outline-none"
+                />
+              )}
+              <button
+                onClick={() => {
+                  setQuickOpen(false);
+                  if (slashMode) setSlashDismissed(props.composer);
+                }}
+                className="p-1 text-slate-400"
+                aria-label="قفل"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-64 overflow-y-auto">
+              {quickList.length === 0 ? (
+                <p className="p-4 text-center text-xs font-semibold text-slate-400">مفيش رد جاهز بالكلمة دي</p>
+              ) : (
+                quickList.map((r) => (
+                  <button key={r.key} onClick={() => pickQuick(r)} className="block w-full border-b border-slate-50 px-3 py-2.5 text-start active:bg-emerald-50">
+                    <span className="block text-[13px] font-black text-slate-900" dir="auto">{r.title}</span>
+                    <span
+                      className="mt-0.5 block whitespace-pre-line text-[12px] font-medium leading-5 text-slate-500"
+                      dir="auto"
+                      style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+                    >
+                      {r.text}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        ) : null}
         {props.attachment && (
           <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-white px-2.5 py-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-100 text-[9px] font-black text-[#0f2c52]">
@@ -1051,46 +1972,64 @@ function ChatScreen(props: {
             type="file"
             accept="image/*,video/mp4,video/quicktime,video/3gpp,video/webm,audio/*,application/pdf,.doc,.docx,.xls,.xlsx"
             className="hidden"
-            onChange={async (e) => {
+            onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (!f) return;
-              try {
-                props.setAttachment(await buildWhatsAppMediaAttachment(f));
-              } catch {
-                /* ignore unsupported */
-              }
+              if (f) void props.attachFile(f);
             }}
           />
           <div className="flex flex-1 items-end gap-1 rounded-3xl bg-white px-2 py-1">
             <button
               onClick={() => props.fileRef.current?.click()}
-              disabled={props.lockedByOther}
+              disabled={props.lockedByOther || Boolean(props.editing)}
               className="p-2 text-slate-400 disabled:opacity-30"
               aria-label="إرفاق"
             >
               <Paperclip className="h-5 w-5" />
             </button>
+            {canQuick && (
+              <button
+                onClick={() => {
+                  setQuickQuery("");
+                  setQuickOpen((v) => !v);
+                }}
+                disabled={props.lockedByOther}
+                className={`p-2 disabled:opacity-30 ${quickOpen ? "text-emerald-600" : "text-slate-400"}`}
+                aria-label="ردود جاهزة"
+              >
+                <Zap className="h-5 w-5" />
+              </button>
+            )}
             <textarea
+              ref={composerRef}
               value={props.composer}
               onChange={(e) => props.setComposer(e.target.value)}
+              onPaste={props.onComposerPaste}
+              onKeyDown={(e) => {
+                if (slashMode && e.key === "Enter" && !e.shiftKey && quickList.length > 0) {
+                  e.preventDefault();
+                  pickQuick(quickList[0]);
+                } else if (e.key === "Escape" && props.editing) {
+                  props.cancelEdit();
+                }
+              }}
               rows={1}
               disabled={props.lockedByOther}
-              placeholder={props.lockedByOther ? "مقفولة — موظف آخر بيرد" : "اكتب رسالة"}
+              placeholder={props.lockedByOther ? "مقفولة — موظف آخر بيرد" : props.editing ? "اكتب النص الجديد" : "اكتب رسالة"}
               className="max-h-28 flex-1 resize-none bg-transparent py-2 text-[15px] font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
             />
             {/* Record + send a WhatsApp voice note (hidden while typing, like WhatsApp). */}
-            {!props.lockedByOther && !props.composer.trim() && !props.attachment && (
+            {!props.lockedByOther && !props.editing && !props.composer.trim() && !props.attachment && (
               <VoiceRecorderButton onRecorded={props.sendVoiceNote} isAr />
             )}
           </div>
           <button
             onClick={props.send}
             disabled={props.sending || props.lockedByOther || (!props.composer.trim() && !props.attachment)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#c9a24b] text-[#0f2c52] shadow-md transition active:scale-95 disabled:opacity-40"
-            aria-label="إرسال"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-md transition active:scale-95 disabled:opacity-40 ${props.editing ? "bg-emerald-600 text-white" : "bg-[#c9a24b] text-[#0f2c52]"}`}
+            aria-label={props.editing ? "حفظ التعديل" : "إرسال"}
           >
-            {props.sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+            {props.sending ? <Loader2 className="h-5 w-5 animate-spin" /> : props.editing ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5" />}
           </button>
         </div>
       </div>

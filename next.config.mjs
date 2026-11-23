@@ -5,6 +5,15 @@ const nextConfig = {
   // `next start` never sets this, so the running server always reads .next.
   distDir: process.env.NEXT_DIST_DIR || ".next",
 
+  experimental: {
+    // The middleware matches /api/*, so Next buffers every API request body and cuts
+    // it at this size (default 10 MB). The inbox sends a file inside JSON as base64,
+    // a third bigger than the file, so a 16 MB video (WhatsApp's limit) needs ~21.4 MB.
+    // At 10 MB every video over ~7.5 MB was cut and failed. manual-send's
+    // REQUEST_BODY_LIMIT must stay equal to this value.
+    middlewareClientMaxBodySize: "25mb",
+  },
+
   async headers() {
     return [
       {

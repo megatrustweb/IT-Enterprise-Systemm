@@ -1848,7 +1848,7 @@ export function CallCenterWorkspace({
         />
       </div>
 
-      <AgentViewSwitcher current="calls" callsPath={callsPath} />
+      <AgentViewSwitcher current="calls" callsPath={callsPath} whatsappOnly={theme === "birdie" || theme === "melsya"} />
 
       {cooldownModal.open && (() => {
         const last = cooldownModal.lastCallAt ? new Date(cooldownModal.lastCallAt) : null;

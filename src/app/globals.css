@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=El+Messiri:wght@500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -560,3 +562,111 @@ body {
   --b-50:#fdf4ff; --b-100:#fae8ff; --b-200:#f5d0fe; --b-300:#f0abfc; --b-400:#e879f9; --b-500:#d946ef; --b-600:#c026d3; --b-700:#a21caf; --b-800:#86198f;
   --c-50:#faf5ff; --c-100:#f3e8ff; --c-200:#e9d5ff; --c-300:#d8b4fe; --c-400:#c084fc; --c-500:#a855f7; --c-600:#9333ea; --c-700:#7e22ce; --c-800:#6b21a8;
 }
+
+/* ───────────────────────────────────────────────────────────────────────
+   MegaChat redesign — warm ink/amber/terracotta/sage, replacing the old
+   white/slate/violet look. Scoped to .mc-redesign (only rendered for plain
+   Birdie/Melsya sales agents and Technical Support — see
+   omnichannel-inbox-workspace.tsx's `useNewTheme`). Every other screen
+   (Sanad/UAE agents, moderation, the admin MegaChat page, managers) is
+   completely untouched: this block only ever matches inside .mc-redesign.
+   Pure color override — no layout, spacing or structural rule is touched,
+   so existing functionality cannot be affected by this block.
+   ─────────────────────────────────────────────────────────────────────── */
+
+.mc-redesign {
+  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+}
+
+.mc-redesign[data-mc-theme="dark"] {
+  --mc-canvas: #1B1620;
+  --mc-surface: #2A222F;
+  --mc-surface-2: #332A39;
+  --mc-border: #3B3140;
+  --mc-text-primary: #F3ECE6;
+  --mc-text-secondary: #B8A9AF;
+  --mc-text-muted: #8C7C82;
+  --mc-amber: #E3A94C;
+  --mc-amber-fill: #E3A94C;
+  --mc-amber-soft: rgba(227,169,76,0.16);
+  --mc-terracotta: #CC7A5C;
+  --mc-ink: #1E1822;
+}
+
+.mc-redesign[data-mc-theme="light"] {
+  --mc-canvas: #FBF4E9;
+  --mc-surface: #FFFFFF;
+  --mc-surface-2: #F0E2C8;
+  --mc-border: #E8D8BC;
+  --mc-text-primary: #2B2017;
+  --mc-text-secondary: #6B5945;
+  --mc-text-muted: #99886F;
+  --mc-amber: #9C6425;
+  --mc-amber-fill: #D99A3D;
+  --mc-amber-soft: rgba(217,154,61,0.18);
+  --mc-terracotta: #8B5340;
+  --mc-ink: #1E1822;
+}
+
+/* Page canvas */
+.mc-redesign[data-mc-theme] {
+  background-color: var(--mc-canvas);
+}
+
+/* Neutral chrome: white/slate surfaces → warm ink-plum (dark) / cream (light) */
+.mc-redesign .bg-white { background-color: var(--mc-surface) !important; }
+.mc-redesign .bg-slate-50 { background-color: var(--mc-surface-2) !important; }
+.mc-redesign .bg-slate-50\/60 { background-color: var(--mc-surface-2) !important; }
+.mc-redesign .bg-slate-100 { background-color: var(--mc-surface-2) !important; }
+.mc-redesign .bg-slate-200 { background-color: var(--mc-border) !important; }
+/* The one real use of plain bg-slate-900 in this file is the active
+   Customers/Groups/All pill — the dimmed bg-slate-900/50 modal backdrop
+   is a different class and stays untouched. */
+.mc-redesign .bg-slate-900 { background-color: var(--mc-amber-fill) !important; color: var(--mc-ink) !important; }
+
+.mc-redesign .border-slate-200 { border-color: var(--mc-border) !important; }
+.mc-redesign .border-slate-100 { border-color: var(--mc-border) !important; }
+.mc-redesign .border-slate-50 { border-color: var(--mc-border) !important; }
+.mc-redesign .divide-slate-100 > * + * { border-color: var(--mc-border) !important; }
+
+.mc-redesign .text-slate-950,
+.mc-redesign .text-slate-900,
+.mc-redesign .text-slate-800,
+.mc-redesign .text-slate-700 { color: var(--mc-text-primary) !important; }
+.mc-redesign .text-slate-600,
+.mc-redesign .text-slate-500 { color: var(--mc-text-secondary) !important; }
+.mc-redesign .text-slate-400,
+.mc-redesign .text-slate-300 { color: var(--mc-text-muted) !important; }
+
+/* Primary accent: violet to amber, replacing the old brand color everywhere
+   it was used as the main interactive accent (nav highlight, primary button,
+   links, focus rings). Avatar/tag gradient variety (the from- and to- stops)
+   is left alone on purpose, since that is existing per-item color coding,
+   not chrome. */
+.mc-redesign .bg-violet-600,
+.mc-redesign .bg-violet-700,
+.mc-redesign .bg-violet-500 { background-color: var(--mc-amber-fill) !important; color: var(--mc-ink) !important; }
+.mc-redesign .bg-violet-500\/40 { background-color: var(--mc-amber-fill) !important; }
+.mc-redesign .bg-violet-50,
+.mc-redesign .bg-violet-50\/80,
+.mc-redesign .bg-violet-50\/70,
+.mc-redesign .bg-violet-100 { background-color: var(--mc-amber-soft) !important; }
+
+.mc-redesign .text-violet-900,
+.mc-redesign .text-violet-800,
+.mc-redesign .text-violet-700,
+.mc-redesign .text-violet-600 { color: var(--mc-amber) !important; }
+.mc-redesign .text-violet-200,
+.mc-redesign .text-violet-50 { color: var(--mc-ink) !important; }
+
+.mc-redesign .border-violet-300,
+.mc-redesign .border-violet-200,
+.mc-redesign .border-violet-400,
+.mc-redesign .border-violet-500,
+.mc-redesign .border-violet-100 { border-color: var(--mc-amber) !important; }
+
+.mc-redesign .ring-violet-400,
+.mc-redesign .ring-violet-300 { --tw-ring-color: var(--mc-amber) !important; }
+
+.mc-redesign a.text-violet-600:hover,
+.mc-redesign a.text-violet-800:hover { color: var(--mc-amber) !important; }

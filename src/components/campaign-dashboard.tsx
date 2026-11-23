@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  BadgeCheck,
   BarChart3,
   Download,
   Facebook,
   Flame,
+  LifeBuoy,
   Loader2,
   MessageCircle,
+  Search,
   Timer,
   TrendingUp,
 } from "lucide-react";
@@ -29,7 +32,8 @@ type Analytics = {
   ok: boolean;
   slaMinutes: number;
   totals: { conversations: number; responseRate: number; avgResponseMinutes: number | null; responded: number };
-  platform: { facebook: number; instagram: number; snapchat?: number; other: number };
+  platform: { facebook: number; instagram: number; snapchat?: number; whatsapp_campaign?: number; other: number };
+  platformSales?: { facebook: number; instagram: number; snapchat?: number; whatsapp_campaign?: number; other: number };
   leadStatus: { hot: number; sale: number; cold: number };
   perDay: { day: string; count: number }[];
   agents: AgentRow[];
@@ -146,6 +150,14 @@ export function CampaignDashboard() {
   const [err, setErr] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
+  // Support-request keyword search over the pool's inbound messages.
+  type SupportHit = { phone: string; name: string; owner: string; snippet: string; at: string };
+  type SupportData = { messageCount: number; customerCount: number; capped: boolean; sample: SupportHit[] };
+  const [kw, setKw] = useState("دعم");
+  const [supData, setSupData] = useState<SupportData | null>(null);
+  const [supLoading, setSupLoading] = useState(false);
+  const [supErr, setSupErr] = useState("");
+
   // `silent` = a background auto-refresh: update the numbers in place WITHOUT the
   // loading spinner, so the dashboard stays live (a new lead / an agent's reply shows
   // up on its own) but never flickers.
@@ -181,6 +193,31 @@ export function CampaignDashboard() {
     return () => clearInterval(id);
   }, [load]);
 
+  const searchSupport = useCallback(async (term: string) => {
+    const term2 = term.trim();
+    if (term2.length < 2) { setSupData(null); setSupErr(""); return; }
+    setSupLoading(true);
+    setSupErr("");
+    try {
+      const sp = new URLSearchParams({ from, to, brand, agent, q: term2 });
+      const res = await fetch(`/api/campaign/support-search?${sp.toString()}`);
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || "failed");
+      setSupData({ messageCount: j.messageCount, customerCount: j.customerCount, capped: Boolean(j.capped), sample: j.sample || [] });
+    } catch {
+      setSupErr(isAr ? "فشل البحث" : "Search failed");
+      setSupData(null);
+    } finally {
+      setSupLoading(false);
+    }
+  }, [from, to, brand, agent, isAr]);
+
+  // Re-run the support search when filters or the keyword change (debounced).
+  useEffect(() => {
+    const id = setTimeout(() => void searchSupport(kw), 500);
+    return () => clearTimeout(id);
+  }, [searchSupport, kw]);
+
   const exportUrl = `/api/campaign/leads/export?${new URLSearchParams({ from, to, brand, agent, lang: language }).toString()}`;
   const agentOptions = data?.agentOptions || [];
   const quick = (days: number) => {
@@ -211,6 +248,8 @@ export function CampaignDashboard() {
             <option value="all">{t("كل البراندات", "All brands")}</option>
             <option value="birdie">Birdie</option>
             <option value="melsya">Melysa</option>
+            <option value="mismon">Mismon</option>
+            <option value="iboria">Iboria</option>
           </select>
         </div>
         <div>
@@ -261,6 +300,7 @@ export function CampaignDashboard() {
                 { label: "Facebook", value: data.platform.facebook, color: "#1877f2" },
                 { label: "Instagram", value: data.platform.instagram, color: "#e1306c" },
                 { label: "Snapchat", value: data.platform.snapchat ?? 0, color: "#f5c400" },
+                { label: t("كامبين واتساب", "WhatsApp Campaign"), value: data.platform.whatsapp_campaign ?? 0, color: "#25d366" },
                 { label: t("أخرى", "Other"), value: data.platform.other, color: "#94a3b8" },
               ]} />
             </div>
@@ -276,6 +316,103 @@ export function CampaignDashboard() {
               <p className="mb-3 flex items-center gap-2 text-sm font-black text-slate-700"><BarChart3 className="h-4 w-4 text-violet-600" />{t("المحادثات باليوم", "Conversations per day")}</p>
               <Bars data={fillDailyRange(from, to, data.perDay)} />
             </div>
+          </div>
+
+          {/* Confirmed sales per ad source */}
+          <div className="mb-4 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
+            <p className="mb-3 flex items-center gap-2 text-sm font-black text-slate-700">
+              <BadgeCheck className="h-4 w-4 text-emerald-600" />
+              {t("مبيعات مؤكدة لكل مصدر إعلان", "Confirmed sales per ad source")}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { label: "Facebook", value: data.platformSales?.facebook ?? 0, color: "#1877f2" },
+                { label: "Instagram", value: data.platformSales?.instagram ?? 0, color: "#e1306c" },
+                { label: "Snapchat", value: data.platformSales?.snapchat ?? 0, color: "#f5a800" },
+                { label: t("كامبين واتساب", "WhatsApp Campaign"), value: data.platformSales?.whatsapp_campaign ?? 0, color: "#25d366" },
+                { label: t("ديركت / أخرى", "Direct / Other"), value: data.platformSales?.other ?? 0, color: "#10b981" },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-center">
+                  <p className="text-3xl font-black" style={{ color: s.color }}>{s.value}</p>
+                  <p className="mt-1 text-xs font-bold text-slate-500">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] font-medium text-slate-400">
+              {t(
+                "بيعة مؤكدة = اللي الموظف سجّلها كبيع في الشات، خلال الفترة المختارة. المجموع = إجمالي المبيعات فوق.",
+                "Confirmed sale = recorded as a sale by the agent in chat, within the selected range. Sums to total Sales above.",
+              )}
+            </p>
+          </div>
+
+          {/* Support-request keyword search */}
+          <div className="mb-4 rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
+            <p className="mb-3 flex items-center gap-2 text-sm font-black text-slate-700">
+              <LifeBuoy className="h-4 w-4 text-sky-600" />
+              {t("رسائل طلب الدعم الفني", "Technical-support requests")}
+            </p>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[180px] flex-1">
+                <Search className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 start-2.5" />
+                <input
+                  value={kw}
+                  onChange={(e) => setKw(e.target.value)}
+                  placeholder={t("ابحث بكلمة…", "search a keyword…")}
+                  dir="auto"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pe-3 ps-8 text-sm font-semibold text-slate-700 outline-none focus:border-sky-300 focus:bg-white"
+                />
+              </div>
+              {["دعم", "الدعم الفني", "مشكلة", "صيانة", "عطل", "ضمان"].map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setKw(k)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${kw === k ? "bg-sky-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-sky-300"}`}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+            {supLoading ? (
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />{t("بيدوّر…", "searching…")}</div>
+            ) : supErr ? (
+              <p className="text-sm font-semibold text-rose-600">{supErr}</p>
+            ) : supData ? (
+              <>
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-slate-100 bg-sky-50 p-3 text-center">
+                    <p className="text-3xl font-black text-sky-700">{supData.messageCount}{supData.capped ? "+" : ""}</p>
+                    <p className="mt-1 text-[11px] font-bold text-slate-500">{t("رسالة فيها الكلمة", "messages match")}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-center">
+                    <p className="text-3xl font-black text-slate-800">{supData.customerCount}</p>
+                    <p className="mt-1 text-[11px] font-bold text-slate-500">{t("عميل مختلف", "distinct customers")}</p>
+                  </div>
+                </div>
+                {supData.sample.length > 0 && (
+                  <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                    {supData.sample.map((h, i) => (
+                      <div key={i} className="rounded-lg border border-slate-100 bg-slate-50 p-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-slate-700">{h.name}</span>
+                          <span className="shrink-0 text-[10px] font-bold text-slate-400">{new Date(h.at).toLocaleDateString()}{h.owner ? ` · ${h.owner}` : ""}</span>
+                        </div>
+                        <p dir="auto" className="mt-0.5 text-slate-600">{h.snippet}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs font-semibold text-slate-400">{t("اكتب كلمة (حرفين على الأقل) للبحث.", "Type a keyword (2+ chars) to search.")}</p>
+            )}
+            <p className="mt-2 text-[11px] font-medium text-slate-400">
+              {t(
+                "بيبحث في الرسائل الواردة من عملاء الفريق خلال الفترة المختارة (مش خط الدعم الخاص).",
+                "Searches inbound messages from the team's own customers in the selected range (not the private support line).",
+              )}
+            </p>
           </div>
 
           {/* Per-agent table */}

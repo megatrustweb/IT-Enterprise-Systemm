@@ -29,6 +29,9 @@ export async function POST(request: NextRequest) {
       // Official template campaign (business-initiated, ban-safe for new numbers).
       templateName?: string;
       templateLang?: string;
+      // Carousel template: campaign-level BODY vars (after the per-recipient name)
+      // + one card per product (Meta media id or https link + caption).
+      carousel?: { body?: string[]; cards?: Array<{ id?: string; cap?: string }> };
     };
 
     const name = String(body.name || "").trim();
@@ -64,9 +67,17 @@ export async function POST(request: NextRequest) {
     }
 
     // Template campaigns carry a marker in the template field so the processor
-    // sends the approved template instead of rendering free-form spintax.
+    // sends the approved template instead of rendering free-form spintax. A
+    // carousel also stashes its campaign-level body vars + cards in the marker.
+    const carousel =
+      body.carousel && Array.isArray(body.carousel.cards) && body.carousel.cards.length
+        ? {
+            body: (body.carousel.body || []).map((v) => String(v ?? "")),
+            cards: body.carousel.cards.map((c) => ({ id: String(c.id || ""), cap: String(c.cap || "") })),
+          }
+        : null;
     const templateField = isTemplate
-      ? `@@TPL@@${JSON.stringify({ name: templateName, lang: body.templateLang || "ar" })}`
+      ? `@@TPL@@${JSON.stringify({ name: templateName, lang: body.templateLang || "ar", ...(carousel ? { carousel } : {}) })}`
       : template;
 
     const { campaign, error } = await createCampaign({

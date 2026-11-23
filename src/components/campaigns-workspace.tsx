@@ -1,23 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import {
-  BadgeCheck,
-  Calculator,
-  Eye,
-  Loader2,
-  Megaphone,
-  RefreshCw,
-  Send,
-  Sparkles,
-  Users2,
-} from "lucide-react";
+/**
+ * WhatsApp Campaigns page (owner's manager dashboard, Hoda's and Nessren's MegaChat, the
+ * moderation page, /dashboard/crm/campaigns). Two views:
+ *  - "follow": every campaign and what it actually did (campaign-monitor.tsx), refreshed
+ *    every 10–15 s while the page is open;
+ *  - "new": the launcher (campaign-composer.tsx), same sending logic as before.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CheckCheck, Megaphone, MessageCircleReply, Plus, Radio, RefreshCw, Send } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import type { CampaignStats, CampaignStatsResponse, CampaignStatsTotals } from "@/lib/campaign-stats";
+import { CW_CSS, fmtAgo, fmtNum, fmtPct } from "@/components/campaign-ui";
+import { CampaignMonitor, MONITOR_CSS } from "@/components/campaign-monitor";
+import { CampaignComposer, COMPOSER_CSS, type TemplateInfo } from "@/components/campaign-composer";
 
-// Campaigns run on the official product numbers only (KSA). Sanad (charity) is excluded.
-type Brand = "birdie" | "melsya";
+const PAGE_CSS = `
+.cw .cw-hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px}
+.cw .cw-hero-icon{width:46px;height:46px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:var(--cw-accent-soft);color:var(--cw-accent);flex:none}
+.cw .cw-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.cw .cw-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cw .cw-kpi{padding:16px 18px}
+.cw .cw-kpi-label{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--cw-text-2)}
+.cw .cw-kpi-value{margin-top:8px;font-size:28px;font-weight:700;line-height:1.1}
+.cw .cw-kpi-sub{margin-top:4px;font-size:12px;font-weight:600;color:var(--cw-muted)}
+`;
 
-type Campaign = {
+type LegacyCampaign = {
   id: string;
   name: string;
   brand: string | null;
@@ -27,43 +36,93 @@ type Campaign = {
   failed: number;
   skipped: number;
   created_at?: string;
+  created_by?: string | null;
 };
 
-const brandLabel: Record<string, string> = { birdie: "🇸🇦 Birdie", melsya: "🇸🇦 Melsya", sanad: "🇪🇬 Sanad", uae: "🇦🇪 UAE" };
-
-type Estimate = {
-  total: number; newCount: number; existingCount: number;
-  rateUsd: number; market: string; costUsd: number; costEgp: number; costSar: number;
-};
+/** If the stats endpoint can't answer, the plain campaign list still shows progress. */
+function fromLegacy(c: LegacyCampaign): CampaignStats {
+  const pending = Math.max(0, c.total - c.sent - c.failed);
+  return {
+    id: c.id,
+    name: c.name,
+    brand: c.brand,
+    status: c.status,
+    createdBy: c.created_by || null,
+    createdByName: null,
+    createdAt: c.created_at || null,
+    updatedAt: null,
+    kind: "text",
+    templateName: null,
+    message: null,
+    carousel: null,
+    audience: c.total + c.skipped,
+    coldFiltered: c.skipped,
+    counts: { pending, sent: c.sent, failed: c.failed, skipped: 0 },
+    delivery: { sent: 0, delivered: 0, read: 0, failed: 0, unknown: c.sent },
+    replied: 0,
+    replyWindowHours: 72,
+    startedAt: null,
+    lastActivityAt: null,
+    finishedAt: null,
+    lastHour: 0,
+    etaAt: null,
+    hourly: [],
+    bucketHours: 1,
+    errors: [],
+    recent: [],
+    alert: null,
+    computedAt: new Date().toISOString(),
+    partial: "legacy",
+  };
+}
 
 export function CampaignsWorkspace() {
   const { language } = useLanguage();
   const isAr = language === "ar";
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const t = useCallback((ar: string, en: string) => (isAr ? ar : en), [isAr]);
 
-  const [name, setName] = useState("");
-  const [brand, setBrand] = useState<Brand>("birdie");
-  const [strategy, setStrategy] = useState<"session_first" | "template_all">("session_first");
-  const [estimate, setEstimate] = useState<Estimate | null>(null);
-  const [estimating, setEstimating] = useState(false);
-  const [template, setTemplate] = useState("{مرحباً|أهلاً|السلام عليكم} {{name}} 👋 {معاك|بكلمك من} فريق المبيعات.");
-  const [recipientsText, setRecipientsText] = useState("");
-  const [preview, setPreview] = useState<{ totalVariations: number; samples: string[] } | null>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const [launching, setLaunching] = useState(false);
-  const [result, setResult] = useState<{ accepted: number; skipped: number } | null>(null);
-  const [error, setError] = useState("");
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  // Official template mode — business-initiated, can reach brand-new numbers.
-  const [sendMode, setSendMode] = useState<"text" | "template">("text");
-  const [templates, setTemplates] = useState<
-    Array<{ name: string; language: string; varCount: number; bodyText: string; category: string }>
-  >([]);
-  const [templateName, setTemplateName] = useState("");
-  const [templateLang, setTemplateLang] = useState("ar");
+  const [view, setView] = useState<"follow" | "new">("follow");
+  const [campaigns, setCampaigns] = useState<CampaignStats[]>([]);
+  const [totals, setTotals] = useState<CampaignStatsTotals | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [canControl, setCanControl] = useState(true);
+  const inflight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inflight.current) return;
+    inflight.current = true;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/whatsapp/campaign/stats", { cache: "no-store" });
+      const j = (await res.json().catch(() => null)) as CampaignStatsResponse | null;
+      if (res.ok && j?.ok) {
+        setCampaigns(j.campaigns);
+        setTotals(j.totals);
+        setFailed(false);
+      } else {
+        const legacy = await fetch("/api/whatsapp/campaign", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+        if (legacy?.ok) {
+          setCampaigns((legacy.campaigns || []).map(fromLegacy));
+          setTotals(null);
+          setFailed(false);
+        } else setFailed(true);
+      }
+      setFetchedAt(Date.now());
+    } catch {
+      setFailed(true);
+    } finally {
+      inflight.current = false;
+      setLoading(false);
+      setLoaded(true);
+    }
+  }, []);
 
   const loadTemplates = useCallback(async () => {
     setLoadingTemplates(true);
@@ -78,400 +137,194 @@ export function CampaignsWorkspace() {
     }
   }, []);
 
-  const selectedTemplate = templates.find((x) => `${x.name}::${x.language}` === `${templateName}::${templateLang}`);
+  useEffect(() => {
+    void load();
+    void loadTemplates();
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((s) => {
+        if (!s?.authenticated) return;
+        const role = String(s.role || s.r || "").toLowerCase();
+        const ar = String(s.agentRole || s.ar || "").toLowerCase();
+        const u = String(s.username || "").toLowerCase();
+        // The server decides; this only hides buttons that would be refused.
+        if (role || ar) setCanControl(role === "admin" || role === "manager" || ar === "manager" || ar === "supervisor" || u === "m_44077");
+      })
+      .catch(() => {});
+  }, [load, loadTemplates]);
 
-  const recipientCount = recipientsText
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean).length;
+  const anyRunning = campaigns.some((c) => c.status === "running");
+  useEffect(() => {
+    let timer: number | undefined;
+    const schedule = () => {
+      const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+      const ms = hidden ? 60_000 : anyRunning ? 10_000 : 15_000;
+      timer = window.setTimeout(async () => {
+        await load();
+        schedule();
+      }, ms);
+    };
+    schedule();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [load, anyRunning]);
 
-  const loadCampaigns = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Keep a selection: the one picked (remembered in this browser), else a running campaign,
+  // else the newest. A #cw-new link opens straight on the launcher.
+  useEffect(() => {
     try {
-      const res = await fetch("/api/whatsapp/campaign");
-      const json = await res.json();
-      if (json.ok) setCampaigns(json.campaigns || []);
+      const saved = localStorage.getItem("cw_selected");
+      if (saved) setSelectedId(saved);
     } catch {
-      /* ignore */
-    } finally {
-      setLoading(false);
+      /* storage unavailable: no remembered selection */
+    }
+    if (typeof window !== "undefined" && window.location.hash === "#cw-new") setView("new");
+  }, []);
+  useEffect(() => {
+    if (!campaigns.length) return;
+    if (selectedId && campaigns.some((c) => c.id === selectedId)) return;
+    setSelectedId((campaigns.find((c) => c.status === "running") || campaigns[0]).id);
+  }, [campaigns, selectedId]);
+  const select = useCallback((id: string) => {
+    setSelectedId(id);
+    try {
+      localStorage.setItem("cw_selected", id);
+    } catch {
+      /* storage unavailable: selection just isn't remembered */
     }
   }, []);
 
-  useEffect(() => {
-    loadCampaigns();
-    const timer = window.setInterval(loadCampaigns, 15000);
-    return () => window.clearInterval(timer);
-  }, [loadCampaigns]);
-
-  // Live cost estimate at Meta's per-market rate (debounced) whenever the audience,
-  // line, or strategy changes.
-  useEffect(() => {
-    const phones = recipientsText
-      .split("\n")
-      .map((l) => l.split(/[,\t]/)[0].trim())
-      .filter(Boolean);
-    if (!phones.length) {
-      setEstimate(null);
-      return;
-    }
-    const handle = window.setTimeout(() => {
-      setEstimating(true);
-      fetch("/api/whatsapp/campaign/estimate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand, recipients: phones, strategy }),
-      })
-        .then((r) => r.json())
-        .then((j) => { if (j.ok) setEstimate(j); })
-        .catch(() => {})
-        .finally(() => setEstimating(false));
-    }, 600);
-    return () => window.clearTimeout(handle);
-  }, [recipientsText, brand, strategy]);
-
-  async function doPreview() {
-    setPreviewing(true);
-    try {
-      const res = await fetch("/api/whatsapp/campaign/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ template, variables: { name: isAr ? "أحمد" : "Ahmed" }, count: 4 }),
-      });
-      const json = await res.json();
-      if (json.ok) setPreview({ totalVariations: json.totalVariations, samples: json.samples });
-    } finally {
-      setPreviewing(false);
-    }
-  }
-
-  function parseRecipients() {
-    return recipientsText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [phone, ...rest] = line.split(/[,\t]/).map((s) => s.trim());
-        const nm = rest.join(" ");
-        return { phone, variables: nm ? { name: nm } : {} };
-      });
-  }
-
-  async function launch() {
-    setError("");
-    setResult(null);
-    if (!name.trim()) return setError(t("اكتب اسم الحملة", "Enter a campaign name"));
-    if (sendMode === "template" && !templateName) return setError(t("اختر قالب معتمد", "Choose an approved template"));
-    const recipients = parseRecipients();
-    if (!recipients.length) return setError(t("أضف أرقام", "Add recipients"));
-
-    setLaunching(true);
-    try {
-      const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
-      const payload =
-        sendMode === "template"
-          ? { name: name.trim(), brand, createdBy: username, recipients, templateName, templateLang, strategy }
-          : { name: name.trim(), brand, template, createdBy: username, recipients, strategy };
-      const res = await fetch("/api/whatsapp/campaign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        setError(json.error || t("فشل إنشاء الحملة", "Failed to create campaign"));
-        return;
-      }
-      setResult({ accepted: json.accepted, skipped: json.skippedColdNumbers });
-      setName("");
-      setRecipientsText("");
-      await loadCampaigns();
-    } finally {
-      setLaunching(false);
-    }
-  }
+  const templateBodies = useMemo(() => Object.fromEntries(templates.map((x) => [x.name, x.bodyText])), [templates]);
+  const sums = useMemo(() => {
+    if (totals) return totals;
+    return campaigns.reduce(
+      (a, c) => ({
+        running: a.running + (c.status === "running" ? 1 : 0),
+        sent: a.sent + c.counts.sent,
+        reached: a.reached + c.delivery.delivered + c.delivery.read,
+        read: a.read + c.delivery.read,
+        replied: a.replied + c.replied,
+      }),
+      { running: 0, sent: 0, reached: 0, read: 0, replied: 0 },
+    );
+  }, [totals, campaigns]);
 
   return (
-    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
-      <section className="rounded-3xl border border-violet-200 bg-violet-50/80 p-6 shadow-[0_22px_60px_rgba(15,23,42,0.09)]">
-        <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-100 px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-violet-900">
-          <Sparkles className="h-3.5 w-3.5" />
-          CAMPAIGNS
-        </p>
-        <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">
-          {t("حملات الواتساب", "WhatsApp Campaigns")}
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm font-semibold leading-7 text-slate-700">
-          {t(
-            "إرسال مجدول بحدود آمنة ضد البلوك — يفلتر الأرقام الباردة تلقائياً، ينوّع النصوص، ويمشي بتأخير عشوائي. الحملة تكمّل حتى لو قفلت الصفحة.",
-            "Paced, anti-ban sending — auto-filters cold numbers, varies text, random delays. Keeps running even if you close the tab.",
-          )}
-        </p>
+    <div className="cw" dir={isAr ? "rtl" : "ltr"} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <style>{CW_CSS + PAGE_CSS + MONITOR_CSS + COMPOSER_CSS}</style>
+
+      <section className="cw-card cw-hero">
+        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+          <span className="cw-hero-icon"><Megaphone size={22} /></span>
+          <div style={{ minWidth: 0 }}>
+            <div role="heading" aria-level={1} className="cw-h1">{t("حملات الواتساب", "WhatsApp campaigns")}</div>
+            <div className="cw-sub" style={{ marginTop: 2 }}>
+              {t(
+                "إرسال متدرّج وآمن من البلوك، بيكمّل حتى لو قفلت الصفحة، وكل حاجة بتحصل في الحملة ظاهرة هنا.",
+                "Paced, ban-safe sending that keeps going when you close the page, with everything each campaign does shown here.",
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="cw-seg" role="tablist">
+          <button type="button" role="tab" aria-pressed={view === "follow"} aria-selected={view === "follow"} onClick={() => setView("follow")}>
+            <Radio size={15} />
+            {t("متابعة الحملات", "Campaigns")}
+            {campaigns.length ? <span className="cw-chip" style={{ height: 20, padding: "0 7px" }}>{campaigns.length}</span> : null}
+          </button>
+          <button type="button" role="tab" aria-pressed={view === "new"} aria-selected={view === "new"} onClick={() => setView("new")}>
+            <Plus size={15} />
+            {t("حملة جديدة", "New campaign")}
+          </button>
+        </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
-        {/* Create */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-black text-slate-900">
-            <Megaphone className="h-5 w-5 text-violet-600" />
-            {t("حملة جديدة", "New campaign")}
-          </h2>
-
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("اسم الحملة", "Name")}</span>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("الرقم/الخط", "Line")}</span>
-                <select
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value as Brand)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                >
-                  <option value="birdie">🇸🇦 Birdie</option>
-                  <option value="melsya">🇸🇦 Melsya</option>
-                </select>
-              </label>
-            </div>
-
-            {/* Send mode: free-form text (opted-in only) vs official approved template */}
-            <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setSendMode("text")}
-                className={`flex-1 rounded-lg py-2 text-xs font-black transition ${sendMode === "text" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-              >
-                {t("رسالة عادية", "Free text")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setSendMode("template"); if (!templates.length) void loadTemplates(); }}
-                className={`flex-1 rounded-lg py-2 text-xs font-black transition ${sendMode === "template" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-              >
-                {t("قالب رسمي معتمد", "Approved template")}
-              </button>
-            </div>
-
-            {sendMode === "text" ? (
-              <>
-                <label className="block">
-                  <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
-                    {t("القالب (نوّع بـ {أهلاً|مرحباً} ومتغير {{name}})", "Template (spintax {a|b} + {{name}})")}
-                    <button onClick={doPreview} disabled={previewing} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
-                      {previewing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
-                      {t("معاينة", "Preview")}
-                    </button>
-                  </span>
-                  <textarea
-                    value={template}
-                    onChange={(e) => setTemplate(e.target.value)}
-                    rows={3}
-                    dir="auto"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                  />
-                </label>
-                {preview && (
-                  <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
-                    <p className="mb-2 text-xs font-bold text-violet-700">
-                      {t(`عدد النسخ الممكنة: ${preview.totalVariations} — عيّنات:`, `${preview.totalVariations} variations — samples:`)}
-                    </p>
-                    <ul className="space-y-1">
-                      {preview.samples.map((s, i) => (
-                        <li key={i} dir="auto" className="rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-700">{s}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="space-y-3">
-                <label className="block">
-                  <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
-                    {t("القالب المعتمد", "Approved template")}
-                    <button type="button" onClick={() => void loadTemplates()} className="inline-flex items-center gap-1 text-violet-600 hover:text-violet-800">
-                      {loadingTemplates ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                      {t("تحديث", "Refresh")}
-                    </button>
-                  </span>
-                  <select
-                    value={`${templateName}::${templateLang}`}
-                    onChange={(e) => { const [n, l] = e.target.value.split("::"); setTemplateName(n); setTemplateLang(l || "ar"); }}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-                  >
-                    <option value="::">{t("— اختر قالب —", "— choose a template —")}</option>
-                    {templates.map((tpl) => (
-                      <option key={`${tpl.name}::${tpl.language}`} value={`${tpl.name}::${tpl.language}`}>
-                        {tpl.name} ({tpl.language}) · {tpl.category}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!templates.length && !loadingTemplates && (
-                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
-                    {t("مفيش قوالب معتمدة — وصّل الواتساب الرسمي واعتمد قالب من Meta الأول.", "No approved templates — connect the official API and approve a template in Meta first.")}
-                  </p>
-                )}
-                {selectedTemplate && (
-                  <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-3">
-                    <p dir="auto" className="text-xs font-medium text-slate-700">{selectedTemplate.bodyText}</p>
-                    <p className="mt-2 text-[11px] font-bold text-violet-700">
-                      {t(`متغيرات القالب: ${selectedTemplate.varCount} — أول متغير بياخد الاسم من الأرقام.`, `${selectedTemplate.varCount} variable(s) — the first uses the recipient name.`)}
-                    </p>
-                  </div>
-                )}
-                <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                  {t("✅ القالب المعتمد ينفع لأرقام جديدة (مش بيتفلتر) — الطريقة الرسمية الآمنة.", "✅ Approved templates can reach brand-new numbers (no cold filter) — the official, safe way.")}
-                </p>
+      {view === "follow" ? (
+        <>
+          <div className="cw-kpis">
+            <div className="cw-card cw-kpi">
+              <div className="cw-kpi-label">
+                <span className={`cw-dot ${sums.running ? "cw-pulse" : ""}`} style={{ color: sums.running ? "var(--cw-live)" : "var(--cw-muted)" }} aria-hidden />
+                {t("شغالة دلوقتي", "Running now")}
               </div>
-            )}
-
-            <label className="block">
-              <span className="mb-1.5 flex items-center justify-between text-xs font-black uppercase tracking-wide text-slate-500">
-                {t("الأرقام (رقم في كل سطر · اختياري: رقم,الاسم)", "Recipients (one per line · optional: phone,name)")}
-                <span className="text-slate-400">{recipientCount}</span>
-              </span>
-              <textarea
-                value={recipientsText}
-                onChange={(e) => setRecipientsText(e.target.value)}
-                rows={6}
-                dir="ltr"
-                placeholder={"201000000000,أحمد\n201111111111"}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm text-slate-800 outline-none focus:border-violet-300 focus:bg-white"
-              />
-            </label>
-
-            {/* Strategy */}
-            <div>
-              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-slate-500">{t("استراتيجية الإرسال", "Sending strategy")}</span>
-              <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => setStrategy("session_first")}
-                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "session_first" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-                >
-                  {t("الأرخص — القدامى مجانًا", "Cheapest — warm free")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStrategy("template_all")}
-                  className={`flex-1 rounded-lg px-2 py-2 text-[11px] font-black transition ${strategy === "template_all" ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}
-                >
-                  {t("قالب للكل — أوسع وصول", "Template all — max reach")}
-                </button>
-              </div>
+              <div className="cw-kpi-value">{loaded ? fmtNum(sums.running) : "—"}</div>
+              <div className="cw-kpi-sub">{t(`من ${fmtNum(campaigns.length)} حملة`, `of ${fmtNum(campaigns.length)} campaigns`)}</div>
             </div>
-
-            {/* Live cost estimate (Meta rate for today) */}
-            <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-violet-700">
-                  <Calculator className="h-4 w-4" />{t("تكلفة الحملة التقديرية", "Estimated campaign cost")}
-                </span>
-                {estimating && <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-500" />}
-              </div>
-              {estimate ? (
-                <>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-xl bg-white p-2 shadow-sm">
-                      <p className="text-lg font-black text-slate-900">${estimate.costUsd.toLocaleString()}</p>
-                      <p className="text-[10px] font-bold text-slate-400">USD</p>
-                    </div>
-                    <div className="rounded-xl bg-white p-2 shadow-sm">
-                      <p className="text-lg font-black text-slate-900">{estimate.costEgp.toLocaleString()}</p>
-                      <p className="text-[10px] font-bold text-slate-400">{t("ج.م", "EGP")}</p>
-                    </div>
-                    <div className="rounded-xl bg-white p-2 shadow-sm">
-                      <p className="text-lg font-black text-slate-900">{estimate.costSar.toLocaleString()}</p>
-                      <p className="text-[10px] font-bold text-slate-400">{t("ر.س", "SAR")}</p>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold">
-                    <span className="text-slate-600">{t("الإجمالي", "Total")}: {estimate.total}</span>
-                    <span className="text-emerald-600">{t("قدامى (مجاني)", "Warm (free)")}: {estimate.existingCount}</span>
-                    <span className="text-violet-600">{t("جدد (مدفوع)", "New (billed)")}: {estimate.newCount}</span>
-                    <span className="ms-auto text-slate-400">{t(`سعر ميتا/رسالة: $${estimate.rateUsd} (${estimate.market})`, `Meta/msg: $${estimate.rateUsd} (${estimate.market})`)}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="text-xs font-semibold text-slate-400">{t("أضف أرقام لحساب التكلفة تلقائيًا قبل الإطلاق.", "Add recipients to auto-calculate the cost before launch.")}</p>
-              )}
-              <p className="mt-2 text-[10px] font-medium text-slate-400">
-                {t("سعر الصرف يتحدّث يوميًا. القدامى (راسلوك خلال ٢٤ ساعة) رسالتهم مجانية على ميتا؛ الجدد بتكلفة قالب تسويقي.", "FX updates daily. Warm recipients (messaged you within 24h) are free on Meta; new numbers cost a marketing template.")}
-              </p>
+            <div className="cw-card cw-kpi">
+              <div className="cw-kpi-label"><Send size={14} />{t("رسايل اتبعتت", "Messages sent")}</div>
+              <div className="cw-kpi-value">{loaded ? fmtNum(sums.sent) : "—"}</div>
+              <div className="cw-kpi-sub">{t(`وصل منها ${fmtNum(sums.reached)}`, `${fmtNum(sums.reached)} delivered`)}</div>
             </div>
-
-            {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
-            {result && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-bold text-emerald-800">
-                <p className="flex items-center gap-2"><BadgeCheck className="h-4 w-4" />{t(`اتقبلت ${result.accepted} — اتفلتر ${result.skipped} رقم بارد`, `${result.accepted} accepted — ${result.skipped} cold skipped`)}</p>
-              </div>
-            )}
-
-            <button
-              onClick={launch}
-              disabled={launching}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50"
-            >
-              {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {t("إطلاق الحملة", "Launch campaign")}
-            </button>
-            <p className="text-xs font-medium text-slate-400">
-              {t("الأرقام اللي مكلمتناش هتتفلتر تلقائياً (حماية من البلوك). الإرسال بيمشي بالتدريج.", "Cold numbers are auto-filtered. Sending is paced automatically.")}
-            </p>
+            <div className="cw-card cw-kpi">
+              <div className="cw-kpi-label"><CheckCheck size={14} style={{ color: "#1f7ae0" }} />{t("اتقرت", "Read")}</div>
+              <div className="cw-kpi-value">{loaded ? fmtNum(sums.read) : "—"}</div>
+              <div className="cw-kpi-sub">{t(`${fmtPct(sums.read, sums.sent)} من اللي اتبعتت`, `${fmtPct(sums.read, sums.sent)} of sent`)}</div>
+            </div>
+            <div className="cw-card cw-kpi">
+              <div className="cw-kpi-label"><MessageCircleReply size={14} />{t("ردود العملاء", "Customer replies")}</div>
+              <div className="cw-kpi-value">{loaded ? fmtNum(sums.replied) : "—"}</div>
+              <div className="cw-kpi-sub">{t(`${fmtPct(sums.replied, sums.sent)} ردّوا خلال 72 ساعة`, `${fmtPct(sums.replied, sums.sent)} replied within 72 h`)}</div>
+            </div>
           </div>
-        </section>
 
-        {/* List */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
-              <Users2 className="h-5 w-5 text-violet-600" />
-              {t("الحملات", "Campaigns")}
-            </h2>
-            <button onClick={loadCampaigns} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100">
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: -4 }}>
+            <div className="cw-cap">
+              {failed
+                ? t("ماقدرناش نحدّث دلوقتي، وهنحاول تاني لوحدنا.", "Couldn't refresh right now; retrying on its own.")
+                : fetchedAt
+                  ? t(`اتحدّثت ${fmtAgo(t, new Date(fetchedAt).toISOString(), now)} · بتتحدّث لوحدها`, `Updated ${fmtAgo(t, new Date(fetchedAt).toISOString(), now)} · refreshes on its own`)
+                  : t("بنجيب الحملات…", "Loading campaigns…")}
+            </div>
+            <button type="button" className="cw-icon-btn" title={t("تحديث", "Refresh")} onClick={() => void load()}>
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
             </button>
           </div>
 
-          {campaigns.length === 0 ? (
-            <p className="py-10 text-center text-sm font-semibold text-slate-400">{t("لا توجد حملات بعد", "No campaigns yet")}</p>
+          {!loaded ? (
+            <div className="cw-monitor">
+              <div className="cw-list">{[0, 1, 2].map((i) => <div key={i} className="cw-skel" style={{ height: 118 }} />)}</div>
+              <div className="cw-skel" style={{ height: 420 }} />
+            </div>
           ) : (
-            <div className="space-y-3">
-              {campaigns.map((c) => {
-                const done = c.sent + c.failed + c.skipped;
-                const pct = c.total ? Math.round((done / c.total) * 100) : 100;
-                return (
-                  <div key={c.id} className="rounded-xl border border-slate-100 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-sm font-black text-slate-800">{c.name}</p>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${c.status === "running" ? "bg-amber-50 text-amber-700" : c.status === "done" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                        {c.status}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] font-semibold text-slate-400">{brandLabel[c.brand || ""] || c.brand}</p>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full rounded-full bg-violet-500 transition-all" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="mt-1.5 flex gap-3 text-[11px] font-bold">
-                      <span className="text-emerald-600">✓ {c.sent}</span>
-                      <span className="text-slate-400">⏳ {Math.max(0, c.total - done)}</span>
-                      {c.failed > 0 && <span className="text-rose-500">✕ {c.failed}</span>}
-                      {c.skipped > 0 && <span className="text-amber-500">⤳ {c.skipped}</span>}
-                      <span className="ms-auto text-slate-400">{done}/{c.total}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <CampaignMonitor
+              t={t}
+              isAr={isAr}
+              campaigns={campaigns}
+              selectedId={selectedId}
+              onSelect={select}
+              onNew={() => setView("new")}
+              now={now}
+              canControl={canControl}
+              onChanged={() => void load()}
+              templateBodies={templateBodies}
+            />
           )}
-        </section>
-      </div>
+        </>
+      ) : (
+        <CampaignComposer
+          t={t}
+          isAr={isAr}
+          templates={templates}
+          loadingTemplates={loadingTemplates}
+          reloadTemplates={() => void loadTemplates()}
+          onLaunched={(id) => {
+            if (id) setSelectedId(id);
+            void load();
+            window.setTimeout(() => setView("follow"), 1200);
+          }}
+        />
+      )}
     </div>
   );
 }

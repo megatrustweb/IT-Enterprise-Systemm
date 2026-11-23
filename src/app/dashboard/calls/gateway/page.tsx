@@ -25,6 +25,11 @@ type Row = {
   disposition: string | null;
   device: string;
   extension: string | null;
+  /** Every extension an inbound call was offered to, comma separated. */
+  rang: string | null;
+  /** True only when a PERSON answered. The device's own disposition says
+   *  ANSWERED when the IVR picked up, so it cannot carry this. */
+  answered: boolean | null;
 };
 
 /**
@@ -32,6 +37,11 @@ type Row = {
  * the answered inbound traffic between them, and looking at "just those two" is
  * the question that gets asked, so it is a button rather than something to type
  * twice.
+ *
+ * It is also where the page STARTS. Opening on all 792 rows meant the first
+ * thing anyone did was click the same chip, and the rows from other extensions
+ * on screen in the meantime read as if the filter had failed. The chip still
+ * toggles off for the rare case where the whole line is the question.
  */
 const QUICK_EXTENSIONS = ["120", "10001000"];
 
@@ -53,7 +63,7 @@ export default function GatewayCallLogPage() {
   const [result, setResult] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [extension, setExtension] = useState("");
+  const [extension, setExtension] = useState(QUICK_EXTENSIONS.join(","));
   const [exporting, setExporting] = useState(false);
 
   const query = useCallback(
@@ -106,7 +116,10 @@ export default function GatewayCallLogPage() {
     setResult("");
     setFrom("");
     setTo("");
-    setExtension("");
+    // Back to the two extensions, not to every row on the line. "Clear" here
+    // means "undo what I searched for", and the page's answer has always been
+    // those two; emptying this would quietly widen the list instead.
+    setExtension(QUICK_EXTENSIONS.join(","));
   }
 
   /**
@@ -135,7 +148,10 @@ export default function GatewayCallLogPage() {
         farEnd(x),
         x.direction === "inbound" ? t("وارد", "Inbound") : t("صادر", "Outbound"),
         x.port || "",
-        x.extension || "",
+        // Who it belongs to, and — when nobody took it — who let it ring. The
+        // export is what gets argued over in a meeting, so a missed call must
+        // carry its name there too, not just on screen.
+        x.extension || (x.rang ? x.rang + " " + t("لم يُرد", "no answer") : ""),
         String(x.duration),
         String(x.billsec),
         dispositionLabel(x.disposition, isAr),
@@ -332,6 +348,18 @@ export default function GatewayCallLogPage() {
                     {x.extension ? (
                       <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                         {x.extension}
+                      </span>
+                    ) : x.rang ? (
+                      // It rang these people and none of them picked up. Shown
+                      // in amber rather than left blank: an empty cell reads as
+                      // "we don't know", and this is the opposite — we know
+                      // exactly who let it ring.
+                      <span
+                        className="rounded-md bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-700"
+                        title={t("رنّ ولم يُرد", "Rang, not answered")}
+                      >
+                        {x.rang}
+                        <span className="ms-1 font-sans">{t("لم يُرد", "no answer")}</span>
                       </span>
                     ) : (
                       <span className="text-slate-300">—</span>

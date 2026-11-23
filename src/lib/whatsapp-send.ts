@@ -26,7 +26,7 @@ import {
   mediaTypeForMime,
   type CloudSendResult,
 } from "@/lib/whatsapp-cloud";
-import { resolveCloudSendNumber } from "@/lib/whatsapp-cloud-numbers-db";
+import { resolveCloudSendNumber, hasCloudNumberForBrand } from "@/lib/whatsapp-cloud-numbers-db";
 
 export type WhatsAppProvider = "cloud" | "evolution";
 
@@ -41,7 +41,14 @@ export type WhatsAppProvider = "cloud" | "evolution";
 export function providerForBrand(brand?: string | null): WhatsAppProvider {
   if (!isCloudConfigured()) return "evolution"; // no official API yet → all unofficial
   const b = String(brand || "").toLowerCase();
-  if (b === "birdie_support") return "evolution"; // the support line is always Evolution
+  // The support line used to be pinned to Evolution, because that is where it
+  // lived. It is not a property of support that it must be unofficial — it was
+  // just the only option at the time, and the line has been dead since 29 August
+  // precisely because that session could not be revived. When a Cloud number is
+  // configured for support, use it; otherwise nothing changes.
+  if (b === "birdie_support") {
+    return hasCloudNumberForBrand("birdie_support") ? "cloud" : "evolution";
+  }
   const cloudBrands = (process.env.WHATSAPP_CLOUD_BRANDS || "birdie,melsya,uae")
     .split(",")
     .map((s) => s.trim().toLowerCase())

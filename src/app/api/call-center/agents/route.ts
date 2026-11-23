@@ -47,6 +47,85 @@ const BRAND_TO_REGION: Record<AgentBrand, AgentRegion> = {
   uae: "uae",
 };
 
+/**
+ * This route's error shape ({ ok: false, message }) plus a stable code and each
+ * language on its own. `message` carries both languages because the old pages print
+ * it as it is.
+ */
+function refuse(status: number, code: string, messageAr: string, messageEn: string) {
+  return NextResponse.json(
+    { ok: false, error: code, message: `${messageAr} / ${messageEn}`, messageAr, messageEn },
+    { status },
+  );
+}
+
+type AgentWriter = { ok: true; owner: boolean } | { ok: false; response: NextResponse };
+
+/**
+ * Who may create agents (POST) or move one to another line (the brand-only PATCH).
+ *
+ * Neither used to read the session, so any signed-in session — an agent, even a
+ * read-only monitor — could mint a manager login, overwrite an existing agent's row
+ * (demote a manager, re-activate a suspended agent) or bind any extension.
+ *
+ * The env owner (r === "admin") keeps the old behaviour. Anyone else must be, on
+ * their LIVE call_center_agents row, active and a manager or supervisor. The row is
+ * read with the service-role key on every call; the cookie's role claim is frozen at
+ * sign-in for 30 days and is never trusted here.
+ *
+ * The moderation forwarder (app/api/moderation/agents) applies the same rule before
+ * it calls POST here with the caller's cookie; keep the two in step.
+ */
+async function authorizeAgentWriter(request: NextRequest): Promise<AgentWriter> {
+  const session = readSession(request);
+  if (!session) {
+    return {
+      ok: false,
+      response: refuse(401, "not_signed_in", "لازم تسجّل دخول الأول.", "Please sign in first."),
+    };
+  }
+  if (session.r === "admin") return { ok: true, owner: true };
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return {
+      ok: false,
+      response: refuse(500, "not_configured", "قاعدة البيانات مش متظبطة على السيرفر.", "Supabase is not configured on the server."),
+    };
+  }
+  const { data, error } = await supabase
+    .from("call_center_agents")
+    .select("role, status")
+    .eq("username", normalizeAgentUsername(session.u))
+    .maybeSingle();
+  if (error) {
+    return {
+      ok: false,
+      response: refuse(
+        502,
+        "permission_check_failed",
+        "تعذّر التأكد من صلاحيتك دلوقتي. حاول تاني بعد شوية.",
+        "Could not check your permission right now. Please try again shortly.",
+      ),
+    };
+  }
+  const row = data as { role?: string | null; status?: string | null } | null;
+  const role = String(row?.role || "").toLowerCase();
+  const status = String(row?.status || "").toLowerCase();
+  if (!row || status !== "active" || (role !== "manager" && role !== "supervisor")) {
+    return {
+      ok: false,
+      response: refuse(
+        403,
+        "not_allowed",
+        "الصلاحية دي للمدير أو المشرف بحساب مفعّل بس.",
+        "Only an active manager or supervisor can do this.",
+      ),
+    };
+  }
+  return { ok: true, owner: false };
+}
+
 /** GET /api/call-center/agents — list agents (optionally ?brand= & ?activeOnly=1). */
 export async function GET(request: NextRequest) {
   try {
@@ -145,6 +224,42 @@ export async function PATCH(request: NextRequest) {
     // Move the agent to a different product line (brand). This also updates region +
     // allowed paths so their WhatsApp number and call routing follow the new line.
     if (body.brand) {
+      // The owner, or a live active manager/supervisor (see authorizeAgentWriter) —
+      // who may not move a manager or a monitor account.
+      const writer = await authorizeAgentWriter(request);
+      if (writer.ok === false) return writer.response;
+      if (writer.owner === false) {
+        const supabase = getSupabaseAdmin();
+        if (!supabase) {
+          return refuse(500, "not_configured", "قاعدة البيانات مش متظبطة على السيرفر.", "Supabase is not configured on the server.");
+        }
+        const { data: target, error: targetError } = await supabase
+          .from("call_center_agents")
+          .select("role, team")
+          .eq("username", username)
+          .maybeSingle();
+        if (targetError) {
+          return refuse(
+            502,
+            "agent_check_failed",
+            "تعذّر التأكد من الأيجنت دلوقتي. حاول تاني بعد شوية.",
+            "Could not check the agent right now. Please try again shortly.",
+          );
+        }
+        const targetRow = target as { role?: string | null; team?: string | null } | null;
+        if (
+          String(targetRow?.role || "").toLowerCase() === "manager" ||
+          String(targetRow?.team || "").toLowerCase() === "campaign_monitor"
+        ) {
+          return refuse(
+            403,
+            "protected_agent",
+            "مينفعش تغيّر خط حساب مدير أو حساب مونيتور.",
+            "You cannot change the line of a manager or monitor account.",
+          );
+        }
+      }
+
       const valid: AgentBrand[] = ["sanad", "birdie", "melsya", "uae"];
       if (!valid.includes(body.brand)) {
         return NextResponse.json({ ok: false, message: "invalid brand" }, { status: 400 });
@@ -174,9 +289,17 @@ export async function PATCH(request: NextRequest) {
  * - login (employees row) is created/reused with the fixed default password.
  * - the agent is registered in call_center_agents so it appears in the inbox.
  * Returns the credentials to hand over.
+ *
+ * Who: the env owner as before; otherwise a live active manager or supervisor (see
+ * authorizeAgentWriter), who creates role "agent" only and only for a username that
+ * has no agent row yet (409 otherwise; this never overwrites an existing agent).
  */
 export async function POST(request: NextRequest) {
   try {
+    const writer = await authorizeAgentWriter(request);
+    if (writer.ok === false) return writer.response;
+    const owner = writer.owner;
+
     const body = (await request.json()) as {
       full_name?: string;
       email?: string;
@@ -202,7 +325,8 @@ export async function POST(request: NextRequest) {
       body.team === "moderation" || body.team === "birdie_support" ? body.team : "call_center";
     const region = body.region || (brand ? BRAND_TO_REGION[brand] : undefined);
     const sipExtension = String(body.sip_extension || "").trim();
-    const role: AgentRole = body.role || "agent";
+    // A manager or supervisor creates agents only, whatever the body asks for.
+    const role: AgentRole = owner ? body.role || "agent" : "agent";
 
     if (!fullName) {
       return NextResponse.json({ ok: false, message: "full_name is required" }, { status: 400 });
@@ -272,6 +396,39 @@ export async function POST(request: NextRequest) {
     }
 
     const existingEmployee = await findEmployee();
+
+    // A manager or supervisor may only add a NEW agent. The upsert below would
+    // otherwise overwrite the existing row: demote a manager, re-activate a
+    // suspended agent, reset their pages. Checked before anything is written.
+    if (!owner) {
+      const target = existingEmployee
+        ? normalizeAgentUsername(existingEmployee.username) || derivedUsername
+        : derivedUsername;
+      // No username at all: the code below answers 400 without writing anything.
+      if (target) {
+        const { data: taken, error: takenError } = await supabase
+          .from("call_center_agents")
+          .select("username")
+          .eq("username", target)
+          .maybeSingle();
+        if (takenError) {
+          return refuse(
+            502,
+            "agent_check_failed",
+            "تعذّر التأكد من الأيجنت دلوقتي. حاول تاني بعد شوية.",
+            "Could not check the agent right now. Please try again shortly.",
+          );
+        }
+        if (taken) {
+          return refuse(
+            409,
+            "agent_exists",
+            `المستخدم ${target} متسجّل كأيجنت بالفعل، ومينفعش يتعمل تاني من هنا.`,
+            `${target} is already registered as an agent and cannot be created again from here.`,
+          );
+        }
+      }
+    }
 
     let loginCreated = false;
     let loginSkippedReason: string | null = null;

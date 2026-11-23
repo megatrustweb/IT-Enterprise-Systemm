@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
-import { resolveSendInstance, sendEvolutionText } from "@/lib/whatsapp-evolution";
+import { resolveSendInstance, sendEvolutionText, isReplyOnlyInstance } from "@/lib/whatsapp-evolution";
+import { lastInboundLineFor } from "@/lib/whatsapp-messages-db";
+import { checkReplyOnlyAllowed } from "@/lib/whatsapp-reply-only-gate";
 import { checkSendAllowed, randomSendDelayMs } from "@/lib/whatsapp-rate-limit";
 import { getOptInStatus } from "@/lib/whatsapp-optin";
 import { renderTemplate, type TemplateVars } from "@/lib/whatsapp-template";
@@ -38,7 +40,28 @@ export async function POST(request: NextRequest) {
     if (!phone) return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
     if (!message) return NextResponse.json({ ok: false, error: "message or template is required" }, { status: 400 });
 
-    const instance = await resolveSendInstance(workspaceBrand, phone);
+    // A customer whose real thread lives on a REPLY-ONLY line (the
+    // respond.io-migrated number, or Melsya's own Evolution line) must be
+    // answered on that exact line, never on another number from the brand
+    // pool — sending from elsewhere opens a second, duplicate conversation row
+    // for a customer who already has one (see manual-send/route.ts, which
+    // this mirrors, for the 2026-11-12 incident that proved it).
+    const inboundLine = await lastInboundLineFor(phone).catch(() => null);
+    const sendPool = inboundLine && isReplyOnlyInstance(inboundLine) ? inboundLine : workspaceBrand;
+
+    // A reply-only line never starts a conversation on its own: refuse rather
+    // than silently fall back to a different (wrong) number.
+    if (sendPool && isReplyOnlyInstance(sendPool)) {
+      const gate = await checkReplyOnlyAllowed(phone, sendPool);
+      if (!gate.allowed) {
+        return NextResponse.json(
+          { ok: false, error: gate.reason, reason: "reply_only_window_closed", lastInboundAt: gate.lastInboundAt },
+          { status: 403 },
+        );
+      }
+    }
+
+    const instance = await resolveSendInstance(sendPool, phone);
     if (!instance) {
       return NextResponse.json(
         { ok: false, error: "No connected WhatsApp number for this brand. Reconnect it first.", reason: "no_connected_instance" },

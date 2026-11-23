@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { createModerationOpportunity, pickLeastLoadedModerator } from "@/lib/odoo";
-import { fetchModerators } from "@/lib/moderation";
+import { fetchActiveModerators } from "@/lib/moderation";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
 export const runtime = "nodejs";
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     // Auto (round-robin): pick the moderator with the fewest open opportunities.
     let auto = false;
     if (!agentUsername || agentUsername === "auto") {
-      const mods = await fetchModerators();
+      const mods = await fetchActiveModerators(); // suspended moderators get no new leads
       if (!mods.length) return NextResponse.json({ ok: false, error: "لا يوجد موديريتورون مؤهّلون للتوزيع" }, { status: 400 });
       const uid = await pickLeastLoadedModerator(mods.map((m) => m.odooUid));
       const picked = mods.find((m) => m.odooUid === uid) || mods[0];

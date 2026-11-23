@@ -1,12 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
-import { readSession, isReadOnlyMonitor } from "@/lib/session";
+import { readSession, isReadOnlyMonitor, canReadSupport } from "@/lib/session";
 import { currentLockHolder, locksEnabled } from "@/lib/whatsapp-locks-db";
 import { normalizeWhatsAppPhone, looksLikeRealWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { lidAddressForConversation, lastInboundLineFor } from "@/lib/whatsapp-messages-db";
 import { registerGatewayInboundWebhook } from "@/lib/whatsapp-gateway-inbound";
 import { saveWhatsAppOutboundEvent } from "@/lib/whatsapp-inbound-store";
 import { getWhatsAppGatewayBaseUrl, getWhatsAppGatewayToken, getWhatsAppInboundWebhookUrl } from "@/lib/whatsapp-inbound-url";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
+import { isReplyOnlyInstance } from "@/lib/whatsapp-evolution";
+import { evolutionLine, isUnrestrictedInstance, isFreeReplyInstance } from "@/lib/whatsapp-evolution-lines";
+import { checkReplyOnlyAllowed } from "@/lib/whatsapp-reply-only-gate";
 import {
   resolveWhatsAppSend,
   sendWhatsAppText,
@@ -20,7 +24,8 @@ import { autoCatchOwner } from "@/lib/customer-owners-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { ensureOdooLeadForWhatsApp } from "@/lib/odoo";
 import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
-import { SUPPORT_TEAM, isSupportSendLine } from "@/lib/whatsapp-support";
+import { SUPPORT_TEAM, isSupportInstance, isSupportSendLine } from "@/lib/whatsapp-support";
+import { getCloudNumberByKey } from "@/lib/whatsapp-cloud-numbers-db";
 import { storeMedia, extensionForMime } from "@/lib/whatsapp-media-store";
 
 export const runtime = "nodejs";
@@ -73,11 +78,49 @@ async function resolvePhoneFromLid(inputPhone: string) {
   return normalized;
 }
 
+/**
+ * Next cuts any API request body past this size: experimental.middlewareClientMaxBodySize
+ * in next.config.mjs. Keep the two equal. A cut body is not valid JSON, so without this
+ * check the agent saw "Unterminated string in JSON at position 10485118" and nothing was
+ * sent.
+ */
+const REQUEST_BODY_LIMIT = 25 * 1024 * 1024;
+/** The biggest file that fits once it is base64 inside the JSON, rounded down. */
+const MAX_FILE_IN_REQUEST = 18 * 1024 * 1024;
+
+function fileTooLargeResponse(requestBytes: number) {
+  const fileBytes = requestBytes > 0 ? Math.floor((requestBytes * 3) / 4) : 0;
+  const sizeAr = fileBytes ? ` (حجمه حوالي ${formatBytes(fileBytes)})` : "";
+  const sizeEn = fileBytes ? ` (about ${formatBytes(fileBytes)})` : "";
+  return NextResponse.json(
+    {
+      ok: false,
+      error: `الملف كبير على السيستم${sizeAr}، والحد ${formatBytes(MAX_FILE_IN_REQUEST)}. اضغطه أو ابعته من موبايل الخط. / The file is too large for the system${sizeEn}; the limit is ${formatBytes(MAX_FILE_IN_REQUEST)}. Compress it or send it from the line's phone.`,
+      code: "file_too_large",
+      limit: MAX_FILE_IN_REQUEST,
+      size: fileBytes || undefined,
+    },
+    { status: 413 },
+  );
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const requestBytes = Number(req.headers.get("content-length") || 0);
+    if (requestBytes > REQUEST_BODY_LIMIT) return fileTooLargeResponse(requestBytes);
 
-    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote, conversationInstance, replyToWaMessageId } =
+    const parsed = await req.json().then(
+      (value) => ({ ok: true as const, value }),
+      () => ({ ok: false as const, value: null }),
+    );
+    if (!parsed.ok) {
+      // A body cut at the limit (sent without a content-length) reads as broken JSON.
+      if (requestBytes === 0 || requestBytes >= REQUEST_BODY_LIMIT) return fileTooLargeResponse(requestBytes);
+      return NextResponse.json({ ok: false, error: "invalid request body" }, { status: 400 });
+    }
+    const body = parsed.value;
+
+    const { phone, message, leadId, agentId, agentName, customerName, mediaBase64, mimeType, filename, brand, voiceNote, conversationInstance, replyToWaMessageId, forwarded } =
       body || {};
     // A WhatsApp quoted reply — the wa_message_id of the message being replied to.
     const replyTo = replyToWaMessageId ? String(replyToWaMessageId) : null;
@@ -90,9 +133,6 @@ export async function POST(req: NextRequest) {
       : brand
         ? normalizeCallCenterBrand(brand)
         : null;
-    /** What resolveSendInstance should pick a number from. */
-    const sendPool: string | null = isSupportSend ? SUPPORT_TEAM : workspaceBrand;
-
     if (!phone) {
       return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
     }
@@ -163,9 +203,76 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Invalid phone number" }, { status: 400 });
     }
 
+    /**
+     * What resolveSendInstance should pick a number from.
+     *
+     * A reply-only line answers on ITSELF. The brand pool would otherwise send
+     * the reply out on a different Birdie number, and for the customers who came
+     * over from respond.io that is a number they have never seen — the reply
+     * would read as a stranger writing to them out of nowhere.
+     */
+    /**
+     * Which line this reply leaves from — decided by where the CUSTOMER wrote,
+     * not by what the screen says.
+     *
+     * Trusting the screen failed twice in one evening, and the second failure
+     * was caused by the first: a reply that went out on the wrong number opened
+     * a second conversation row on that wrong number, which then sat at the top
+     * of the list as the most recent thread. The agent replied into it, the
+     * screen duly reported that line, the reply went to the wrong number again,
+     * and every attempt dug the hole deeper. Three messages to a waiting
+     * customer were lost that way.
+     *
+     * The customer's own last inbound message cannot be wrong about this: a line
+     * they have never written to has no open window, so a reply there is refused
+     * by Meta outright (131047). The caller's hint is kept only as a fallback for
+     * a thread with no inbound at all.
+     */
+    const clientLine = conversationInstance
+      ? String(conversationInstance).trim().toLowerCase()
+      : null;
+    const inboundLine = await lastInboundLineFor(resolvedPhone).catch(() => null);
+    const threadLine = inboundLine || clientLine;
+    // Every line listed in evolution-lines.json answers on itself, not only the
+    // reply-only ones. Mismon and Iboria are not reply-only, so their replies used
+    // to go through the brand pool, which resolves "melsya" to Birdie's official
+    // Cloud number — a number their customers never wrote to, so Meta refused
+    // every reply (131047) while the agent saw it as sent.
+    //
+    // A customer whose last message went to the support line is answered from the
+    // support line even when a sales agent replies (owner's decision, 2026-11-19):
+    // from Birdie's sales number 17 of 20 such replies never arrived.
+    const viaSupportLine = isSupportSend || Boolean(threadLine && isSupportInstance(threadLine));
+    const pinnedEvolution = Boolean(threadLine && (isReplyOnlyInstance(threadLine) || evolutionLine(threadLine)));
+    // An official Cloud number answers from itself too. normalizeCallCenterBrand
+    // folds "melsya" into "birdie", so without this a customer of Melsya's own
+    // number was answered from Birdie's — and a send with no brand at all fell into
+    // the Evolution default pool and went out from Mismon's number.
+    const cloudLine =
+      !viaSupportLine && !pinnedEvolution && threadLine
+        ? await getCloudNumberByKey(threadLine).catch(() => null)
+        : null;
+    const sendPool: string | null = viaSupportLine
+      ? SUPPORT_TEAM
+      : pinnedEvolution
+        ? threadLine
+        : cloudLine?.active
+          ? cloudLine.brand
+          : workspaceBrand;
+
+    // Lines that run like a real, personal WhatsApp line (pre-existing history,
+    // not a cold SIM) rather than a sales pool number: Support, plus any line
+    // flagged `unrestricted` in evolution-lines.json (Mismon, Iboria).
+    const isUnrestrictedSend = viaSupportLine || Boolean(threadLine && isUnrestrictedInstance(threadLine));
+
     // ── Anti-ban cooldown: 1h between messages to the same customer unless they
-    //    replied. Applies to all brands & users (agents + manager). ──
-    const cooldown = await checkSendCooldown(resolvedPhone);
+    //    replied. Applies to all brands & users (agents + manager) — except
+    //    unrestricted lines (Support, Mismon, Iboria), which the business runs
+    //    like real, personal WhatsApp lines: most of their customers already
+    //    have history with us from before this system existed, so a send here
+    //    is never the "cold, never-answered number" case this guard exists to
+    //    slow down. ──
+    const cooldown = isUnrestrictedSend ? { allowed: true, remainingMs: 0, remainingMinutes: 0 } : await checkSendCooldown(resolvedPhone);
     if (!cooldown.allowed) {
       const msg = cooldownMessage(cooldown.remainingMinutes);
       return NextResponse.json(
@@ -182,11 +289,46 @@ export async function POST(req: NextRequest) {
 
     // ── Send via the active provider (Cloud API or Evolution). Pick the brand's
     //    number (+ sticky per customer); works even without an explicit brand. ──
+    // ── The customer-writes-first lock. A reply-only line never starts a
+    //    conversation: no brand pool can pick it, and here, on the one path a
+    //    human drives, it will not go out unless the customer wrote on this very
+    //    number inside the last 24 hours — or at any time, on a line flagged
+    //    `free_reply` (birdie_respond). See whatsapp-reply-only-gate. ──
+    if (sendPool && isReplyOnlyInstance(sendPool)) {
+      const gate = await checkReplyOnlyAllowed(resolvedPhone, sendPool, { anyAge: isFreeReplyInstance(sendPool) });
+      if (!gate.allowed) {
+        return NextResponse.json(
+          {
+            ok: false,
+            reason: "reply_only",
+            lastInboundAt: gate.lastInboundAt,
+            error: gate.reason,
+            message: gate.reason,
+          },
+          { status: 403 },
+        );
+      }
+    }
+
+    /**
+     * Where this reply is actually addressed.
+     *
+     * A conversation WhatsApp identifies by a @lid has the lid's digits in
+     * customer_phone, and those digits are not dialable — WhatsApp answers
+     * "exists: false". The full jid is: a test to `…@lid` was delivered, the
+     * same digits bare were refused. So the thread is asked for its lid and
+     * that is what goes on the wire.
+     */
+    const lidAddress = threadLine
+      ? await lidAddressForConversation(resolvedPhone, threadLine).catch(() => null)
+      : null;
+    const sendTo = lidAddress || resolvedPhone;
+
     const target = await resolveWhatsAppSend(sendPool, resolvedPhone);
     if (target) {
       // Anti-ban DAILY cap applies to Evolution only — Meta manages limits on the
-      // official Cloud API. Support is exempt (it only replies to inbound).
-      if (target.provider === "evolution" && !isSupportSend) {
+      // official Cloud API. Unrestricted lines (Support, Mismon, Iboria) are exempt.
+      if (target.provider === "evolution" && !isUnrestrictedSend) {
         const rate = await checkSendAllowed(target.numberKey);
         if (!rate.allowed && rate.reason === "daily_cap") {
           return NextResponse.json(
@@ -203,15 +345,15 @@ export async function POST(req: NextRequest) {
       }
 
       const evo = isVoiceNote
-        ? await sendWhatsAppAudio(target, resolvedPhone, String(mediaBase64))
+        ? await sendWhatsAppAudio(target, sendTo, String(mediaBase64))
         : hasMedia
-          ? await sendWhatsAppMedia(target, resolvedPhone, {
+          ? await sendWhatsAppMedia(target, sendTo, {
               mediaBase64: String(mediaBase64),
               mimeType: String(mimeType),
               filename: filename ? String(filename) : undefined,
               caption: trimmedMessage || undefined,
             })
-          : await sendWhatsAppText(target, resolvedPhone, trimmedMessage, replyTo);
+          : await sendWhatsAppText(target, sendTo, trimmedMessage, replyTo);
 
       if (!evo.ok) {
         return NextResponse.json(
@@ -231,7 +373,24 @@ export async function POST(req: NextRequest) {
 
       // Record which pool number this went out on so the customer STICKS to it, and
       // (for voice) keep the audio so the agent/admin can replay it later.
-      const rawPayload: Record<string, unknown> = { instance: target.numberKey };
+      const rawPayload: Record<string, unknown> = { instance: target.numberKey, provider: target.provider };
+      // Who sent it, from the verified session: only the sender may edit it later
+      // (see /api/whatsapp/message/edit), and Cloud lines cannot be edited at all.
+      if (session?.u) {
+        rawPayload.sent_by = String(session.u).toLowerCase();
+        if (session.n) rawPayload.sent_by_name = String(session.n);
+      }
+      // Forwarded from another chat (the inbox's "Forward"): shown as such in our thread.
+      if (forwarded === true) rawPayload.forwarded = true;
+      // A sales agent's reply that left on the support line: the history route
+      // keeps exactly these support rows in the sales agent's own thread. Decided
+      // by the verified session, never by the brand the client posted — support
+      // staff and the admin can send without brand=birdie_support (the popup,
+      // MegaChat), and their support-line replies must stay behind the wall.
+      if (viaSupportLine && !isSupportSend && session?.u && !canReadSupport(session)) {
+        rawPayload.sales_reply = true;
+        rawPayload.sent_by = String(session.u).toLowerCase();
+      }
       // Remember what this message quoted so the thread shows the reply preview.
       if (replyTo) rawPayload.context = { id: replyTo };
       if (isVoiceNote) {
@@ -270,7 +429,7 @@ export async function POST(req: NextRequest) {
       });
 
       // Auto-catch: register this customer under the sending agent (if not owned).
-      const caught = await autoCatchOwner(resolvedPhone, agentId, agentName);
+      const caught = await autoCatchOwner(resolvedPhone, agentId, agentName, target.numberKey);
 
       // Attribute a CRM lead to the sending agent — a WhatsApp customer they reply
       // to becomes a lead on their Odoo page. Fire-and-forget; support sends and
@@ -303,6 +462,7 @@ export async function POST(req: NextRequest) {
         deliveryStatus: saved.message?.status ?? "sent",
         status: saved.message?.status ?? "sent",
         brand: workspaceBrand,
+        line: target.numberKey,
       });
     }
 

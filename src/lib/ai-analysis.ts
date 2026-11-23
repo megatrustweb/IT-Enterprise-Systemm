@@ -1,11 +1,18 @@
 /**
- * AI conversation-quality analysis (OpenAI). Feeds a WhatsApp lead conversation to an
- * LLM and gets back a structured verdict on the agent's performance: reply quality,
- * expected customer satisfaction, likelihood of closing a sale, and whether the agent
- * needs training. Arabic in/out (the conversations are Arabic).
+ * AI conversation-quality analysis (Claude / Anthropic). Feeds a WhatsApp lead
+ * conversation to Claude and gets back a structured verdict on the agent's
+ * performance: reply quality, expected customer satisfaction, likelihood of
+ * closing a sale, and whether the agent needs training. Arabic in/out (the
+ * conversations are Arabic).
+ *
+ * Switched from OpenAI to Claude on 2026-11-04. Same request shape kept simple:
+ * the native Messages API, no SDK (the project installs neither), no temperature
+ * (current Claude models reject a non-default value), and the JSON-only contract
+ * lives in the prompt — defended on the way out by extractJson().
  */
 
-const OPENAI_MODEL = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-haiku-5-5";
+const ANTHROPIC_VERSION = "2023-06-01";
 
 export type ConversationAnalysis = {
   response_quality: number; // 0-100
@@ -35,12 +42,26 @@ function buildTranscript(input: AnalyzeInput): string {
 
 const clamp = (n: unknown) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 
+/**
+ * The model is told to return JSON only, but a stray sentence or a ```json fence
+ * would break JSON.parse. Pull the object out before parsing rather than trust
+ * the model to never add a word.
+ */
+function extractJson(text: string): string {
+  let t = String(text || "").trim();
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) t = fence[1].trim();
+  const first = t.indexOf("{");
+  const last = t.lastIndexOf("}");
+  return first >= 0 && last > first ? t.slice(first, last + 1) : t;
+}
+
 /** Analyze one conversation. Returns null on any failure (best-effort). */
 export async function analyzeConversation(
   input: AnalyzeInput,
 ): Promise<{ ok: true; data: ConversationAnalysis; model: string } | { ok: false; error: string }> {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return { ok: false, error: "OPENAI_API_KEY not set" };
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!key) return { ok: false, error: "ANTHROPIC_API_KEY not set" };
 
   const transcript = buildTranscript(input);
   if (!transcript || transcript.length < 10) return { ok: false, error: "conversation too short to analyze" };
@@ -65,31 +86,40 @@ export async function analyzeConversation(
     "}";
 
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
       body: JSON.stringify({
-        model: OPENAI_MODEL,
-        temperature: 0.2,
-        max_tokens: 700,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
+        // Headroom: Haiku's adaptive thinking shares this budget with the JSON,
+        // so a terse 700 (the old OpenAI cap, no thinking) would truncate here.
+        model: ANTHROPIC_MODEL,
+        max_tokens: 2048,
+        system,
+        messages: [{ role: "user", content: user }],
       }),
       cache: "no-store",
     });
     const json = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
+      content?: { type?: string; text?: string }[];
       error?: { message?: string };
     };
-    if (!res.ok) return { ok: false, error: json?.error?.message || `OpenAI error ${res.status}` };
-    const content = json.choices?.[0]?.message?.content || "";
-    const parsed = JSON.parse(content) as Partial<ConversationAnalysis>;
+    if (!res.ok) return { ok: false, error: json?.error?.message || `Anthropic error ${res.status}` };
+    // content is a list of blocks; keep the text ones (a model with thinking on
+    // returns thinking blocks first — those carry no text field here).
+    const content = (json.content || [])
+      .filter((b) => b?.type === "text" && typeof b.text === "string")
+      .map((b) => b.text as string)
+      .join("")
+      .trim();
+    if (!content) return { ok: false, error: "empty response from model" };
+    const parsed = JSON.parse(extractJson(content)) as Partial<ConversationAnalysis>;
     return {
       ok: true,
-      model: OPENAI_MODEL,
+      model: ANTHROPIC_MODEL,
       data: {
         response_quality: clamp(parsed.response_quality),
         customer_satisfaction: clamp(parsed.customer_satisfaction),

@@ -12,6 +12,8 @@ import {
 } from "@/lib/whatsapp-cloud";
 import { getCloudNumberByPhoneNumberId } from "@/lib/whatsapp-cloud-numbers-db";
 import { autoDistributeInbound, setSourcePlatform, captureLeadName } from "@/lib/customer-owners-db";
+import { notACustomer } from "@/lib/whatsapp-not-a-customer";
+import { isReEngagementFailure, retryAsTemplate } from "@/lib/whatsapp-reengage-retry";
 import { attributeCampaignReply } from "@/lib/campaign-attribution";
 import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 
@@ -122,7 +124,15 @@ async function handleInbound(m: ParsedInbound) {
   // Auto-distribute a brand-new (unowned) conversation EQUALLY across the sales
   // Call Center (Birdie/Melsya) + Moderation — managers excluded. Existing owners
   // are never changed. Scoped to the sales product brands this number carries.
-  if (["birdie", "melsya"].includes(String(number.brand).toLowerCase())) {
+  // Same guard as the Evolution path: a service sender is stored and shown, but
+  // never becomes somebody's lead.
+  const robot = notACustomer(customerPhone, body);
+  if (robot) {
+    console.info(
+      `[Cloud webhook] not distributing ${customerPhone} on ${number.key}: ${robot.reason}`,
+    );
+  }
+  if (!robot && ["birdie", "melsya"].includes(String(number.brand).toLowerCase())) {
     // Distribute this lead: an explicit per-number agent list wins (e.g. Melysa → منة +
     // hand-picked Birdie girls); otherwise brand-scoped (Birdie → Birdie agents).
     await autoDistributeInbound(customerPhone, {
@@ -196,6 +206,21 @@ export async function POST(req: NextRequest) {
         });
       } catch {
         /* best effort */
+      }
+
+      // Outside the 24h window is the one failure we can still act on: the same
+      // message goes back out as an approved template. Ordered after the status
+      // write so the original is already marked failed, and logged either way —
+      // a silent "nothing happened" is the problem this replaces.
+      if (s.status === "failed" && isReEngagementFailure(s.errorCode)) {
+        const outcome = await retryAsTemplate(s.waMessageId);
+        if (outcome.sent) {
+          console.info(
+            `[Cloud webhook] re-engagement retry SENT to=${outcome.phone} wa=${outcome.waMessageId}`,
+          );
+        } else {
+          console.info(`[Cloud webhook] re-engagement retry skipped — ${outcome.reason}`);
+        }
       }
     }
 

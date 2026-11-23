@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AtSign,
@@ -8,6 +9,7 @@ import {
   Check,
   Clock,
   CheckCheck,
+  CheckCircle2,
   Eye,
   Facebook,
   Filter,
@@ -25,6 +27,7 @@ import {
   Phone,
   PhoneCall,
   RefreshCw,
+  Rocket,
   Search,
   Send,
   Send as TelegramIcon,
@@ -33,16 +36,28 @@ import {
   Trash2,
   User2,
   UserCheck,
+  UserX,
   Users2,
   X,
   Ghost,
   Reply,
   Copy,
   Tag,
+  Sun,
+  Moon,
+  SmilePlus,
+  Mail,
+  MailOpen,
+  Forward,
+  Zap,
 } from "lucide-react";
+import { searchQuickReplies, type QuickReply } from "@/lib/support-quick-replies";
+import { ReactionPicker } from "@/components/whatsapp-reaction-picker";
+import { ForwardDialog, type ForwardStatus } from "@/components/whatsapp-forward-dialog";
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
 import { CampaignDashboard } from "@/components/campaign-dashboard";
+import { CampaignDashboardRedesign } from "@/components/campaign-dashboard-redesign";
 import {
   buildWhatsAppMediaAttachment,
   shrinkImageIfNeeded,
@@ -54,7 +69,7 @@ import {
 } from "@/lib/whatsapp-media-utils";
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
-import { numberTag } from "@/lib/whatsapp-number-tags";
+import { numberTag, realBrandForInstance } from "@/lib/whatsapp-number-tags";
 import { serviceWindow, formatRemaining, formatSince } from "@/lib/whatsapp-service-window";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
@@ -101,6 +116,15 @@ type InboxConversation = {
   source_platform?: string | null;
   /** Raw CTWA ad referral (headline, source url, thumbnail) for the contact panel. */
   source_referral?: Record<string, unknown> | null;
+  /** Set only while this chat is a PENDING handoff to Technical Support — who
+   *  owned it right before the handoff, and when. Null once "Resolved" sends
+   *  it back. See /lib/support-handoff.ts. */
+  previous_owner_username?: string | null;
+  previous_owner_name?: string | null;
+  handed_off_at?: string | null;
+  /** Support view only: true when this contact already belongs to a sales
+   *  owner — a known existing customer, not a stranger to the business. */
+  owner_is_sales_customer?: boolean;
 };
 
 /**
@@ -145,6 +169,7 @@ function NumberTagChip({
 }) {
   const tag = numberTag(instance);
   if (!tag) return null;
+  const isBrand = tag.tone === "brand";
   return (
     <span
       title={tag.title}
@@ -152,10 +177,30 @@ function NumberTagChip({
       className={`inline-flex shrink-0 items-center gap-1 rounded-full border font-bold ${
         onDark
           ? "border-white/40 bg-white/20 text-white"
-          : "border-violet-200 bg-violet-100 text-violet-700"
+          : isBrand
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-violet-200 bg-violet-100 text-violet-700"
       } ${compact ? "px-1.5 py-0 text-[9px]" : "px-1.5 py-0.5 text-[10px]"}`}
     >
-      <Sparkles className={compact ? "h-2 w-2" : "h-2.5 w-2.5"} />
+      {isBrand && tag.logo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={tag.logo}
+          alt=""
+          className={`rounded-full object-cover ${compact ? "h-3 w-3" : "h-3.5 w-3.5"}`}
+        />
+      ) : isBrand ? (
+        // A brand with no logo file yet: its initial in a round badge.
+        <span
+          className={`flex items-center justify-center rounded-full font-black ${
+            onDark ? "bg-white/30 text-white" : "bg-rose-600 text-white"
+          } ${compact ? "h-3 w-3 text-[7px]" : "h-3.5 w-3.5 text-[8px]"}`}
+        >
+          {tag.label.charAt(0)}
+        </span>
+      ) : (
+        <Sparkles className={compact ? "h-2 w-2" : "h-2.5 w-2.5"} />
+      )}
       {tag.label}
     </span>
   );
@@ -169,7 +214,28 @@ type MessageSearchHit = {
   direction: string | null;
   matched_at: string | null;
   count: number;
+  /** The newest matching message, to open the chat on it (absent on older servers). */
+  message_id?: string;
+  wa_message_id?: string | null;
+  instance?: string | null;
 };
+
+/** WhatsApp lets the sender edit a message for 15 minutes. */
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/** The searched words, marked inside a line of text. */
+function highlightMatch(text: string, q: string) {
+  const needle = q.trim();
+  const at = needle ? text.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded bg-amber-200/80 px-0.5 font-bold text-slate-900">{text.slice(at, at + needle.length)}</mark>
+      {text.slice(at + needle.length)}
+    </>
+  );
+}
 
 type ThreadMessage = {
   id: string;
@@ -190,12 +256,30 @@ type ThreadMessage = {
     jid_kind?: string;
     /** Emoji reaction the customer put on this message (WhatsApp-style). */
     reaction?: string;
+    /** Our reaction (an agent's, or one made on the line's own phone). */
+    agent_reaction?: string;
+    agent_reaction_by?: string | null;
+    /** Set once the message was edited (by us, or by the customer). */
+    edited_at?: string;
+    edited_by?: string | null;
+    edit_count?: number;
+    /** The text the message was first sent with, kept for managers. */
+    original_body?: string;
+    /** The agent who sent it from the system (only they may edit it). */
+    sent_by?: string;
+    sent_by_name?: string;
+    /** Which backend carried it: Cloud lines cannot be edited. */
+    provider?: "cloud" | "evolution";
+    /** Sent from the system as a forward of another chat's message. */
+    forwarded?: boolean;
     /** A WhatsApp location pin the customer shared. */
     location?: { latitude: number; longitude: number; name?: string; address?: string };
     /** Set when this message is a reply: the id of the message it quotes. */
     context?: { id?: string } | null;
     /** Why WhatsApp refused to deliver this message, straight from Meta. */
     failure?: { code?: number | null; title?: string | null; detail?: string | null } | null;
+    /** A sales agent's reply that left on the support line (see manual-send). */
+    sales_reply?: boolean;
     /**
      * Which of OUR numbers carried this message. The thread is merged by phone, so
      * two lines can appear in it; this is what tells them apart.
@@ -225,6 +309,33 @@ type LeadStatusKey = keyof typeof LEAD_STATUS;
 const LEAD_STATUS_KEYS = Object.keys(LEAD_STATUS) as LeadStatusKey[];
 
 /**
+ * Date formatters, built once per locale and kind.
+ *
+ * toLocaleTimeString / toLocaleDateString with options build a brand-new
+ * Intl.DateTimeFormat on EVERY call, and the list calls them for every row on
+ * every render: each 12 s poll, each lock heartbeat, each keystroke in the reply
+ * box. Measured 2026-11-19 on a fast desktop: 50 ms per render at 500 rows and
+ * 141 ms at 1,291, against 1-3 ms with these cached. Office PCs and phones are
+ * slower still, which agents felt as typing lag. Same options, same output.
+ */
+const DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
+function cachedDateFormat(locale: string, kind: "time" | "dayMonth" | "fullDate"): Intl.DateTimeFormat {
+  const key = `${locale}|${kind}`;
+  let format = DATE_FORMATS.get(key);
+  if (!format) {
+    const options: Intl.DateTimeFormatOptions =
+      kind === "time"
+        ? { hour: "2-digit", minute: "2-digit" }
+        : kind === "dayMonth"
+          ? { day: "2-digit", month: "short" }
+          : { day: "numeric", month: "short", year: "numeric" };
+    format = new Intl.DateTimeFormat(locale, options);
+    DATE_FORMATS.set(key, format);
+  }
+  return format;
+}
+
+/**
  * How old a lead is, in words, for the line under the customer's name: an agent
  * scanning the list needs to know at a glance whether this is someone who wrote
  * an hour ago or someone who has been waiting since last week.
@@ -240,7 +351,7 @@ function leadAgeLabel(iso: string | null | undefined, isAr: boolean, locale: str
   if (days < 30) return isAr ? `من ${days} يوم` : `${days} days ago`;
 
   // Past a month the exact day matters more than the count.
-  const date = started.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  const date = cachedDateFormat(locale, "fullDate").format(started);
   return isAr ? `من ${date}` : `Since ${date}`;
 }
 
@@ -304,8 +415,8 @@ function timeLabel(iso: string | null | undefined, locale: string) {
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString(locale, { day: "2-digit", month: "short" });
+  if (sameDay) return cachedDateFormat(locale, "time").format(d);
+  return cachedDateFormat(locale, "dayMonth").format(d);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -332,6 +443,32 @@ type OmnichannelInboxWorkspaceProps = {
    * per-customer cooldown and the number's daily cap still apply.
    */
   allowColdStart?: boolean;
+  /**
+   * Dark/light variant of the warm redesign (amber/terracotta/sage). Only takes
+   * effect for a plain Birdie/Melsya sales agent or Technical Support — passed
+   * down from the page, which owns the toggle + localStorage persistence.
+   */
+  theme?: "dark" | "light";
+  /** Renders the dark/light toggle inline in this workspace's own header,
+   * next to the search bar, instead of floating loose above the page. */
+  onToggleTheme?: () => void;
+  /**
+   * Turn the warm redesign on for a page that is not one of the audiences above
+   * (2026-11-19: the call-center manager's page and the campaign monitor's page).
+   * Still needs `theme`.
+   */
+  forceRedesign?: boolean;
+  /**
+   * Redesign only: extra sidebar entries under "Lead status" for the page's other
+   * workspaces (e.g. the manager's dashboard, campaigns, agents). While one is
+   * active, `extraContent` takes the place of the list, chat and contact columns
+   * and the sidebar stays. Picking any inbox filter goes back to the chat.
+   */
+  sideNavExtras?: { key: string; label: string; icon: React.ComponentType<{ className?: string }> }[];
+  /** The sideNavExtras entry on screen, or null for the chat itself. */
+  activeExtra?: string | null;
+  onSelectExtra?: (key: string | null) => void;
+  extraContent?: React.ReactNode;
 };
 
 /** Turn URLs in a message (e.g. a shared location's Google-Maps link) into
@@ -374,13 +511,39 @@ export function OmnichannelInboxWorkspace({
   enableCalling = false,
   teamScope,
   allowColdStart = false,
+  theme,
+  onToggleTheme,
+  forceRedesign = false,
+  sideNavExtras,
+  activeExtra = null,
+  onSelectExtra,
+  extraContent,
 }: OmnichannelInboxWorkspaceProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const locale = isAr ? "ar-EG" : "en-US";
   const t = (ar: string, en: string) => (isAr ? ar : en);
+  // Birdie/Melsya sales agents (agent-desk) only ever use WhatsApp here — the
+  // MegaChat branding and other-channel pills, and the Groups tab, are for the
+  // real omnichannel workspaces (Taqa's MegaChat page, Sanad/UAE). Support
+  // (birdie_support) and moderation keep their own views, so this only hits
+  // the plain sales-agent case: defaultBrand="birdie", no teamScope.
+  const isBirdieSalesAgentView = defaultBrand === "birdie" && !teamScope;
+  // The warm redesign applies to the audiences the user asked for: plain
+  // Birdie/Melsya sales agents, Technical Support, and Moderation. Everyone
+  // else (Sanad/UAE agents, the admin MegaChat page, call-center managers)
+  // keeps the original look untouched — except the pages that ask for it with
+  // forceRedesign (the call-center manager m_518 and the campaign monitor m_44077).
+  const useNewTheme =
+    Boolean(theme) &&
+    (isBirdieSalesAgentView || teamScope === "birdie_support" || teamScope === "moderation" || forceRedesign);
 
   const [me, setMe] = useState<SessionUser | null>(null);
+  // Huda (m_518, the call-center manager) asked for a lighter page: no MegaChat
+  // branding bar, no Groups tab/count, and groups excluded from what gets fetched
+  // at all (not just hidden) — see the excludeGroups param on the inbox fetch below.
+  // Dr. Nessren (dr.nessren) has exactly Hoda's page since 2026-11-19.
+  const isHudaLight = me?.username === "m_518" || me?.username === "dr.nessren";
   // Read-only "campaign monitor" (e.g. Marketing following a campaign): may VIEW the
   // filtered pool inbox but every reply/action is hidden + blocked server-side.
   const [readOnly, setReadOnly] = useState(false);
@@ -416,6 +579,15 @@ export function OmnichannelInboxWorkspace({
   const [aiAnalysis, setAiAnalysis] = useState<AiVerdict | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [conversations, setConversations] = useState<InboxConversation[]>([]);
+  // Pagination past the live top-500 page (see /api/whatsapp/inbox): hasMore says
+  // whether the agent's book has more conversations than the page(s) loaded so
+  // far; loadingMore guards the "Load more" button while that next page is in
+  // flight. loadMorePhonesRef remembers which phones were appended by "Load
+  // more" (beyond page 0), so the 12s poll below — which only ever re-fetches
+  // page 0 — can put them back after a refresh instead of silently dropping them.
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMorePhonesRef = useRef<Set<string>>(new Set());
   const [activePhone, setActivePhone] = useState<string | null>(null);
   // WhatsApp-style global message search (monitor page only): find a word inside every
   // stored message and jump to the chat(s) it appears in.
@@ -433,12 +605,32 @@ export function OmnichannelInboxWorkspace({
   // Individuals vs WhatsApp groups — defaults to customers so groups never
   // clutter the customer inbox (same split as the mobile app's Chats/Groups).
   const [kind, setKind] = useState<"customers" | "groups" | "all" | "hot">("customers");
+  // Sidebar-nav redesign only (useNewTheme): a third, independent filter on
+  // top of kind/tab — real lead_status data, not a new concept. "new" = never
+  // triaged yet (lead_status empty), "customer" = marked purchased.
+  const [leadClassFilter, setLeadClassFilter] = useState<"all" | "new" | "customer">("all");
   const [search, setSearch] = useState("");
+  // The box updates `search` on every keystroke, and that still drives the
+  // instant local filter. The SERVER is asked only once typing pauses: each
+  // request returns up to 500 rows, so typing a 10-digit number used to fire ten.
+  // Clearing the box applies at once.
+  const [searchQuery, setSearchQuery] = useState("");
+  useEffect(() => {
+    if (!search.trim()) {
+      setSearchQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => setSearchQuery(search), 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   // Admin/manager only: filter the whole inbox by brand (line) and/or a specific agent.
   const [brandFilter, setBrandFilter] = useState<string>("all");
   const [agentFilter, setAgentFilter] = useState<string>("all");
   // Admin/manager only: which of OUR WhatsApp numbers to send from ("" = auto).
   const [sendFromBrand, setSendFromBrand] = useState<string>("");
+  // True when the line the next reply leaves from has no 24-hour rule (support,
+  // Mismon, Iboria) — reported by the history route for the open chat.
+  const [replyLineFree, setReplyLineFree] = useState(false);
   // Admin: conversations hidden from the inbox VIEW only (never deleted from the DB).
   const [hiddenPhones, setHiddenPhones] = useState<Set<string>>(new Set());
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -450,6 +642,37 @@ export function OmnichannelInboxWorkspace({
   // message whose text was just copied — used only to flash a "copied" tick.
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Editing one of our own sent messages (WhatsApp's "Edit"): the composer holds
+  // its text until it is saved or cancelled.
+  const [editing, setEditing] = useState<ThreadMessage | null>(null);
+  // The reaction picker, open on one message, anchored where its button sits.
+  const [reactPicker, setReactPicker] = useState<{
+    message: ThreadMessage;
+    rect: { top: number; bottom: number; left: number; right: number };
+  } | null>(null);
+  // A re-render every 30 s, so "Edit" goes away once a message is 15 minutes old.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  // The list's search box also finds a WORD inside the messages (WhatsApp's search).
+  const [wordHits, setWordHits] = useState<MessageSearchHit[] | null>(null);
+  const [wordSearching, setWordSearching] = useState(false);
+  // Open a chat on the message a search hit points at, and flash it.
+  const [pendingJump, setPendingJump] = useState<{ phone: string; q: string; messageId?: string } | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  // Technical Support only: the right-click menu on a list row ("Mark as unread").
+  const [rowMenu, setRowMenu] = useState<{ phone: string; unread: boolean; x: number; y: number } | null>(null);
+  // A file is being dragged over the chat.
+  const [dragOver, setDragOver] = useState(false);
+  // WhatsApp's "Forward": the message being sent on to other chats of the same line.
+  const [forwardMsg, setForwardMsg] = useState<ThreadMessage | null>(null);
+  // Technical Support's ready-made replies: the list opened from its button (with its
+  // own search box), or by typing "/" at the start of a message.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickIndex, setQuickIndex] = useState(0);
+  // The "/..." text the agent closed the list on with Esc; it stays closed until they type.
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const quickPanelRef = useRef<HTMLDivElement>(null);
+  const quickButtonRef = useRef<HTMLButtonElement>(null);
   // The lead-status editor, open for one conversation at a time.
   const [statusOpen, setStatusOpen] = useState(false);
   const [statusDraft, setStatusDraft] = useState<{
@@ -464,6 +687,7 @@ export function OmnichannelInboxWorkspace({
   const [lock, setLock] = useState<{ held: boolean; byName: string | null } | null>(null);
   const lockedByOther = Boolean(lock && !lock.held);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [assigning, setAssigning] = useState(false);
@@ -472,8 +696,76 @@ export function OmnichannelInboxWorkspace({
   const activePhoneRef = useRef<string | null>(null);
   activePhoneRef.current = activePhone;
 
+  // "Edit" is offered for 15 minutes only; this keeps that honest on screen.
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // WhatsApp's search: what is typed in the list's box is also looked up inside
+  // the messages, once typing pauses (searchQuery is the debounced value). The
+  // server answers only with chats this user can open. The monitor keeps her
+  // own separate message search, unchanged.
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (readOnly || q.length < 2) {
+      setWordHits(null);
+      setWordSearching(false);
+      return;
+    }
+    let alive = true;
+    setWordSearching(true);
+    const scope = teamScope === "birdie_support" ? "&scope=birdie_support" : "";
+    fetch(`/api/whatsapp/history/search?q=${encodeURIComponent(q)}${scope}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (alive) setWordHits(j?.ok ? (j.results as MessageSearchHit[]) : []);
+      })
+      .catch(() => {
+        if (alive) setWordHits([]);
+      })
+      .finally(() => {
+        if (alive) setWordSearching(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [searchQuery, readOnly, teamScope]);
+
+  // A chat opened from a search hit lands on the matching message and flashes it.
+  useEffect(() => {
+    if (!pendingJump || pendingJump.phone !== activePhone || messages.length === 0) return;
+    const q = pendingJump.q.trim().toLowerCase();
+    const target =
+      (pendingJump.messageId ? messages.find((m) => m.id === pendingJump.messageId) : undefined) ||
+      [...messages].reverse().find((m) => q && (m.body || "").toLowerCase().includes(q));
+    setPendingJump(null);
+    if (!target) return;
+    // After the thread's own scroll to the newest message.
+    window.setTimeout(() => {
+      document.getElementById(`msg-${target.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setFlashId(target.id);
+      window.setTimeout(() => setFlashId((cur) => (cur === target.id ? null : cur)), 2400);
+    }, 120);
+  }, [pendingJump, activePhone, messages]);
+
+  // The row menu closes on the next click, key or scroll anywhere.
+  useEffect(() => {
+    if (!rowMenu) return;
+    const close = () => setRowMenu(null);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [rowMenu]);
+
   const [calling, setCalling] = useState(false);
   const [handingOff, setHandingOff] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [callMsg, setCallMsg] = useState("");
   // Inline edit of the customer's name (syncs WhatsApp ⇄ Odoo).
   const [editingName, setEditingName] = useState(false);
@@ -500,7 +792,7 @@ export function OmnichannelInboxWorkspace({
     // Full-inbox oversight: the system admin, the CRM manager (m_518), and any
     // call-center MANAGER (by role or job title) see every conversation and get the
     // brand/agent filters + start-any-number chat.
-    const isManager = role === "admin" || role === "manager" || username === "m_518" || title.includes("manager") || title.includes("مدير");
+    const isManager = role === "admin" || role === "manager" || username === "m_518" || username === "dr.nessren" || title.includes("manager") || title.includes("مدير");
     const seeAll = !scopedAgentUsername && isManager;
     setMe({
       username: scopedAgentUsername || username,
@@ -622,6 +914,35 @@ export function OmnichannelInboxWorkspace({
     }
   }
 
+  // Support: this ticket is done — hand the customer back to whichever sales/
+  // moderation agent owned them before the handoff (recorded the moment
+  // support took over; see /lib/support-handoff). Support workspace only.
+  async function resolveActiveCase() {
+    if (!active || resolving) return;
+    if (!window.confirm(t("تم حل المشكلة؟ المحادثة هترجع للإيجنت الأصلي.", "Resolved? This sends the conversation back to the original agent."))) return;
+    setResolving(true);
+    setSaleMsg("");
+    try {
+      const res = await fetch("/api/whatsapp/support-resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: active.phone }),
+      });
+      const json = await res.json();
+      setSaleMsg(
+        res.ok && json.ok
+          ? t("✅ تم إرجاع المحادثة للإيجنت الأصلي", "Sent back to the original agent")
+          : json.error || t("تعذّر الإرجاع", "Could not resolve"),
+      );
+      await loadConversations();
+    } catch {
+      setSaleMsg(t("خطأ في الإرجاع", "Resolve error"));
+    } finally {
+      setResolving(false);
+      window.setTimeout(() => setSaleMsg(""), 6000);
+    }
+  }
+
   // Mark/unmark a customer as a HOT LEAD → the list pins them to the top.
   // Optimistic: flip locally first, then persist (revert on failure).
   /** Record what the customer said, with the agent's note. Empty key clears it. */
@@ -738,8 +1059,19 @@ export function OmnichannelInboxWorkspace({
         }
       : null);
 
-  // Resolve a conversation's brand via its owning agent (fallback to stored line).
+  /**
+   * Resolve a conversation's brand for the brand filter. The conversation's OWN
+   * instance is the ground truth of which line the customer is actually on —
+   * trust it first. Shared-inbox lines (Melsya's own number, answered by
+   * Birdie-brand agents too) break if this instead trusted the owning agent's
+   * `brand` field, which is wrong for exactly those agents: filtering by
+   * "Melsya" used to miss every lead owned by a Birdie-brand agent even though
+   * it arrived on Melsya's number. Falls back to the agent/stored line_brand
+   * only when there's no instance info at all (e.g. a brand-new synthetic row).
+   */
   function conversationBrand(c: InboxConversation): string {
+    const real = realBrandForInstance(c.instance);
+    if (real) return real;
     const owner = (c.owner_username || "").toLowerCase();
     const agentBrand = agents.find((a) => a.username.toLowerCase() === owner)?.brand;
     return String(agentBrand || c.line_brand || "").toLowerCase();
@@ -924,27 +1256,143 @@ export function OmnichannelInboxWorkspace({
 
   /* ---------------------------- data loading ---------------------------- */
 
-  const loadConversations = useCallback(async () => {
+  // List-load bookkeeping (2026-11-19):
+  // - in flight: a POLL never starts while another list request is still
+  //   running. A slow server used to receive a fresh 500-row request from every
+  //   tab every 12 s on top of the ones it had not answered yet.
+  // - latest wins: only the newest request's answer is applied, so a poll that
+  //   lands after an action's own reload cannot put the older list back.
+  // - unchanged: an answer identical to the last one, applied to a list nobody
+  //   has touched since, keeps the very same array, so React skips re-rendering
+  //   hundreds of rows for nothing. Most polls change nothing.
+  const listInFlightRef = useRef(0);
+  const listRequestIdRef = useRef(0);
+  // True while a sidebar workspace (dashboard, campaigns, agents, Snapchat leads)
+  // fills the screen instead of the chat: the list and thread polls rest then,
+  // and catch up the moment the chat comes back (see the effect next to navItems).
+  const extraShownRef = useRef(false);
+  const lastListRef = useRef<{ key: string; text: string; open: string | null; applied: InboxConversation[] | null }>({
+    key: "",
+    text: "",
+    open: null,
+    applied: null,
+  });
+
+  const loadConversations = useCallback(async (opts?: { poll?: boolean }) => {
     if (!me) return;
+    if (opts?.poll && listInFlightRef.current > 0) return;
     const params = new URLSearchParams();
     if (me.seeAll) params.set("all", "1");
     else params.set("agent", me.username);
     if (teamScope) params.set("team", teamScope);
-    if (search.trim()) params.set("search", search.trim());
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
+    if (isHudaLight) params.set("excludeGroups", "1");
+    const key = params.toString();
+    const requestId = ++listRequestIdRef.current;
+    listInFlightRef.current += 1;
+    // A list request that never answers must not hold back the polls behind it
+    // (they wait for it, above): it is given up after 30 s.
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 30_000);
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?${key}`, { signal: controller.signal });
+      const text = await res.text();
+      if (requestId !== listRequestIdRef.current) return;
+      // The chat on screen is being read: a list answer that was already on its
+      // way when it was opened must not bring its unread badge back.
+      const openPhone = activePhoneRef.current;
+      const unchanged =
+        key === lastListRef.current.key && text === lastListRef.current.text && openPhone === lastListRef.current.open;
+      const json = JSON.parse(text);
+      if (json.ok) {
+        // This always asks for page 0 (no offset) — the 12s poll and every other
+        // caller of this function never paginate. Replacing the array outright
+        // would therefore drop whatever "Load more" had appended beyond page 0,
+        // so merge instead: the fresh page wins for every phone it contains, and
+        // any phone "Load more" added that isn't in THIS fresh page is kept,
+        // appended after it (same approach the server's own merge uses).
+        const answer: InboxConversation[] = json.conversations || [];
+        const fresh = openPhone
+          ? answer.map((c) => (c.phone === openPhone && c.unread_count ? { ...c, unread_count: 0 } : c))
+          : answer;
+        setConversations((prev) => {
+          if (unchanged && prev === lastListRef.current.applied) return prev;
+          const freshPhones = new Set(fresh.map((c) => c.phone));
+          const extras = prev.filter((c) => loadMorePhonesRef.current.has(c.phone) && !freshPhones.has(c.phone));
+          const next = extras.length ? fresh.concat(extras) : fresh;
+          lastListRef.current.applied = next;
+          return next;
+        });
+        lastListRef.current.key = key;
+        lastListRef.current.text = text;
+        lastListRef.current.open = openPhone;
+        setHasMore(Boolean(json.hasMore));
+      }
+    } catch {
+      /* ignore (an abort after 30 s lands here too) */
+    } finally {
+      window.clearTimeout(abortTimer);
+      listInFlightRef.current = Math.max(0, listInFlightRef.current - 1);
+      setLoadingList(false);
+    }
+  }, [me, searchQuery, teamScope, isHudaLight]);
+
+  // "Load more": the agent's book can hold more conversations than the page-0
+  // window above ever returns, so this asks the SAME inbox query for the page
+  // right after what's already loaded, and appends it. The 12s poll is left
+  // untouched and keeps asking for page 0 only.
+  const loadMoreConversations = useCallback(async () => {
+    if (!me || loadingMore) return;
+    setLoadingMore(true);
+    const params = new URLSearchParams();
+    if (me.seeAll) params.set("all", "1");
+    else params.set("agent", me.username);
+    if (teamScope) params.set("team", teamScope);
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
+    if (isHudaLight) params.set("excludeGroups", "1");
+    params.set("offset", String(conversations.length));
     try {
       const res = await fetch(`/api/whatsapp/inbox?${params.toString()}`);
       const json = await res.json();
-      if (json.ok) setConversations(json.conversations || []);
+      if (json.ok) {
+        const extra: InboxConversation[] = json.conversations || [];
+        setConversations((prev) => {
+          const existing = new Set(prev.map((c) => c.phone));
+          const newOnes = extra.filter((c) => !existing.has(c.phone));
+          for (const c of newOnes) loadMorePhonesRef.current.add(c.phone);
+          return newOnes.length ? prev.concat(newOnes) : prev;
+        });
+        setHasMore(Boolean(json.hasMore));
+      }
     } catch {
       /* ignore */
     } finally {
-      setLoadingList(false);
+      setLoadingMore(false);
     }
-  }, [me, search, teamScope]);
+  }, [me, searchQuery, teamScope, conversations.length, loadingMore, isHudaLight]);
+
+  // Bumped on every loadThread call so a reply that lands out of order can tell
+  // it is stale. Without this, a background poll fired just before a send could
+  // resolve just AFTER that send's own post-send reload and overwrite the fresh
+  // list with the old one — the just-sent message would vanish until the next
+  // 12s poll caught up and put it back. Only the response matching the latest
+  // dispatched call is ever applied.
+  const threadRequestIdRef = useRef(0);
+  // The last thread answer applied, so a background refresh that brings nothing
+  // new keeps the same messages array and the thread does not re-render.
+  const lastThreadRef = useRef<{ phone: string; text: string; applied: ThreadMessage[] | null }>({
+    phone: "",
+    text: "",
+    applied: null,
+  });
 
   const loadThread = useCallback(async (phone: string, background = false) => {
+    const requestId = ++threadRequestIdRef.current;
     if (!background) {
       setLoadingThread(true);
+      // A freshly opened chat starts locked until the server says its reply line
+      // has no 24h rule — never carry the previous chat's answer over.
+      setReplyLineFree(false);
       // Agent opened the chat -> (1) send a WhatsApp read receipt so the customer
       // sees the blue ✓✓, and (2) mark our conversation read so its inbound popup
       // never fires again for a chat the agent already opened. Fire-and-forget.
@@ -966,8 +1414,11 @@ export function OmnichannelInboxWorkspace({
       const res = await fetch(
         `/api/whatsapp/history/messages?phone=${encodeURIComponent(phone)}${scope}`,
       );
-      const json = await res.json();
-      if (json.ok && activePhoneRef.current === phone) {
+      const text = await res.text();
+      const sameThread =
+        background && lastThreadRef.current.phone === phone && lastThreadRef.current.text === text;
+      const json = JSON.parse(text);
+      if (json.ok && activePhoneRef.current === phone && requestId === threadRequestIdRef.current) {
         // Was the agent already at the bottom BEFORE we swapped the messages in?
         // Measure first: once React re-renders, the old scroll position is gone.
         //
@@ -979,7 +1430,16 @@ export function OmnichannelInboxWorkspace({
         // lands on the newest message, as it should.
         const el = threadRef.current;
         const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-        setMessages(json.messages || []);
+        setMessages((prev) => {
+          if (sameThread && prev === lastThreadRef.current.applied) return prev;
+          const next = json.messages || [];
+          lastThreadRef.current.applied = next;
+          return next;
+        });
+        lastThreadRef.current.phone = phone;
+        lastThreadRef.current.text = text;
+        // null = the server could not tell; keep the current state.
+        if (json.replyLine) setReplyLineFree(Boolean(json.replyLine.freeReply));
         if (!background || atBottom) {
           requestAnimationFrame(() => {
             threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
@@ -1100,14 +1560,60 @@ export function OmnichannelInboxWorkspace({
   }
 
   // Poll every 12s for new conversations + refresh the open thread.
+  //
+  // 2026-11-19, to take load off the server and off the agents' own machines:
+  // - A hidden tab (another tab in front, window minimised) polls nothing and
+  //   catches up the moment it is shown again. The lock heartbeat has its own
+  //   timer and keeps running, so a chat the agent has open stays theirs.
+  // - With a chat open, an AGENT's list refreshes every third tick (~36 s) while
+  //   the open THREAD keeps its 12 s; their new messages still show up straight
+  //   away through the inbound alerts, which poll on their own. Managers and the
+  //   monitor get no such alerts for team or unassigned arrivals, so their list
+  //   keeps refreshing every tick.
+  // - Coming back to the tab catches up at once, but not more than once per 12 s,
+  //   so switching back and forth does not multiply the requests.
   useEffect(() => {
     if (!me) return;
+    let tick = 0;
+    let lastRefreshAt = 0;
+    const listEveryTick = Boolean(me.seeAll) || readOnly;
+    const refresh = (withList: boolean) => {
+      lastRefreshAt = Date.now();
+      if (withList || listEveryTick || !activePhoneRef.current) void loadConversations({ poll: true });
+      if (activePhoneRef.current) {
+        loadThread(activePhoneRef.current, true);
+        // Keep this conversation marked read for as long as it stays open.
+        // mark-read (the initial click) only fires once, but new inbound
+        // messages keep bumping unread_count server-side even while the agent
+        // is actively looking at them — nothing ever cleared it again, so a
+        // manager/monitor reading the raw count (not this agent's own screen)
+        // saw a chat as "unread" that the agent had been replying to the whole
+        // time. The WhatsApp read-receipt (the customer's blue ✓✓) stays a
+        // one-time thing on open — repeating it here would be pure extra API
+        // calls for no visible change on their side.
+        void fetch("/api/whatsapp/conversations/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: activePhoneRef.current }),
+        }).catch(() => null);
+      }
+    };
     const timer = window.setInterval(() => {
-      loadConversations();
-      if (activePhoneRef.current) loadThread(activePhoneRef.current, true);
+      if (document.hidden || extraShownRef.current) return;
+      tick += 1;
+      refresh(tick % 3 === 0);
     }, 12_000);
-    return () => window.clearInterval(timer);
-  }, [me, loadConversations, loadThread]);
+    const onVisibility = () => {
+      if (document.hidden || extraShownRef.current || Date.now() - lastRefreshAt < 12_000) return;
+      tick = 0;
+      refresh(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [me, loadConversations, loadThread, readOnly]);
 
   // The line a conversation belongs to — the lock key alongside the phone.
   function instanceForPhone(phone: string): string {
@@ -1138,6 +1644,12 @@ export function OmnichannelInboxWorkspace({
     setSendError("");
     setLock(null);
     setEditingName(false);
+    // An edit in progress belongs to the chat it was started in.
+    if (editing) setComposer("");
+    setEditing(null);
+    setReactPicker(null);
+    setForwardMsg(null);
+    setQuickOpen(false);
     loadThread(phone);
     setConversations((prevList) => prevList.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
 
@@ -1215,6 +1727,95 @@ export function OmnichannelInboxWorkspace({
     setMsgSearch("");
   }
 
+  /**
+   * Open a chat from the list's own word search. The search text stays, like
+   * WhatsApp, so the agent can go through the hits one after another; the chat
+   * opens on the matching message.
+   */
+  function openWordHit(hit: MessageSearchHit) {
+    setConversations((prev) =>
+      prev.some((c) => c.phone === hit.phone)
+        ? prev
+        : [
+            {
+              phone: hit.phone,
+              customer_name: hit.customer_name,
+              last_message: hit.snippet,
+              last_message_at: hit.matched_at,
+              unread_count: 0,
+              status: "open",
+              owner_username: null,
+              owner_name: null,
+              line_brand: hit.line_brand,
+              instance: hit.instance ?? null,
+              is_group: false,
+              locked_by: null,
+              locked_by_name: null,
+              hot_lead: false,
+            },
+            ...prev,
+          ],
+    );
+    openConversation(hit.phone);
+    setPendingJump({ phone: hit.phone, q: searchQuery || search, messageId: hit.message_id });
+  }
+
+  /** Leave the open chat (its lock goes to whoever opens it next). */
+  function closeConversation() {
+    const prev = activePhoneRef.current;
+    if (prev) void callLock(prev, "release");
+    activePhoneRef.current = null;
+    setActivePhone(null);
+    setMessages([]);
+    setReplyTo(null);
+    if (editing) setComposer("");
+    setEditing(null);
+    setReactPicker(null);
+  }
+
+  /**
+   * Technical Support: "Mark as unread", in the system only — WhatsApp is not
+   * told. The chat closes (an open chat keeps marking itself read) and waits in
+   * the Unread tab; opening it again reads it as usual.
+   */
+  async function markConversationUnread(phone: string) {
+    setRowMenu(null);
+    if (activePhoneRef.current === phone) closeConversation();
+    setConversations((prev) =>
+      prev.map((c) => (c.phone === phone ? { ...c, unread_count: Math.max(1, Number(c.unread_count) || 0) } : c)),
+    );
+    try {
+      const res = await fetch("/api/whatsapp/conversations/unread", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        setSendError(errorText(json?.error, t("تعذّر تعليم المحادثة كغير مقروءة", "Could not mark the chat as unread")));
+        await loadConversations();
+      }
+    } catch {
+      setSendError(t("تعذّر تعليم المحادثة كغير مقروءة", "Could not mark the chat as unread"));
+      await loadConversations();
+    }
+  }
+
+  /** The other way round, without opening the chat (no read receipt to the customer). */
+  async function markConversationRead(phone: string) {
+    setRowMenu(null);
+    setConversations((prev) => prev.map((c) => (c.phone === phone ? { ...c, unread_count: 0 } : c)));
+    try {
+      await fetch("/api/whatsapp/conversations/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+    } catch {
+      /* the next refresh shows what the server holds */
+    }
+  }
+
   // Heartbeat while a conversation is open: keeps our hold alive (or tells us the
   // moment we win/lose it). The lock expires server-side ~45s after the last beat,
   // so a closed tab never keeps a conversation locked.
@@ -1247,6 +1848,10 @@ export function OmnichannelInboxWorkspace({
   /* ------------------------------- sending ------------------------------ */
 
   async function handleSend() {
+    if (editing) {
+      await saveEdit();
+      return;
+    }
     const text = composer.trim();
     if ((!text && !attachment) || !active || !me) return;
     // Someone else is on this conversation — don't even try (the server refuses too).
@@ -1305,7 +1910,13 @@ export function OmnichannelInboxWorkspace({
           agentId: me.username,
           agentName: me.displayName,
           customerName: active.customer_name || undefined,
-          brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
+          // Support always sends as "birdie_support", full stop — never the
+          // conversation's own stored line_brand. Old/merged threads on this
+          // line can carry a stale brand (e.g. "birdie") from before this
+          // number existed, and trusting that would route the reply through
+          // the general Cloud number instead of the support line, which has
+          // no 24h window because it is not Cloud at all. See whatsapp-send.ts.
+          brand: teamScope === "birdie_support" ? "birdie_support" : sendFromBrand || active.line_brand || defaultBrand || undefined,
           conversationInstance: active.instance || undefined,
           // WhatsApp quotes the original message when we pass its id; the API
           // already forwards this to the Cloud API as context.message_id.
@@ -1359,6 +1970,429 @@ export function OmnichannelInboxWorkspace({
     }
   }
 
+  /* ------------------------- edit (WhatsApp's "Edit") ------------------------ */
+
+  /**
+   * Our own text message, sent from the system by this agent, on an Evolution
+   * line, under 15 minutes old. Meta's Cloud API cannot edit a message at all.
+   * The server checks every one of these again.
+   */
+  function canEditMessage(m: ThreadMessage): boolean {
+    if (readOnly || !me || lockedByOther) return false;
+    if (String(m.direction || "").toLowerCase() === "inbound") return false;
+    if (!m.wa_message_id || m.status === "failed" || m.status === "sending") return false;
+    const rp = m.raw_payload || {};
+    if (rp.media || rp.media_kind || rp.location) return false;
+    if (rp.provider !== "evolution") return false;
+    if (String(rp.sent_by || "").toLowerCase() !== me.username.toLowerCase()) return false;
+    return nowTick - new Date(m.created_at).getTime() < EDIT_WINDOW_MS;
+  }
+
+  function startEdit(m: ThreadMessage) {
+    setMode("reply");
+    setReplyTo(null);
+    setAttachment(null);
+    setSendError("");
+    setEditing(m);
+    setComposer(m.body || "");
+    requestAnimationFrame(() => {
+      const box = composerRef.current;
+      if (box) {
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      }
+    });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setComposer("");
+  }
+
+  async function saveEdit() {
+    const target = editing;
+    const text = composer.trim();
+    if (!target || !text || !active) return;
+    if (text === (target.body || "").trim()) {
+      cancelEdit();
+      return;
+    }
+    if (Date.now() - new Date(target.created_at).getTime() >= EDIT_WINDOW_MS) {
+      setSendError(t("عدّت 15 دقيقة على الرسالة — واتساب مبيسمحش بتعديلها", "More than 15 minutes have passed — WhatsApp no longer allows editing it"));
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    // Show it straight away, as WhatsApp does; put it back if the edit is refused.
+    const before = target;
+    const editedAt = new Date().toISOString();
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === target.id
+          ? {
+              ...m,
+              body: text,
+              raw_payload: {
+                ...(m.raw_payload || {}),
+                edited_at: editedAt,
+                original_body: m.raw_payload?.original_body ?? m.body,
+              },
+            }
+          : m,
+      ),
+    );
+    setEditing(null);
+    setComposer("");
+    try {
+      const res = await fetch("/api/whatsapp/message/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: target.id, text }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        setMessages((prev) => prev.map((m) => (m.id === before.id ? before : m)));
+        setSendError(errorText(json?.error, t("تعذّر تعديل الرسالة", "Could not edit the message")));
+      } else if (json?.message?.id) {
+        const saved = json.message as ThreadMessage;
+        setMessages((prev) => prev.map((m) => (m.id === saved.id ? { ...m, ...saved } : m)));
+      }
+    } catch {
+      setMessages((prev) => prev.map((m) => (m.id === before.id ? before : m)));
+      setSendError(t("تعذّر تعديل الرسالة", "Could not edit the message"));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /* ------------------------------- reactions ------------------------------- */
+
+  /** A real WhatsApp message on a known line, inside the window the composer obeys. */
+  function canReactTo(m: ThreadMessage): boolean {
+    if (readOnly || !me || lockedByOther) return false;
+    if (!m.wa_message_id || m.status === "failed" || m.status === "sending") return false;
+    if (!m.raw_payload?.instance) return false;
+    return replyLineFree || serviceWindow(messages).open;
+  }
+
+  /** Send a reaction; the one we already put there takes it back (WhatsApp's toggle). */
+  async function sendReaction(m: ThreadMessage, emoji: string) {
+    setReactPicker(null);
+    const previous = m.raw_payload?.agent_reaction || "";
+    const next = previous === emoji ? "" : emoji;
+    const paint = (value: string) =>
+      setMessages((prev) =>
+        prev.map((x) => {
+          if (x.id !== m.id) return x;
+          const rp = { ...(x.raw_payload || {}) };
+          if (value) {
+            rp.agent_reaction = value;
+            rp.agent_reaction_by = me?.username ?? null;
+          } else {
+            delete rp.agent_reaction;
+            delete rp.agent_reaction_by;
+          }
+          return { ...x, raw_payload: rp };
+        }),
+      );
+    paint(next);
+    try {
+      const res = await fetch("/api/whatsapp/message/react", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: m.id, emoji: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.ok === false) {
+        paint(previous);
+        setSendError(errorText(json?.error, t("تعذّر إرسال الريأكشن", "Could not send the reaction")));
+      }
+    } catch {
+      paint(previous);
+      setSendError(t("تعذّر إرسال الريأكشن", "Could not send the reaction"));
+    }
+  }
+
+  /* ---------------------- quick replies (support only) ---------------------- */
+
+  const canQuickReply = teamScope === "birdie_support" && !readOnly;
+  // "/" at the start of the message, on one line, opens the list filtered by what follows.
+  const slashMode = canQuickReply && mode === "reply" && !editing && /^\/[^\n]*$/.test(composer) && composer !== slashDismissed;
+  const quickPanelOpen = canQuickReply && mode === "reply" && !editing && (quickOpen || slashMode);
+  const quickList: QuickReply[] = quickPanelOpen ? searchQuickReplies(slashMode ? composer.slice(1) : quickQuery) : [];
+
+  /** Write the chosen reply into the composer; the agent can still edit it before sending. */
+  function pickQuickReply(r: QuickReply) {
+    const current = composer;
+    const next = !current.trim() || /^\/[^\n]*$/.test(current) ? r.text : `${current.replace(/\s+$/, "")}\n${r.text}`;
+    setComposer(next);
+    setQuickOpen(false);
+    setQuickQuery("");
+    setQuickIndex(0);
+    setSlashDismissed(null);
+    requestAnimationFrame(() => {
+      const box = composerRef.current;
+      if (box) {
+        box.focus();
+        box.setSelectionRange(next.length, next.length);
+      }
+    });
+  }
+
+  // The list opened from its button closes on a click anywhere else.
+  useEffect(() => {
+    if (!quickOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (quickPanelRef.current?.contains(target) || quickButtonRef.current?.contains(target)) return;
+      setQuickOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [quickOpen]);
+
+  // The composer grows with its text (up to its max height, then scrolls), so a
+  // reply of several lines - a quick reply, a pasted address - is read whole
+  // before it is sent.
+  useEffect(() => {
+    const box = composerRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 112)}px`;
+  }, [composer]);
+
+  /* ------------------------- forward (WhatsApp's) -------------------------- */
+
+  /** Anything with content: a text, a photo, a video, a file, a voice note. */
+  function canForward(m: ThreadMessage): boolean {
+    if (readOnly || !me || m.id.startsWith("tmp-") || m.status === "failed" || m.status === "sending") return false;
+    const rp = m.raw_payload || {};
+    if (rp.media || (rp.media_kind === "audio" && rp.media_data_url)) return true;
+    const body = (m.body || "").trim();
+    return Boolean(body) && body !== "(no text)" && !/^\[.+\]$/.test(body);
+  }
+
+  /** The one line the forward dialog shows for what is being sent. */
+  function forwardPreview(m: ThreadMessage): string {
+    const rp = m.raw_payload || {};
+    const caption = /^\[.+\]$/.test((m.body || "").trim()) ? "" : (m.body || "").trim();
+    const kind = String(rp.media?.kind || (rp.media_kind === "audio" ? "audio" : "")).toLowerCase();
+    const label =
+      kind === "image" || kind === "sticker" ? t("📷 صورة", "📷 Photo")
+      : kind === "video" ? t("🎬 فيديو", "🎬 Video")
+      : kind === "audio" ? t("🎤 رسالة صوتية", "🎤 Voice message")
+      : kind ? `📄 ${rp.media?.filename || t("ملف", "File")}`
+      : "";
+    return [label, caption].filter(Boolean).join(" — ") || t("رسالة", "Message");
+  }
+
+  /** The line a forward stays on: this chat's own, else the message's. */
+  const forwardLine = (forwardMsg ? (active?.instance || forwardMsg.raw_payload?.instance || "") : "").toLowerCase();
+
+  /** The other customers of the same line, newest first (groups and hidden chats left out). */
+  const forwardCandidates = (() => {
+    if (!forwardMsg) return [];
+    const seen = new Set<string>();
+    return conversations.filter((c) => {
+      if (c.is_group || c.phone === active?.phone || hiddenPhones.has(c.phone) || seen.has(c.phone)) return false;
+      if (forwardLine && String(c.instance || "").toLowerCase() !== forwardLine) return false;
+      seen.add(c.phone);
+      return true;
+    });
+  })();
+
+  /** A file as base64, without the "data:...;base64," head. */
+  function blobToBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  /**
+   * Send the message on to each chosen chat through manual-send, one by one -
+   * the same route a typed reply takes, so every rule it applies (the customer's
+   * own line, the 24-hour window, the lock, the cooldown, the daily cap) applies
+   * to a forward too. A file is fetched once from the media store and re-sent.
+   */
+  async function forwardMessage(
+    m: ThreadMessage,
+    phones: string[],
+    report: (phone: string, status: ForwardStatus) => void,
+  ): Promise<string | null> {
+    if (!me) return t("سجّل دخول الأول", "Sign in first");
+    const rp = m.raw_payload || {};
+    const body = (m.body || "").trim();
+    const caption = body && !/^\[.+\]$/.test(body) && body !== "(no text)" ? body : undefined;
+    let payload: Record<string, unknown>;
+    try {
+      if (rp.media_kind === "audio" && rp.media_data_url) {
+        const [head, data] = String(rp.media_data_url).split(",");
+        payload = { mediaBase64: data, mimeType: head.replace(/^data:/, "").replace(/;base64$/, "") || "audio/ogg", voiceNote: true };
+      } else if (rp.media && m.wa_message_id) {
+        const res = await fetch(`/api/whatsapp/media/${encodeURIComponent(m.wa_message_id)}`);
+        if (!res.ok) return t("الملف ده مبقاش متاح، فمينفعش يتحول", "This file is no longer available, so it cannot be forwarded");
+        const blob = await res.blob();
+        const mime = String(rp.media.mimetype || blob.type || "application/octet-stream").split(";")[0].trim();
+        const limit = whatsAppMediaLimit(mime);
+        if (blob.size > limit) {
+          return t(`الملف حجمه ${formatBytes(blob.size)} وواتساب أقصى حد عنده ${formatBytes(limit)}`, `The file is ${formatBytes(blob.size)}; WhatsApp allows ${formatBytes(limit)}`);
+        }
+        const base64 = await blobToBase64(blob);
+        const isVoice = String(rp.media.kind || "").toLowerCase() === "audio" && mime.includes("ogg");
+        const ext = (mime.split("/")[1] || "bin").replace("jpeg", "jpg").replace("quicktime", "mov");
+        payload = isVoice
+          ? { mediaBase64: base64, mimeType: mime, voiceNote: true }
+          : { mediaBase64: base64, mimeType: mime, filename: rp.media.filename || `file.${ext}`, message: caption };
+      } else if (caption) {
+        payload = { message: caption };
+      } else {
+        return t("مفيش حاجة في الرسالة دي تتحول", "There is nothing in this message to forward");
+      }
+    } catch {
+      return t("تعذّر تجهيز الرسالة للتحويل", "Could not prepare the message for forwarding");
+    }
+
+    for (const phone of phones) {
+      const target = conversations.find((c) => c.phone === phone);
+      report(phone, { state: "sending" });
+      try {
+        const res = await fetch("/api/whatsapp/manual-send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone,
+            ...payload,
+            agentId: me.username,
+            agentName: me.displayName,
+            customerName: target?.customer_name || undefined,
+            // The same choice handleSend makes: support always sends as support.
+            brand: teamScope === "birdie_support" ? "birdie_support" : sendFromBrand || target?.line_brand || defaultBrand || undefined,
+            conversationInstance: target?.instance || undefined,
+            forwarded: true,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        report(
+          phone,
+          res.ok && json?.ok !== false
+            ? { state: "ok" }
+            : { state: "error", error: errorText(json?.error, t("موصلتش", "Not sent")) },
+        );
+      } catch {
+        report(phone, { state: "error", error: t("خطأ في الاتصال", "Connection error") });
+      }
+    }
+    void loadConversations();
+    return null;
+  }
+
+  /* --------------------- attachments: pick, paste, drop --------------------- */
+
+  /** Whether a file may be attached right now (the same rule as the paperclip). */
+  function attachAllowed(): boolean {
+    return (
+      mode === "reply" &&
+      !editing &&
+      !lockedByOther &&
+      (replyLineFree || serviceWindow(messages).open)
+    );
+  }
+
+  /** Check, shrink and stage one file for sending — from the paperclip, a paste or a drop. */
+  async function attachFile(file: File) {
+    try {
+      // A phone photo is usually 8-12 MB and WhatsApp refuses anything over 5, so
+      // shrink it here rather than let the send fail after the agent thinks it went.
+      const prepared = await shrinkImageIfNeeded(file);
+      const check = validateWhatsAppMediaFile(prepared);
+      if (!check.ok) {
+        if (check.error === "unsupported_type") {
+          setSendError(t("نوع الملف ده مش مدعوم على واتساب", "WhatsApp does not support this file type"));
+        } else {
+          const kind = whatsAppMediaKind(prepared.type);
+          const label = { image: t("الصورة", "image"), video: t("الفيديو", "video"), audio: t("الملف الصوتى", "audio file"), document: t("الملف", "file"), sticker: t("الملصق", "sticker") }[kind];
+          setSendError(
+            t(
+              `${label} حجمه ${formatBytes(prepared.size)} وواتساب أقصى حد عنده ${formatBytes(whatsAppMediaLimit(prepared.type))}. اضغطه وجرّب تانى.`,
+              `This ${kind} is ${formatBytes(prepared.size)} — WhatsApp's limit is ${formatBytes(whatsAppMediaLimit(prepared.type))}. Compress it and try again.`,
+            ),
+          );
+        }
+        return;
+      }
+      setAttachment(await buildWhatsAppMediaAttachment(prepared));
+      setSendError(
+        prepared !== file
+          ? t(`تم ضغط الصورة من ${formatBytes(file.size)} إلى ${formatBytes(prepared.size)} لتناسب واتساب`, `Photo compressed from ${formatBytes(file.size)} to ${formatBytes(prepared.size)} to fit WhatsApp`)
+          : "",
+      );
+      composerRef.current?.focus();
+    } catch {
+      setSendError(t("تعذّر تجهيز الملف", "Could not prepare the file"));
+    }
+  }
+
+  /** The files a paste or drop carries (a screenshot arrives as an item, not a file). */
+  function filesIn(data: DataTransfer | null): File[] {
+    if (!data) return [];
+    const files = Array.from(data.files || []);
+    if (files.length) return files;
+    return Array.from(data.items || [])
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => Boolean(f));
+  }
+
+  /** Stage the first file, and say so when more than one came. */
+  function attachFirstOf(files: File[]) {
+    if (!files.length) return;
+    if (!attachAllowed()) {
+      setSendError(
+        editing
+          ? t("خلّص التعديل الأول وبعدين الصق الملف", "Finish the edit before pasting a file")
+          : t("مينفعش تبعت ملف دلوقتي — برّا الـ24 ساعة أو المحادثة مع موظف تاني", "A file cannot be sent right now — outside the 24-hour window, or another agent has this chat"),
+      );
+      return;
+    }
+    void attachFile(files[0]).then(() => {
+      if (files.length > 1) {
+        setSendError(t(`اتلزق أول ملف بس من ${files.length} — ابعته وبعدين الصق اللي بعده`, `Only the first of ${files.length} files was added — send it, then add the next`));
+      }
+    });
+  }
+
+  /**
+   * Paste a photo, video or file copied on the computer (WhatsApp Web's paste).
+   * Text that is also on the clipboard wins: Excel and Word put a picture of the
+   * copied cells there next to the text, and the agent meant the text.
+   */
+  function onComposerPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const files = filesIn(e.clipboardData);
+    if (!files.length) return;
+    if ((e.clipboardData.getData("text/plain") || "").trim()) return;
+    e.preventDefault();
+    attachFirstOf(files);
+  }
+
+  function onThreadDragOver(e: React.DragEvent<HTMLDivElement>) {
+    if (readOnly || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!dragOver) setDragOver(true);
+  }
+
+  function onThreadDrop(e: React.DragEvent<HTMLDivElement>) {
+    if (readOnly) return;
+    const files = filesIn(e.dataTransfer);
+    setDragOver(false);
+    if (!files.length) return;
+    e.preventDefault();
+    attachFirstOf(files);
+  }
+
   /** The message a reply quotes, if it is still loaded in this thread. */
   function quotedOf(m: ThreadMessage): ThreadMessage | null {
     const id = m.raw_payload?.context?.id;
@@ -1399,7 +2433,13 @@ export function OmnichannelInboxWorkspace({
           agentId: me.username,
           agentName: me.displayName,
           customerName: active.customer_name || undefined,
-          brand: sendFromBrand || active.line_brand || defaultBrand || undefined,
+          // Support always sends as "birdie_support", full stop — never the
+          // conversation's own stored line_brand. Old/merged threads on this
+          // line can carry a stale brand (e.g. "birdie") from before this
+          // number existed, and trusting that would route the reply through
+          // the general Cloud number instead of the support line, which has
+          // no 24h window because it is not Cloud at all. See whatsapp-send.ts.
+          brand: teamScope === "birdie_support" ? "birdie_support" : sendFromBrand || active.line_brand || defaultBrand || undefined,
         }),
       });
       const json = await res.json();
@@ -1437,6 +2477,8 @@ export function OmnichannelInboxWorkspace({
     if (tab === "mine" && (c.owner_username || "").toLowerCase() !== me?.username) return false;
     if (tab === "unread" && !(Number(c.unread_count) > 0)) return false;
     if (tab === "hot" && !c.hot_lead) return false;
+    if (leadClassFilter === "new" && c.lead_status) return false;
+    if (leadClassFilter === "customer" && c.lead_status !== "purchased") return false;
     // Admin brand/agent filters. The dropdowns only render for a manager (seeAll),
     // so a non-manager keeps both at "all" and these are no-ops — no seeAll gate is
     // needed here, and leaving it off keeps the filter honest even if seeAll ever
@@ -1471,8 +2513,14 @@ export function OmnichannelInboxWorkspace({
     //
     // The read-only campaign monitor keeps the plain receipt-time order — she is
     // watching arrivals, not working a queue.
+    //
+    // The redesigned Birdie/Melsya/Support view asked for plain WhatsApp-style
+    // ordering instead: a conversation never jumps anywhere just because it was
+    // opened or is unread — only a genuinely new message (a real last_message_at
+    // change, already how the server orders this list) moves it. Everyone else
+    // keeps the unread-first behavior above, unchanged.
     .sort((a, b) => {
-      if (readOnly) return 0;
+      if (readOnly || useNewTheme) return 0;
       // The conversation currently open counts as "unread" for ordering only, so it
       // does not slide down the list the moment it is marked read while the agent is
       // still reading it.
@@ -1496,10 +2544,201 @@ export function OmnichannelInboxWorkspace({
     customers: conversations.filter((c) => !c.is_group).length,
     groups: conversations.filter((c) => c.is_group).length,
     hot: conversations.filter((c) => Boolean(c.hot_lead)).length,
+    // Sidebar-nav redesign only: these two need to stay stable regardless of
+    // whichever `kind` happens to be selected, unlike `counts` above (which is
+    // deliberately kind-scoped for the chip row's own badges) — the nav list's
+    // "Mine"/"Unread" rows mean "across everything", not "within this kind".
+    mine: conversations.filter((c) => !hiddenPhones.has(c.phone) && (c.owner_username || "").toLowerCase() === me?.username).length,
+    unread: conversations.filter((c) => !hiddenPhones.has(c.phone) && Number(c.unread_count) > 0).length,
+    // Managers' "Unassigned" row (redesign): customers nobody owns yet.
+    unassigned: conversations.filter((c) => !hiddenPhones.has(c.phone) && !c.owner_username).length,
   };
 
+  // Sidebar-nav redesign only: real lead_status counts for the "lead
+  // classification" section (new = never triaged, customer = purchased) —
+  // also unscoped by `kind`, same reasoning as kindCounts.mine/unread above.
+  const leadClassCounts = {
+    new: conversations.filter((c) => !hiddenPhones.has(c.phone) && !c.lead_status).length,
+    customer: conversations.filter((c) => !hiddenPhones.has(c.phone) && c.lead_status === "purchased").length,
+  };
+
+  // Sidebar-nav redesign only — lives in its own column (see the grid below).
+  // One flat primary list (All/Mine/Unread/Customers/Groups) plus a real
+  // lead-classification group (New/Hot/Customer, from the existing
+  // lead_status + hot_lead fields) — every item sets the SAME kind/tab/
+  // leadClassFilter state the original chips did, just reorganized and
+  // reset-together so exactly one reads as "selected" at a time.
+  // The sidebar workspace on screen (redesign), or null for the chat itself.
+  // Always null in the original look, so its polls and layout stay as they were.
+  const shownExtra: string | null = !useNewTheme
+    ? null
+    : view === "dashboard" && readOnly
+      ? "dashboard"
+      : view === "snapchat" && canSeeSnapLeads
+        ? "snapchat"
+        : activeExtra || null;
+  // Tell the polls whether a workspace covers the chat, and catch the list up
+  // at once when the chat comes back.
+  const prevShownExtraRef = useRef<string | null>(null);
+  useEffect(() => {
+    extraShownRef.current = Boolean(shownExtra);
+    const was = prevShownExtraRef.current;
+    prevShownExtraRef.current = shownExtra;
+    if (was && !shownExtra && me) {
+      void loadConversations();
+      if (activePhoneRef.current) loadThread(activePhoneRef.current, true);
+    }
+  }, [shownExtra, me, loadConversations, loadThread]);
+  function selectNav(opts: {
+    kind?: "customers" | "groups" | "all" | "hot";
+    tab?: FilterTab;
+    leadClass?: "all" | "new" | "customer";
+  }) {
+    setKind(opts.kind ?? "all");
+    setTab(opts.tab ?? "all");
+    setLeadClassFilter(opts.leadClass ?? "all");
+    // Any inbox filter means "back to the chat" when a sidebar workspace is open.
+    if (view !== "inbox") setView("inbox");
+    if (activeExtra) onSelectExtra?.(null);
+  }
+  // Redesign sidebar "Management" entries: the page's own workspaces
+  // (sideNavExtras) plus, for the campaign monitor, the views this component
+  // already has (dashboard, Snapchat leads) and Toqa's campaigns launcher.
+  // Everything new in this sidebar is limited to the pages that pass
+  // forceRedesign; the agents' pages keep their sidebar exactly as it was.
+  type NavExtra = { key: string; label: string; icon: React.ComponentType<{ className?: string }>; href?: string };
+  const navExtras: NavExtra[] = [
+    ...(sideNavExtras || []),
+    ...(useNewTheme && forceRedesign && readOnly
+      ? [
+          { key: "dashboard", label: t("داشبورد ميجا شات", "MegaChat dashboard"), icon: BarChart3 },
+          ...(canSeeSnapLeads ? [{ key: "snapchat", label: t("ليدز سناب شات", "Snapchat leads"), icon: SnapchatIcon }] : []),
+          ...(me?.username === "m_44077"
+            ? [{ key: "campaigns-link", label: t("الحملات", "Campaigns"), icon: Rocket, href: "/dashboard/crm/campaigns" }]
+            : []),
+        ]
+      : []),
+  ];
+  function selectExtra(key: string) {
+    if (key === "dashboard" || key === "snapchat") {
+      if (activeExtra) onSelectExtra?.(null);
+      setView(key);
+      return;
+    }
+    if (view !== "inbox") setView("inbox");
+    onSelectExtra?.(key);
+  }
+  const onChat = !shownExtra;
+  const navIdle = leadClassFilter === "all";
+  const navTotalCount = conversations.filter((c) => !hiddenPhones.has(c.phone)).length;
+  type NavItem = { key: string; label: string; icon: React.ComponentType<{ className?: string }>; count: number; active: boolean; onClick: () => void };
+  const navAll: NavItem = { key: "all", label: t("الكل", "All"), icon: MessageCircle, count: navTotalCount, active: onChat && navIdle && kind === "all" && tab === "all", onClick: () => selectNav({}) };
+  const navMine: NavItem = { key: "mine", label: t("محادثاتي", "Mine"), icon: User2, count: kindCounts.mine, active: onChat && navIdle && tab === "mine", onClick: () => selectNav({ tab: "mine" }) };
+  const navUnassigned: NavItem = { key: "unassigned", label: t("غير موزعة", "Unassigned"), icon: UserX, count: kindCounts.unassigned, active: onChat && navIdle && tab === "unassigned", onClick: () => selectNav({ tab: "unassigned" }) };
+  const navUnread: NavItem = { key: "unread", label: t("غير مقروءة", "Unread"), icon: Clock, count: kindCounts.unread, active: onChat && navIdle && tab === "unread", onClick: () => selectNav({ tab: "unread" }) };
+  const navCustomers: NavItem = { key: "customers", label: t("العملاء", "Customers"), icon: UserCheck, count: kindCounts.customers, active: onChat && navIdle && kind === "customers" && tab === "all", onClick: () => selectNav({ kind: "customers" }) };
+  const navGroups: NavItem = { key: "groups", label: t("الجروبات", "Groups"), icon: Users2, count: kindCounts.groups, active: onChat && navIdle && kind === "groups", onClick: () => selectNav({ kind: "groups" }) };
+  // Agents: their own chats. A manager owns none, so "Unassigned" takes that
+  // place (who still needs an agent); the monitor owns nothing and assigns
+  // nothing, so she gets neither. Groups only where groups are fetched at all.
+  const navItems: NavItem[] =
+    forceRedesign && readOnly
+      ? [navAll, navUnread, navCustomers]
+      : forceRedesign && me?.seeAll
+        ? [navAll, navUnassigned, navUnread, navCustomers, ...(isHudaLight ? [] : [navGroups])]
+        : [navAll, navMine, navUnread, navCustomers, navGroups];
+  const navLeadItems = [
+    { key: "new", label: t("عميل جديد", "New lead"), dot: "#6E8CA0", count: leadClassCounts.new, active: onChat && leadClassFilter === "new", onClick: () => selectNav({ leadClass: "new" }) },
+    { key: "hot", label: t("هوت ليد", "Hot lead"), dot: "var(--mc-terracotta, #CC7A5C)", count: kindCounts.hot, active: onChat && navIdle && tab === "hot", onClick: () => selectNav({ tab: "hot" }) },
+    { key: "customer", label: t("عميل حالي", "Customer"), dot: "#93AC79", count: leadClassCounts.customer, active: onChat && leadClassFilter === "customer", onClick: () => selectNav({ leadClass: "customer" }) },
+  ] as const;
+  const navSidebarContent = (
+    <>
+      <nav className="flex flex-col gap-0.5">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.key}
+              onClick={item.onClick}
+              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-bold text-slate-600 transition"
+              style={item.active ? { background: "var(--mc-amber-soft)", color: "var(--mc-amber)" } : undefined}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="flex-1 text-start">{item.label}</span>
+              <span className="text-xs font-black">{item.count}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="my-2 flex items-center justify-between px-2.5">
+        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t("تصنيف الليد", "Lead status")}</span>
+        <button onClick={() => loadConversations()} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
+          <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+      <nav className="flex flex-col gap-0.5">
+        {navLeadItems.map((item) => (
+          <button
+            key={item.key}
+            onClick={item.onClick}
+            className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-bold text-slate-600 transition"
+            style={item.active ? { background: "var(--mc-amber-soft)", color: "var(--mc-amber)" } : undefined}
+          >
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
+            <span className="flex-1 text-start">{item.label}</span>
+            <span className="text-xs font-black">{item.count}</span>
+          </button>
+        ))}
+      </nav>
+      {navExtras.length > 0 && (
+        <>
+          <div className="my-2 px-2.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t("الإدارة", "Management")}</span>
+          </div>
+          <nav className="flex flex-col gap-0.5">
+            {navExtras.map((item) => {
+              const Icon = item.icon;
+              const isActive = shownExtra === item.key;
+              const cls = "flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-bold text-slate-600 transition";
+              const style = isActive ? { background: "var(--mc-amber-soft)", color: "var(--mc-amber)" } : undefined;
+              return item.href ? (
+                <Link key={item.key} href={item.href} className={cls} style={style}>
+                  <Icon className="h-4 w-4" />
+                  <span className="flex-1 text-start">{item.label}</span>
+                </Link>
+              ) : (
+                <button key={item.key} type="button" onClick={() => selectExtra(item.key)} className={cls} style={style} aria-current={isActive ? "page" : undefined}>
+                  <Icon className="h-4 w-4" />
+                  <span className="flex-1 text-start">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5 px-2.5">
+        <span
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
+          style={{ background: "var(--mc-amber-soft)", color: "var(--mc-amber)" }}
+        >
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--mc-amber)" }} />
+          {t("واتساب", "WhatsApp")}
+        </span>
+        {[t("سناب شات", "Snapchat"), t("ماسنجر", "Messenger"), t("تيليجرام", "Telegram")].map((label) => (
+          <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+            {label}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+
   // The monitor (Toqa) has no groups, so her middle tab is "Hot" — one click filters
-  // the list down to the hot-flagged chats. Agents keep the usual "Groups" tab.
+  // the list down to the hot-flagged chats. Agents keep the usual "Groups" tab,
+  // except Birdie/Melsya sales agents (who never work WhatsApp groups) and Huda
+  // (m_518, the call-center manager — groups dropped from her view, see isHudaLight).
   const kindTabs: { key: "customers" | "groups" | "all" | "hot"; label: string; count: number | null }[] =
     readOnly
       ? [
@@ -1507,11 +2746,16 @@ export function OmnichannelInboxWorkspace({
           { key: "hot", label: t("الهوت", "Hot"), count: kindCounts.hot },
           { key: "all", label: t("الكل", "All"), count: null },
         ]
-      : [
-          { key: "customers", label: t("العملاء", "Customers"), count: kindCounts.customers },
-          { key: "groups", label: t("الجروبات", "Groups"), count: kindCounts.groups },
-          { key: "all", label: t("الكل", "All"), count: null },
-        ];
+      : isBirdieSalesAgentView || isHudaLight
+        ? [
+            { key: "customers", label: t("العملاء", "Customers"), count: kindCounts.customers },
+            { key: "all", label: t("الكل", "All"), count: null },
+          ]
+        : [
+            { key: "customers", label: t("العملاء", "Customers"), count: kindCounts.customers },
+            { key: "groups", label: t("الجروبات", "Groups"), count: kindCounts.groups },
+            { key: "all", label: t("الكل", "All"), count: null },
+          ];
 
   // The tabs answer the only two questions an agent asks of this list: who is waiting
   // for a reply, and which lead is worth calling first. "Unassigned"/"Mine" answered
@@ -1533,12 +2777,214 @@ export function OmnichannelInboxWorkspace({
 
   const activeNotes = active ? localNotes[active.phone] || [] : [];
 
+  // The list's word search (the debounced text, which is what the hits are for).
+  const wordSearchOn = !readOnly && searchQuery.trim().length >= 2 && search.trim().length >= 2;
+  const showWordSection = wordSearchOn && (wordSearching || (wordHits?.length ?? 0) > 0);
+  // "Mark as unread" is Technical Support's only.
+  const canMarkUnread = teamScope === "birdie_support" && !readOnly;
+
+  // The monitor-only message search, drawn in the tab row (original look) or
+  // above the conversation list (redesign).
+  const renderMessageSearch = (wrapperClass: string) => (
+    <div className={wrapperClass}>
+      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm focus-within:border-violet-300">
+        <Search className="h-4 w-4 shrink-0 text-slate-400" />
+        <input
+          value={msgSearch}
+          onChange={(e) => setMsgSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void runMessageSearch();
+            if (e.key === "Escape") {
+              setMsgResults(null);
+              setMsgSearch("");
+            }
+          }}
+          placeholder={t("ابحث بكلمة داخل كل الرسائل…", "Search a word across all messages…")}
+          className="w-full bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
+        />
+        {(msgSearch || msgResults) && (
+          <button
+            onClick={() => {
+              setMsgSearch("");
+              setMsgResults(null);
+            }}
+            className="shrink-0 text-slate-400 hover:text-slate-600"
+            title={t("مسح", "Clear")}
+          >
+            ✕
+          </button>
+        )}
+        <button
+          onClick={() => void runMessageSearch()}
+          disabled={msgSearching || msgSearch.trim().length < 2}
+          className="shrink-0 rounded-lg bg-violet-600 px-3 py-1 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-50"
+        >
+          {t("بحث", "Search")}
+        </button>
+      </div>
+
+      {(msgSearching || msgResults) && (
+        <div className="absolute z-40 mt-2 max-h-[60vh] w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          {msgSearching ? (
+            <p className="p-4 text-center text-sm text-slate-500">{t("جاري البحث…", "Searching…")}</p>
+          ) : msgResults && msgResults.length === 0 ? (
+            <p className="p-4 text-center text-sm text-slate-500">
+              {t("لا توجد رسائل تحتوي على هذه الكلمة", "No messages contain this word")}
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              <li className="bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-500">
+                {t(`${msgResults!.length} محادثة`, `${msgResults!.length} chats`)}
+              </li>
+              {msgResults!.map((h) => (
+                <li key={h.phone}>
+                  <button
+                    onClick={() => openSearchHit(h)}
+                    className="flex w-full items-start gap-3 p-3 text-start transition hover:bg-violet-50"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-black text-violet-700">
+                      {(h.customer_name || h.phone).slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-bold text-slate-800" dir="ltr">
+                          {h.customer_name || h.phone}
+                        </p>
+                        {h.count > 1 && (
+                          <span className="shrink-0 rounded-full bg-violet-100 px-2 text-[11px] font-bold text-violet-700">
+                            {h.count}
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-slate-500">{h.snippet}</p>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  // Snapchat leads, drawn above the inbox (original look) or in the main area
+  // beside the sidebar (redesign).
+  const snapchatPane = (
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-yellow-50/60 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <SnapchatIcon className="h-4 w-4 text-yellow-600" />
+            <div>
+              <h2 className="text-sm font-black text-slate-900">{t("ليدز سناب شات", "Snapchat leads")}</h2>
+              <p className="text-[11px] font-semibold text-slate-500">
+                {t(
+                  "كل ليد بيوصل من نماذج سناب شات وبيتوزّع على الفريق تلقائياً.",
+                  "Every lead arriving from Snapchat forms, distributed to the team automatically.",
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {snapLeads && (
+              <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-1 text-[11px] font-bold text-yellow-800">
+                {snapLeads.length} {t("ليد", "leads")}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadSnapLeads()}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+            >
+              {t("تحديث", "Refresh")}
+            </button>
+          </div>
+        </div>
+
+        <div className="max-h-[72vh] overflow-auto">
+          {snapLoading && !snapLeads ? (
+            <p className="p-6 text-center text-sm font-semibold text-slate-400">{t("بيحمّل…", "Loading…")}</p>
+          ) : snapError && !snapLeads ? (
+            <p className="p-6 text-center text-sm font-semibold text-rose-500">
+              {t("تعذّر تحميل الليدز.", "Could not load the leads.")}
+            </p>
+          ) : !snapLeads?.length ? (
+            <p className="p-6 text-center text-sm font-semibold text-slate-400">
+              {t("مفيش ليدز لسه.", "No leads yet.")}
+            </p>
+          ) : (
+            <table className="w-full text-start text-[12px]">
+              <thead className="sticky top-0 bg-slate-50 text-[11px] font-black text-slate-500">
+                <tr>
+                  {[
+                    t("الوقت", "Time"),
+                    t("الاسم", "Name"),
+                    t("الرقم", "Phone"),
+                    t("الفورم / الحملة", "Form / Campaign"),
+                    t("الموظف", "Agent"),
+                    t("الحالة", "Status"),
+                  ].map((h) => (
+                    <th key={h} className="whitespace-nowrap px-3 py-2 text-start font-black">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {snapLeads.map((l) => (
+                  <tr key={l.lead_id} className="border-t border-slate-100 align-top hover:bg-slate-50/60">
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-500">
+                      {new Date(l.received_at).toLocaleString(isAr ? "ar-EG" : "en-GB")}
+                    </td>
+                    <td className="px-3 py-2 font-bold text-slate-800">{l.name || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-700" dir="ltr">
+                      {l.phone || "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="font-bold text-slate-700">{l.form_name}</div>
+                      {l.campaign_name && (
+                        <div className="text-[11px] font-semibold text-slate-400">{l.campaign_name}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono font-bold text-slate-700">
+                      {l.owner || "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {l.status === "distributed" ? (
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          {t("اتوزّع", "Distributed")}
+                        </span>
+                      ) : l.status === "existing_owner" ? (
+                        <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700">
+                          {t("عميل موجود — فضل مع نفس الموظف", "Existing customer — kept with the same agent")}
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
+                          {t("بدون رقم", "No phone")}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+  );
+
   /* -------------------------------- render ------------------------------ */
 
   return (
-    <div className="space-y-4" dir={isAr ? "rtl" : "ltr"}>
+    <div
+      className={`space-y-4${useNewTheme ? " mc-redesign" : ""}`}
+      dir={isAr ? "rtl" : "ltr"}
+      data-mc-theme={useNewTheme ? theme : undefined}
+    >
       <TransferRequestsPanel />
-      {!embedded && (
+      {/* Birdie/Melsya sales agents only ever have WhatsApp here (Snapchat leads are
+          monitor+ only, the rest are "coming soon" chips) — the branding bar is pure
+          clutter for them, so it's skipped entirely rather than shown inert. Same for
+          Huda (m_518, the call-center manager): a lighter page per her own request. */}
+      {!embedded && !isBirdieSalesAgentView && !isHudaLight && !useNewTheme && (
         <section className="rounded-2xl border border-violet-200 bg-violet-50/80 px-4 py-2.5 shadow-[0_10px_30px_rgba(15,23,42,0.06)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -1598,8 +3044,9 @@ export function OmnichannelInboxWorkspace({
         </section>
       )}
 
-      {/* Monitor-only tabs: the live inbox vs the campaign analytics dashboard. */}
-      {readOnly && (
+      {/* Monitor-only tabs: the live inbox vs the campaign analytics dashboard.
+          In the redesign these live in the sidebar's "Management" section. */}
+      {readOnly && !useNewTheme && (
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setView("inbox")}
@@ -1614,211 +3061,155 @@ export function OmnichannelInboxWorkspace({
             <BarChart3 className="h-4 w-4" />{t("داش بورد", "Dashboard")}
           </button>
 
-          {/* WhatsApp-style search across the CONTENT of every message. */}
-          <div className="relative w-full sm:ms-auto sm:w-[420px]">
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm focus-within:border-violet-300">
-              <Search className="h-4 w-4 shrink-0 text-slate-400" />
-              <input
-                value={msgSearch}
-                onChange={(e) => setMsgSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void runMessageSearch();
-                  if (e.key === "Escape") {
-                    setMsgResults(null);
-                    setMsgSearch("");
-                  }
-                }}
-                placeholder={t("ابحث بكلمة داخل كل الرسائل…", "Search a word across all messages…")}
-                className="w-full bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
-              />
-              {(msgSearch || msgResults) && (
-                <button
-                  onClick={() => {
-                    setMsgSearch("");
-                    setMsgResults(null);
-                  }}
-                  className="shrink-0 text-slate-400 hover:text-slate-600"
-                  title={t("مسح", "Clear")}
-                >
-                  ✕
-                </button>
-              )}
-              <button
-                onClick={() => void runMessageSearch()}
-                disabled={msgSearching || msgSearch.trim().length < 2}
-                className="shrink-0 rounded-lg bg-violet-600 px-3 py-1 text-xs font-bold text-white transition hover:bg-violet-700 disabled:opacity-50"
-              >
-                {t("بحث", "Search")}
-              </button>
-            </div>
+          {/* Toqa (m_44077) only: she may also LAUNCH campaigns, not just watch
+              them. Every other monitor account never sees this tab. */}
+          {me?.username === "m_44077" && (
+            <Link
+              href="/dashboard/crm/campaigns"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-black text-slate-600 shadow-sm transition hover:bg-slate-100"
+            >
+              <Rocket className="h-4 w-4" />{t("الحملات", "Campaigns")}
+            </Link>
+          )}
 
-            {(msgSearching || msgResults) && (
-              <div className="absolute z-40 mt-2 max-h-[60vh] w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
-                {msgSearching ? (
-                  <p className="p-4 text-center text-sm text-slate-500">{t("جاري البحث…", "Searching…")}</p>
-                ) : msgResults && msgResults.length === 0 ? (
-                  <p className="p-4 text-center text-sm text-slate-500">
-                    {t("لا توجد رسائل تحتوي على هذه الكلمة", "No messages contain this word")}
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-slate-100">
-                    <li className="bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-500">
-                      {t(`${msgResults!.length} محادثة`, `${msgResults!.length} chats`)}
-                    </li>
-                    {msgResults!.map((h) => (
-                      <li key={h.phone}>
-                        <button
-                          onClick={() => openSearchHit(h)}
-                          className="flex w-full items-start gap-3 p-3 text-start transition hover:bg-violet-50"
-                        >
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-black text-violet-700">
-                            {(h.customer_name || h.phone).slice(0, 1).toUpperCase()}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="truncate text-sm font-bold text-slate-800" dir="ltr">
-                                {h.customer_name || h.phone}
-                              </p>
-                              {h.count > 1 && (
-                                <span className="shrink-0 rounded-full bg-violet-100 px-2 text-[11px] font-bold text-violet-700">
-                                  {h.count}
-                                </span>
-                              )}
-                            </div>
-                            <p className="truncate text-xs text-slate-500">{h.snippet}</p>
-                          </div>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
+          {/* WhatsApp-style search across the CONTENT of every message. */}
+          {renderMessageSearch("relative w-full sm:ms-auto sm:w-[420px]")}
         </div>
       )}
 
-      {readOnly && view === "dashboard" && (
+      {readOnly && !useNewTheme && view === "dashboard" && (
         <div className="h-[78vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <CampaignDashboard />
         </div>
       )}
 
-      {view === "snapchat" && canSeeSnapLeads && (
-        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-yellow-50/60 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <SnapchatIcon className="h-4 w-4 text-yellow-600" />
-              <div>
-                <h2 className="text-sm font-black text-slate-900">{t("ليدز سناب شات", "Snapchat leads")}</h2>
-                <p className="text-[11px] font-semibold text-slate-500">
-                  {t(
-                    "كل ليد بيوصل من نماذج سناب شات وبيتوزّع على الفريق تلقائياً.",
-                    "Every lead arriving from Snapchat forms, distributed to the team automatically.",
-                  )}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {snapLeads && (
-                <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-1 text-[11px] font-bold text-yellow-800">
-                  {snapLeads.length} {t("ليد", "leads")}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadSnapLeads()}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-              >
-                {t("تحديث", "Refresh")}
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-[72vh] overflow-auto">
-            {snapLoading && !snapLeads ? (
-              <p className="p-6 text-center text-sm font-semibold text-slate-400">{t("بيحمّل…", "Loading…")}</p>
-            ) : snapError && !snapLeads ? (
-              <p className="p-6 text-center text-sm font-semibold text-rose-500">
-                {t("تعذّر تحميل الليدز.", "Could not load the leads.")}
-              </p>
-            ) : !snapLeads?.length ? (
-              <p className="p-6 text-center text-sm font-semibold text-slate-400">
-                {t("مفيش ليدز لسه.", "No leads yet.")}
-              </p>
-            ) : (
-              <table className="w-full text-start text-[12px]">
-                <thead className="sticky top-0 bg-slate-50 text-[11px] font-black text-slate-500">
-                  <tr>
-                    {[
-                      t("الوقت", "Time"),
-                      t("الاسم", "Name"),
-                      t("الرقم", "Phone"),
-                      t("الفورم / الحملة", "Form / Campaign"),
-                      t("الموظف", "Agent"),
-                      t("الحالة", "Status"),
-                    ].map((h) => (
-                      <th key={h} className="whitespace-nowrap px-3 py-2 text-start font-black">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {snapLeads.map((l) => (
-                    <tr key={l.lead_id} className="border-t border-slate-100 align-top hover:bg-slate-50/60">
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">
-                        {new Date(l.received_at).toLocaleString(isAr ? "ar-EG" : "en-GB")}
-                      </td>
-                      <td className="px-3 py-2 font-bold text-slate-800">{l.name || "—"}</td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-700" dir="ltr">
-                        {l.phone || "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-bold text-slate-700">{l.form_name}</div>
-                        {l.campaign_name && (
-                          <div className="text-[11px] font-semibold text-slate-400">{l.campaign_name}</div>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono font-bold text-slate-700">
-                        {l.owner || "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        {l.status === "distributed" ? (
-                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                            {t("اتوزّع", "Distributed")}
-                          </span>
-                        ) : l.status === "existing_owner" ? (
-                          <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700">
-                            {t("عميل موجود — فضل مع نفس الموظف", "Existing customer — kept with the same agent")}
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
-                            {t("بدون رقم", "No phone")}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      )}
+      {!useNewTheme && view === "snapchat" && canSeeSnapLeads && snapchatPane}
 
       {/* The Snapchat pane only renders when the caller may see it, so the inbox is
           hidden on the same condition — otherwise losing access blanks the page. */}
-      <section className={`grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px] ${(readOnly && view === "dashboard") || (view === "snapchat" && canSeeSnapLeads) ? "hidden" : ""}`}>
+      <section
+        className={`grid ${
+          useNewTheme
+            ? shownExtra
+              ? "gap-0 lg:grid-cols-[260px_minmax(0,1fr)]"
+              : "gap-0 lg:grid-cols-[260px_320px_minmax(0,1fr)_290px]"
+            : "gap-4 lg:grid-cols-[320px_minmax(0,1fr)_290px]"
+        } ${
+          !useNewTheme && ((readOnly && view === "dashboard") || (view === "snapchat" && canSeeSnapLeads)) ? "hidden" : ""
+        }`}
+      >
+        {/* -------- NEW: nav sidebar (redesign only) -------- */}
+        {useNewTheme && (
+          <div className="flex h-[calc(100vh-130px)] flex-col overflow-hidden border border-slate-200 bg-white p-3">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                style={{ background: "var(--mc-amber-soft)" }}
+              >
+                <MessagesSquare className="h-4.5 w-4.5" style={{ color: "var(--mc-amber)" }} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-black leading-tight text-slate-900">{t("ميجا شات", "MegaChat")}</p>
+                <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {forceRedesign && readOnly
+                    ? t("متابعة الحملات", "CAMPAIGN MONITOR")
+                    : forceRedesign && me?.seeAll
+                      ? t("إدارة الكول سنتر", "CALL CENTER")
+                      : teamScope === "birdie_support"
+                        ? t("الدعم الفني", "SUPPORT")
+                        : teamScope === "moderation"
+                          ? t("الموديريشن", "MODERATION")
+                          : t("مبيعات بيردي", "BIRDIE SALES")}
+                </p>
+              </div>
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={t("تبديل الوضع الداكن والفاتح", "Toggle dark and light mode")}
+                  title={t("تبديل الوضع", "Toggle theme")}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 transition hover:bg-slate-100"
+                  style={{ color: "var(--mc-amber)" }}
+                >
+                  {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
+            <div className="mt-2 flex-1 overflow-y-auto">{navSidebarContent}</div>
+            <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black"
+                style={{ background: "var(--mc-amber-soft)", color: "var(--mc-amber)" }}
+              >
+                {(me?.displayName || "?").slice(0, 1).toUpperCase()}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-black text-slate-800">{me?.displayName || ""}</p>
+                <p className="truncate text-[10px] font-semibold text-slate-400">
+                  {forceRedesign && readOnly
+                    ? t("متابعة الحملات", "Campaign monitor")
+                    : forceRedesign && me?.seeAll
+                      ? t("مديرة الكول سنتر", "Call center manager")
+                      : teamScope === "birdie_support"
+                        ? t("إيجنت دعم فني", "Support agent")
+                        : teamScope === "moderation"
+                          ? t("إيجنت موديريشن", "Moderation agent")
+                          : t("إيجنت مبيعات", "Sales agent")}
+                </p>
+              </div>
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "#93AC79" }} />
+            </div>
+          </div>
+        )}
+        {/* -------- Redesign: a sidebar workspace in place of the chat -------- */}
+        {useNewTheme && shownExtra && (
+          <div className="h-[calc(100vh-130px)] min-w-0 overflow-hidden border border-slate-200 bg-white">
+            {shownExtra === "dashboard" ? (
+              <CampaignDashboardRedesign inheritTheme />
+            ) : shownExtra === "snapchat" ? (
+              // The leads table was built for the light look (yellow header,
+              // light status pills), so it keeps the light palette in dark mode.
+              <div className="mc-redesign h-full overflow-auto p-3" data-mc-theme="light">
+                {snapchatPane}
+              </div>
+            ) : (
+              <div className="h-full overflow-auto">{extraContent}</div>
+            )}
+          </div>
+        )}
         {/* -------- LEFT: conversation list -------- */}
-        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+        <div
+          className={`flex flex-col overflow-hidden border border-slate-200 bg-white ${
+            useNewTheme ? (shownExtra ? "hidden" : "h-[calc(100vh-130px)]") : "h-[72vh] rounded-2xl shadow-[0_18px_42px_rgba(15,23,42,0.07)]"
+          }`}
+        >
           <div className="border-b border-slate-100 p-3">
             <div className="relative">
               <Search className={`pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 ${isAr ? "right-3" : "left-3"}`} />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={t("بحث برقم أو اسم...", "Search by number or name...")}
-                className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white ${isAr ? "pr-9 pl-3" : "pl-9 pr-3"}`}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearch("");
+                }}
+                placeholder={
+                  readOnly
+                    ? t("بحث برقم أو اسم...", "Search by number or name...")
+                    : t("بحث برقم أو اسم أو كلمة...", "Search a number, name or word...")
+                }
+                className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-300 focus:bg-white ${isAr ? "pr-9 pl-8" : "pl-9 pr-8"}`}
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  title={t("مسح البحث", "Clear search")}
+                  aria-label={t("مسح البحث", "Clear search")}
+                  className={`absolute top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-600 ${isAr ? "left-2" : "right-2"}`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             {/* Any agent may open a chat with a brand-new number via an approved
@@ -1834,8 +3225,11 @@ export function OmnichannelInboxWorkspace({
             )}
 
             {/* Start a brand-new chat with any number that isn't in the list.
-                Admins always; Sanad agents when allowColdStart is on (cold outreach). */}
-            {(me?.seeAll || allowColdStart) && search.replace(/\D/g, "").length >= 8 && filtered.length === 0 && (
+                Admins always; Sanad agents when allowColdStart is on (cold
+                outreach); Support always — most of its customers already have
+                a real history with us from before this system existed, so
+                typing their number here is a normal reply, not a cold send. */}
+            {(me?.seeAll || allowColdStart || teamScope === "birdie_support") && search.replace(/\D/g, "").length >= 8 && filtered.length === 0 && (
               <button
                 onClick={startNewChatFromSearch}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-600 px-3 py-2 text-xs font-black text-white transition hover:bg-violet-700"
@@ -1856,13 +3250,16 @@ export function OmnichannelInboxWorkspace({
                     setBrandFilter(nextBrand);
                     // Only drop the chosen agent if they don't belong to the new brand —
                     // otherwise a brand tweak would silently reset the agent filter to
-                    // "all" and quietly widen the list back to the whole team.
+                    // "all" and quietly widen the list back to the whole team. "Belong"
+                    // means real ownership (conversationBrand, instance-based) — her own
+                    // static brand field would wrongly drop a shared-inbox agent (e.g.
+                    // Birdie-brand, also owns Melsya leads) out of the Melsya filter.
                     if (agentFilter !== "all") {
-                      const stillValid = agents.some(
-                        (a) =>
-                          a.username.toLowerCase() === agentFilter &&
-                          (nextBrand === "all" || String(a.brand || "").toLowerCase() === nextBrand),
-                      );
+                      const stillValid =
+                        nextBrand === "all" ||
+                        conversations.some(
+                          (c) => (c.owner_username || "").toLowerCase() === agentFilter && conversationBrand(c) === nextBrand,
+                        );
                       if (!stillValid) setAgentFilter("all");
                     }
                   }}
@@ -1880,20 +3277,40 @@ export function OmnichannelInboxWorkspace({
                   onChange={(e) => {
                     const nextAgent = e.target.value;
                     setAgentFilter(nextAgent);
-                    // Keep the two filters coherent: picking an agent snaps the brand to
-                    // that agent's brand, so the selected option always stays visible and
-                    // the list can never show another agent's chats.
+                    // Keep the two filters coherent: only widen the brand filter to "all"
+                    // when it would otherwise hide every one of her conversations. Never
+                    // snap to her static brand field — wrong for a shared-inbox agent
+                    // (e.g. Birdie-brand, also owns Melsya leads), and would silently
+                    // filter out her real Melsya conversations by instance.
                     if (nextAgent !== "all") {
-                      const ag = agents.find((a) => a.username.toLowerCase() === nextAgent);
-                      const b = String(ag?.brand || "").toLowerCase();
-                      if (b) setBrandFilter(b);
+                      const ownsUnderCurrentBrand =
+                        brandFilter === "all" ||
+                        conversations.some(
+                          (c) => (c.owner_username || "").toLowerCase() === nextAgent && conversationBrand(c) === brandFilter,
+                        );
+                      if (!ownsUnderCurrentBrand) setBrandFilter("all");
                     }
                   }}
                   className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-300"
                 >
                   <option value="all">{t("كل الأجنتس", "All agents")}</option>
                   {agents
-                    .filter((a) => brandFilter === "all" || String(a.brand || "").toLowerCase() === brandFilter)
+                    .filter((a) => {
+                      if (brandFilter === "all") return true;
+                      // Shared-inbox agents (e.g. Birdie-brand agents who also answer
+                      // Melsya's own number) must still show up under that brand's
+                      // filter, so prefer real ownership — does this agent actually
+                      // own a conversation that resolves to this brand — over their
+                      // own static brand field. The brand-field check stays as a
+                      // fallback so an agent with zero conversations yet doesn't
+                      // vanish from their own brand's dropdown.
+                      const ownsSome = conversations.some(
+                        (c) =>
+                          (c.owner_username || "").toLowerCase() === a.username.toLowerCase() &&
+                          conversationBrand(c) === brandFilter,
+                      );
+                      return ownsSome || String(a.brand || "").toLowerCase() === brandFilter;
+                    })
                     .map((a) => (
                       <option key={a.username} value={a.username.toLowerCase()}>
                         {a.display_name}
@@ -1902,62 +3319,83 @@ export function OmnichannelInboxWorkspace({
                 </select>
               </div>
             )}
-            {/* Individuals vs WhatsApp groups (same split as the mobile app). */}
-            <div className="mt-3 flex items-center gap-1.5">
-              {kindTabs.map((k) => {
-                const activeKind = kind === k.key;
-                const Icon =
-                  k.key === "hot"
-                    ? Flame
-                    : k.key === "groups"
-                      ? Users2
-                      : k.key === "customers"
-                        ? User2
-                        : MessageCircle;
-                return (
-                  <button
-                    key={k.key}
-                    onClick={() => setKind(k.key)}
-                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-black transition ${activeKind ? "bg-slate-900 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />{k.label}
-                    {k.count !== null && (
-                      <span className={`rounded-full px-1.5 text-[10px] ${activeKind ? "bg-white/25" : "bg-white text-slate-500"}`}>{k.count}</span>
-                    )}
+            {/* Redesign: the monitor's search across every message sits here,
+                above her list, instead of in the old tab row. */}
+            {useNewTheme && readOnly && renderMessageSearch("relative mt-2 w-full")}
+            {!useNewTheme && (
+              <>
+                {/* Individuals vs WhatsApp groups (same split as the mobile app). */}
+                <div className="mt-3 flex items-center gap-1.5">
+                  {kindTabs.map((k) => {
+                    const activeKind = kind === k.key;
+                    const Icon =
+                      k.key === "hot"
+                        ? Flame
+                        : k.key === "groups"
+                          ? Users2
+                          : k.key === "customers"
+                            ? User2
+                            : MessageCircle;
+                    return (
+                      <button
+                        key={k.key}
+                        onClick={() => setKind(k.key)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-black transition ${activeKind ? "bg-slate-900 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />{k.label}
+                        {k.count !== null && (
+                          <span className={`rounded-full px-1.5 text-[10px] ${activeKind ? "bg-white/25" : "bg-white text-slate-500"}`}>{k.count}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  {filterTabs.map((f) => {
+                    const activeTab = tab === f.key;
+                    const FIcon = f.key === "hot" ? Flame : f.key === "unread" ? Clock : MessageCircle;
+                    return (
+                      <button
+                        key={f.key}
+                        onClick={() => setTab(f.key)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition ${activeTab ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                      >
+                        <FIcon className="h-3.5 w-3.5" />
+                        {f.label}
+                        <span className={`rounded-full px-1.5 text-[10px] ${activeTab ? "bg-white/25" : "bg-white text-slate-500"}`}>{f.count}</span>
+                      </button>
+                    );
+                  })}
+                  <button onClick={() => loadConversations()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
+                    <RefreshCw className={`h-4 w-4 ${loadingList ? "animate-spin" : ""}`} />
                   </button>
-                );
-              })}
-            </div>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              {filterTabs.map((f) => {
-                const activeTab = tab === f.key;
-                return (
-                  <button
-                    key={f.key}
-                    onClick={() => setTab(f.key)}
-                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition ${activeTab ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                  >
-                    {f.label}
-                    <span className={`rounded-full px-1.5 text-[10px] ${activeTab ? "bg-white/25" : "bg-white text-slate-500"}`}>{f.count}</span>
-                  </button>
-                );
-              })}
-              <button onClick={() => loadConversations()} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
-                <RefreshCw className={`h-4 w-4 ${loadingList ? "animate-spin" : ""}`} />
-              </button>
-            </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto">
             {loadingList && conversations.length === 0 ? (
               <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && !showWordSection ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-400">
                 <Inbox className="h-8 w-8" />
-                <p className="text-sm font-semibold">{t("لا توجد محادثات", "No conversations")}</p>
+                <p className="text-sm font-semibold">
+                  {wordSearchOn && wordHits
+                    ? t(`مفيش محادثات ولا رسائل فيها «${searchQuery.trim()}»`, `No chats or messages with “${searchQuery.trim()}”`)
+                    : t("لا توجد محادثات", "No conversations")}
+                </p>
               </div>
             ) : (
-              filtered.map((c) => {
+              <>
+                {showWordSection && filtered.length > 0 && (
+                  <p className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 text-[11px] font-black text-slate-500">
+                    <MessageCircle className="h-3 w-3" />
+                    {t("المحادثات", "Chats")}
+                    <span className="ms-auto rounded-full bg-white px-1.5 text-[10px]">{filtered.length}</span>
+                  </p>
+                )}
+                {filtered.map((c) => {
                 const activeRow = c.phone === activePhone;
                 const title = c.customer_name || c.phone;
                 // Someone else has it open right now (not me, not this open row).
@@ -1969,7 +3407,15 @@ export function OmnichannelInboxWorkspace({
                   <button
                     key={c.phone}
                     onClick={() => openConversation(c.phone)}
-                    className={`relative flex w-full items-start gap-3 border-b border-slate-50 p-3 text-start transition ${activeRow ? "bg-violet-50" : c.hot_lead ? "bg-amber-50/70 hover:bg-amber-50" : "hover:bg-slate-50"} ${c.hot_lead ? "border-s-2 border-s-amber-400" : ""}`}
+                    onContextMenu={
+                      canMarkUnread && !c.is_group
+                        ? (e) => {
+                            e.preventDefault();
+                            setRowMenu({ phone: c.phone, unread: Number(c.unread_count) > 0, x: e.clientX, y: e.clientY });
+                          }
+                        : undefined
+                    }
+                    className={`group relative flex w-full items-start gap-3 border-b border-slate-50 p-3 text-start transition ${activeRow ? "bg-violet-50" : c.hot_lead ? "bg-amber-50/70 hover:bg-amber-50" : "hover:bg-slate-50"} ${c.hot_lead ? "border-s-2 border-s-amber-400" : ""}`}
                   >
                     <div className="relative shrink-0">
                       <div className={`flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br ${c.is_group ? "from-slate-500 to-slate-700" : avatarTone(c.phone)} text-sm font-black text-white`}>
@@ -1982,7 +3428,15 @@ export function OmnichannelInboxWorkspace({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-black text-slate-900" dir="ltr">{title}</p>
+                          <p className="flex items-center gap-1 truncate text-sm font-black text-slate-900" dir="ltr">
+                            {c.owner_is_sales_customer && (
+                              <UserCheck
+                                className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+                                aria-label={t("عميل مبيعات معروف", "Known sales customer")}
+                              />
+                            )}
+                            <span className="truncate">{title}</span>
+                          </p>
                           {(() => {
                             const age = leadAgeLabel(c.first_contact_at, isAr, locale);
                             return age ? (
@@ -2013,6 +3467,29 @@ export function OmnichannelInboxWorkspace({
                           {!c.is_group && readOnly && c.hot_lead && (
                             <Flame className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                           )}
+                          {/* Technical Support: back to unread (or read) without
+                              opening it — inside the system, WhatsApp is not told. */}
+                          {canMarkUnread && !c.is_group && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void (Number(c.unread_count) > 0 ? markConversationRead(c.phone) : markConversationUnread(c.phone));
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key !== "Enter" && e.key !== " ") return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void (Number(c.unread_count) > 0 ? markConversationRead(c.phone) : markConversationUnread(c.phone));
+                              }}
+                              title={Number(c.unread_count) > 0 ? t("تعليم كمقروءة", "Mark as read") : t("تعليم كغير مقروءة", "Mark as unread")}
+                              aria-label={Number(c.unread_count) > 0 ? t("تعليم كمقروءة", "Mark as read") : t("تعليم كغير مقروءة", "Mark as unread")}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-slate-400 opacity-0 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
+                            >
+                              {Number(c.unread_count) > 0 ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                            </span>
+                          )}
                           <span className="text-[11px] font-semibold text-slate-400">{timeLabel(c.last_message_at, locale)}</span>
                         </div>
                       </div>
@@ -2031,6 +3508,22 @@ export function OmnichannelInboxWorkspace({
                           </span>
                         ) : (
                           <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">{t("غير مُعيّنة", "Unassigned")}</span>
+                        )}
+                        {/* Pending handoff to support — this chat is on loan and needs
+                            the "Resolved" button pressed to go back to its real owner. */}
+                        {c.previous_owner_username && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700"
+                            title={t(
+                              `🔀 من ${c.previous_owner_name || c.previous_owner_username} — محتاجة ترجع`,
+                              `🔀 From ${c.previous_owner_name || c.previous_owner_username} — needs to go back`,
+                            )}
+                          >
+                            {t(
+                              `🔀 من ${c.previous_owner_name || c.previous_owner_username} — محتاجة ترجع`,
+                              `🔀 From ${c.previous_owner_name || c.previous_owner_username} — needs to go back`,
+                            )}
+                          </span>
                         )}
                         {busyBy && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
@@ -2087,13 +3580,119 @@ export function OmnichannelInboxWorkspace({
                     </div>
                   </button>
                 );
-              })
+              })}
+                {/* Top-500 is a live page, not the whole book — this fetches the
+                    page after it, once, only when asked; the poll above never
+                    calls it. This list is shared by both the redesigned
+                    (useNewTheme) and the original layout, so one affordance
+                    here covers every brand. */}
+                {hasMore && (
+                  <div className="flex items-center justify-center border-t border-slate-50 p-3">
+                    <button
+                      type="button"
+                      onClick={() => loadMoreConversations()}
+                      disabled={loadingMore}
+                      className="rounded-lg px-3 py-1.5 text-xs font-bold text-violet-600 transition hover:bg-violet-50 disabled:cursor-default disabled:opacity-60"
+                    >
+                      {loadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("تحميل المزيد", "Load more")}
+                    </button>
+                  </div>
+                )}
+                {/* WhatsApp's search: the chats whose MESSAGES hold the word,
+                    under the chats whose name or number matched. */}
+                {showWordSection && (
+                  <div>
+                    <p className="sticky top-0 z-10 flex items-center gap-1.5 border-y border-slate-100 bg-slate-50/95 px-3 py-1.5 text-[11px] font-black text-slate-500 backdrop-blur">
+                      <Search className="h-3 w-3" />
+                      <span className="truncate">
+                        {t("رسائل فيها", "Messages with")} «{searchQuery.trim()}»
+                      </span>
+                      {wordSearching ? (
+                        <Loader2 className="ms-auto h-3 w-3 shrink-0 animate-spin" />
+                      ) : (
+                        <span className="ms-auto shrink-0 rounded-full bg-white px-1.5 text-[10px]">{wordHits?.length ?? 0}</span>
+                      )}
+                    </p>
+                    {(wordHits || []).map((h) => (
+                      <button
+                        key={`w-${h.phone}`}
+                        type="button"
+                        onClick={() => openWordHit(h)}
+                        className={`flex w-full items-start gap-3 border-b border-slate-50 p-3 text-start transition hover:bg-slate-50 ${h.phone === activePhone ? "bg-violet-50" : ""}`}
+                      >
+                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${avatarTone(h.phone)} text-xs font-black text-white`}>
+                          {(h.customer_name || h.phone).slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-[13px] font-black text-slate-900" dir="ltr">{h.customer_name || h.phone}</p>
+                            <span className="shrink-0 text-[10.5px] font-semibold text-slate-400">{timeLabel(h.matched_at, locale)}</span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs font-medium text-slate-600" dir="auto">
+                            {String(h.direction || "").toLowerCase() === "outbound" ? (
+                              <span className="font-bold text-slate-400">{t("انت: ", "You: ")}</span>
+                            ) : null}
+                            {highlightMatch(h.snippet, searchQuery)}
+                          </p>
+                          {h.count > 1 && (
+                            <p className="mt-0.5 text-[10px] font-bold text-violet-600">
+                              {t(`${h.count} رسائل فيها الكلمة`, `${h.count} matching messages`)}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
 
+        {/* Technical Support: right-click on a chat in the list. */}
+        {rowMenu && (
+          <div
+            role="menu"
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              top: Math.min(rowMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 60),
+              left: Math.min(rowMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 210),
+            }}
+            className="z-[80] w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void (rowMenu.unread ? markConversationRead(rowMenu.phone) : markConversationUnread(rowMenu.phone))}
+              className="flex w-full items-center gap-2 px-3 py-2 text-start font-bold text-slate-700 transition hover:bg-violet-50 hover:text-violet-700"
+            >
+              {rowMenu.unread ? <MailOpen className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+              {rowMenu.unread ? t("تعليم كمقروءة", "Mark as read") : t("تعليم كغير مقروءة", "Mark as unread")}
+            </button>
+          </div>
+        )}
+
         {/* -------- MIDDLE: thread -------- */}
-        <div className="flex h-[72vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+        <div
+          className={`relative flex flex-col overflow-hidden border border-slate-200 bg-slate-50 ${
+            useNewTheme ? (shownExtra ? "hidden" : "h-[calc(100vh-130px)]") : "h-[72vh] rounded-2xl shadow-[0_18px_42px_rgba(15,23,42,0.07)]"
+          }`}
+          // Drop a photo, video or file anywhere on the chat (WhatsApp Web's drag & drop).
+          onDragOver={active ? onThreadDragOver : undefined}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+          }}
+          onDrop={active ? onThreadDrop : undefined}
+        >
+          {active && dragOver && (
+            <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-violet-400 bg-violet-50/85">
+              <p className="flex items-center gap-2 text-sm font-black text-violet-700">
+                <Paperclip className="h-4 w-4" />
+                {t("سيب الملف هنا عشان تبعته", "Drop the file here to send it")}
+              </p>
+            </div>
+          )}
           {active ? (
             <>
               <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
@@ -2148,9 +3747,31 @@ export function OmnichannelInboxWorkspace({
                       )}
                       <NumberTagChip instance={active.instance} />
                     </p>
+                    {/* Pending handoff to support — mirrors the list row's chip, so it
+                        reads the same way once the conversation is actually open. */}
+                    {active.previous_owner_username && (
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-amber-700" dir="auto">
+                        {t(
+                          `🔀 من ${active.previous_owner_name || active.previous_owner_username} — محتاجة ترجع`,
+                          `🔀 From ${active.previous_owner_name || active.previous_owner_username} — needs to go back`,
+                        )}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
+                  {/* Technical Support: leave this chat as unread for later
+                      (inside the system only — the customer sees nothing). */}
+                  {canMarkUnread && !active.is_group && (
+                    <button
+                      onClick={() => void markConversationUnread(active.phone)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700"
+                      title={t("ترجع المحادثة غير مقروءة في السيستم بس — العميل مش هيشوف أي تغيير", "Back to unread in the system only — the customer sees no change")}
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      {t("غير مقروءة", "Unread")}
+                    </button>
+                  )}
                   {/* Sale/Call act on a single customer number — hidden for
                       groups, whose "phone" is a group id, not a reachable line. */}
                   {!readOnly && !active.is_group && (
@@ -2219,7 +3840,28 @@ export function OmnichannelInboxWorkspace({
                       {t("تحويل للدعم", "To Support")}
                     </button>
                   )}
-                  {!readOnly && enableCalling && !active.is_group && (
+                  {/* The mirror of "To Support": support marks a ticket done and the
+                      customer goes straight back to the sales/moderation agent who
+                      handed them over — never any other agent, never unassigned.
+                      Only on an actual pending handoff (previous_owner_username set) —
+                      not on every conversation a support agent happens to have open. */}
+                  {!readOnly && !active.is_group && teamScope === "birdie_support" && active.previous_owner_username && (
+                    <button
+                      onClick={resolveActiveCase}
+                      disabled={resolving}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                      title={t("تم الحل — إرجاع المحادثة للإيجنت الأصلي", "Resolved — send back to the original agent")}
+                    >
+                      {resolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {t("تم الحل", "Resolved")}
+                    </button>
+                  )}
+                  {/* Dropped on the redesigned MegaChat pages (Birdie/Melsya sales +
+                      Birdie Support) per the agents' own request — leaves Hot?/Lead
+                      status/Sale/To Support with the room to read clearly. Untouched
+                      everywhere else (Sanad, UAE, moderation, managers) that still
+                      relies on calling from here. */}
+                  {!readOnly && enableCalling && !active.is_group && !useNewTheme && (
                     <button
                       onClick={callCustomer}
                       disabled={calling}
@@ -2419,7 +4061,11 @@ export function OmnichannelInboxWorkspace({
                 </div>
               )}
 
-              <div ref={threadRef} className="flex-1 space-y-3 overflow-y-auto p-4">
+              <div
+                ref={threadRef}
+                className="flex-1 space-y-3 overflow-y-auto p-4"
+                onScroll={reactPicker ? () => setReactPicker(null) : undefined}
+              >
                 {loadingThread && messages.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-slate-400"><Loader2 className="h-6 w-6 animate-spin" /></div>
                 ) : messages.length === 0 && activeNotes.length === 0 ? (
@@ -2457,8 +4103,101 @@ export function OmnichannelInboxWorkspace({
                                 : <Copy className="h-3.5 w-3.5" />}
                             </button>
                           ) : null}
+                          {canReactTo(m) ? (
+                            <button
+                              type="button"
+                              // Keeps the picker's click-outside from closing it first,
+                              // so this button toggles it.
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                const r = e.currentTarget.getBoundingClientRect();
+                                setReactPicker((cur) =>
+                                  cur?.message.id === m.id
+                                    ? null
+                                    : { message: m, rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right } },
+                                );
+                              }}
+                              title={t("ريأكشن", "React")}
+                              aria-label={t("ريأكشن", "React")}
+                              className={`rounded-full p-1.5 transition hover:bg-slate-100 hover:text-violet-600 ${reactPicker?.message.id === m.id ? "bg-slate-100 text-violet-600" : "text-slate-400"}`}
+                            >
+                              <SmilePlus className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                          {canEditMessage(m) ? (
+                            <button
+                              type="button"
+                              onClick={() => startEdit(m)}
+                              title={t("تعديل الرسالة (لحد 15 دقيقة من إرسالها)", "Edit (up to 15 minutes after sending)")}
+                              aria-label={t("تعديل الرسالة", "Edit message")}
+                              className={`rounded-full p-1.5 transition hover:bg-slate-100 hover:text-violet-600 ${editing?.id === m.id ? "bg-slate-100 text-violet-600" : "text-slate-400"}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                          {canForward(m) ? (
+                            <button
+                              type="button"
+                              onClick={() => setForwardMsg(m)}
+                              title={t("تحويل لعميل تاني على نفس الخط", "Forward to another customer on this line")}
+                              aria-label={t("تحويل الرسالة", "Forward message")}
+                              className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-violet-600"
+                            >
+                              <Forward className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
                         </div>
-                        <div className={`max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${out ? "rounded-br-md bg-violet-600 text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>
+                        {(() => {
+                          // Reactions under the bubble, WhatsApp-style: the customer's
+                          // and ours side by side, one pill.
+                          const theirs = m.raw_payload?.reaction || "";
+                          const ours = m.raw_payload?.agent_reaction || "";
+                          const pills = theirs && ours && theirs === ours ? [{ e: theirs, n: 2 }] : [theirs, ours].filter(Boolean).map((e) => ({ e, n: 1 }));
+                          const hasReactions = pills.length > 0;
+                          return (
+                        <div
+                          className={`relative max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm transition-shadow ${hasReactions ? "mb-3.5" : ""} ${
+                            flashId === m.id ? "ring-2 ring-amber-400 ring-offset-2" : ""
+                          } ${
+                            out
+                              ? useNewTheme
+                                ? "rounded-br-md text-slate-800"
+                                : "rounded-br-md bg-violet-600 text-white"
+                              : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
+                          }`}
+                          style={out && useNewTheme ? { background: "var(--mc-amber-soft)" } : undefined}
+                        >
+                          {hasReactions ? (
+                            <button
+                              type="button"
+                              disabled={!canReactTo(m)}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                const r = e.currentTarget.getBoundingClientRect();
+                                setReactPicker({ message: m, rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right } });
+                              }}
+                              title={[
+                                theirs ? `${active?.customer_name || t("العميل", "Customer")}: ${theirs}` : "",
+                                ours
+                                  ? `${m.raw_payload?.agent_reaction_by && m.raw_payload.agent_reaction_by !== me?.username ? m.raw_payload.agent_reaction_by : t("انت", "You")}: ${ours}`
+                                  : "",
+                              ].filter(Boolean).join(" · ")}
+                              className={`absolute -bottom-3.5 z-10 flex items-center gap-0.5 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[13px] leading-none text-slate-700 shadow-sm transition enabled:hover:scale-105 disabled:cursor-default ${out ? "end-2" : "start-2"}`}
+                            >
+                              {pills.map((p) => (
+                                <span key={p.e} className="inline-flex items-center gap-0.5">
+                                  {p.e}
+                                  {p.n > 1 ? <span className="text-[10px] font-bold text-slate-500">{p.n}</span> : null}
+                                </span>
+                              ))}
+                            </button>
+                          ) : null}
+                          {m.raw_payload?.forwarded ? (
+                            <p className={`mb-0.5 flex items-center gap-1 text-[10.5px] font-semibold italic ${out && !useNewTheme ? "text-violet-200" : "text-slate-400"}`}>
+                              <Forward className="h-3 w-3" />
+                              {t("محوّلة", "Forwarded")}
+                            </p>
+                          ) : null}
                           {/* The quoted message, when this one is a reply. Clicking it
                               scrolls to the original, the way WhatsApp does. */}
                           {m.raw_payload?.context?.id ? (
@@ -2468,7 +4207,14 @@ export function OmnichannelInboxWorkspace({
                                 const q = quotedOf(m);
                                 if (q) document.getElementById(`msg-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
                               }}
-                              className={`mb-1.5 block w-full rounded-lg border-r-[3px] px-2 py-1 text-right text-[11px] leading-snug ${out ? "border-violet-300 bg-violet-500/40 text-violet-50" : "border-violet-400 bg-slate-50 text-slate-500"}`}
+                              className={`mb-1.5 block w-full rounded-lg border-r-[3px] px-2 py-1 text-right text-[11px] leading-snug ${
+                                out
+                                  ? useNewTheme
+                                    ? "border-amber-600/40 text-slate-600"
+                                    : "border-violet-300 bg-violet-500/40 text-violet-50"
+                                  : "border-violet-400 bg-slate-50 text-slate-500"
+                              }`}
+                              style={out && useNewTheme ? { background: "rgba(0,0,0,0.06)" } : undefined}
                             >
                               {(() => {
                                 const q = quotedOf(m);
@@ -2487,7 +4233,7 @@ export function OmnichannelInboxWorkspace({
                               href={`https://www.google.com/maps?q=${m.raw_payload.location.latitude},${m.raw_payload.location.longitude}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-bold underline ${out ? "text-white" : "text-violet-700"}`}
+                              className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-bold underline ${out ? (useNewTheme ? "text-slate-800" : "text-white") : "text-violet-700"}`}
                             >
                               📍 {m.raw_payload.location.name || m.raw_payload.location.address || t("فتح الموقع على الخريطة", "Open location on map")}
                             </a>
@@ -2513,13 +4259,6 @@ export function OmnichannelInboxWorkspace({
                           ) : (
                             <p className="whitespace-pre-wrap break-words text-sm font-medium leading-6">{linkify(m.body)}</p>
                           )}
-                          {m.raw_payload?.reaction ? (
-                            <div className={`mt-1 flex ${out ? "justify-end" : "justify-start"}`}>
-                              <span className="inline-block rounded-full border border-slate-200 bg-white px-2 py-0.5 text-sm leading-none shadow-sm">
-                                {m.raw_payload.reaction}
-                              </span>
-                            </div>
-                          ) : null}
                           {out && m.status === "failed" ? (
                             <p
                               title={m.raw_payload?.failure?.detail || undefined}
@@ -2531,17 +4270,38 @@ export function OmnichannelInboxWorkspace({
                               {m.raw_payload?.failure?.code ? ` (${m.raw_payload.failure.code})` : ""}
                             </p>
                           ) : null}
-                          <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? "justify-end text-violet-200" : "text-slate-400"}`}>
-                            <NumberTagChip instance={m.raw_payload?.instance} compact onDark={out} />
+                          {out && m.raw_payload?.sales_reply ? (
+                            <p className="mt-1 rounded-lg bg-sky-50 px-2 py-1 text-[10.5px] font-bold leading-snug text-sky-700">
+                              {t("اتبعتت من رقم الدعم الفني (العميل كان كاتب للدعم)", "Sent from the Technical Support number (the customer last wrote to support)")}
+                            </p>
+                          ) : null}
+                          <p className={`mt-1 flex items-center gap-1 text-[10px] ${out ? `justify-end ${useNewTheme ? "text-slate-500" : "text-violet-200"}` : "text-slate-400"}`}>
+                            <NumberTagChip instance={m.raw_payload?.instance} compact onDark={out && !useNewTheme} />
+                            {/* WhatsApp's "Edited", before the time. A manager can
+                                read what it said before (hover). */}
+                            {m.raw_payload?.edited_at ? (
+                              <span
+                                className="font-semibold italic"
+                                title={
+                                  me?.seeAll && m.raw_payload.original_body
+                                    ? `${t("قبل التعديل:", "Before the edit:")} ${m.raw_payload.original_body}`
+                                    : undefined
+                                }
+                              >
+                                {t("معدّلة", "Edited")}
+                              </span>
+                            ) : null}
                             {timeLabel(m.created_at, locale)}
                             {out && m.status === "sending" && <Loader2 className="h-3 w-3 animate-spin" />}
-                            {out && m.status === "failed" && <span className="text-rose-200">✕</span>}
+                            {out && m.status === "failed" && <span className={useNewTheme ? "text-rose-600" : "text-rose-200"}>✕</span>}
                             {/* sent = single ✓ · delivered = ✓✓ · read = blue ✓✓ */}
-                            {out && m.status === "sent" && <Check className="h-3 w-3 text-violet-200" />}
-                            {out && m.status === "delivered" && <CheckCheck className="h-3 w-3 text-violet-200" />}
-                            {out && m.status === "read" && <CheckCheck className="h-3 w-3 text-sky-300" />}
+                            {out && m.status === "sent" && <Check className={`h-3 w-3 ${useNewTheme ? "text-slate-500" : "text-violet-200"}`} />}
+                            {out && m.status === "delivered" && <CheckCheck className={`h-3 w-3 ${useNewTheme ? "text-slate-500" : "text-violet-200"}`} />}
+                            {out && m.status === "read" && <CheckCheck className={`h-3 w-3 ${useNewTheme ? "text-sky-600" : "text-sky-300"}`} />}
                           </p>
                         </div>
+                          );
+                        })()}
                       </div>
                     );
                   })
@@ -2556,6 +4316,27 @@ export function OmnichannelInboxWorkspace({
                   </div>
                 ))}
               </div>
+
+              {forwardMsg && (
+                <ForwardDialog
+                  preview={forwardPreview(forwardMsg)}
+                  lineLabel={forwardLine ? (forwardLine === "birdie_support_2" ? t("خط الدعم الفني", "the Technical Support line") : numberTag(forwardLine)?.label || forwardLine) : null}
+                  candidates={forwardCandidates}
+                  isAr={isAr}
+                  onForward={(phones, report) => forwardMessage(forwardMsg, phones, report)}
+                  onClose={() => setForwardMsg(null)}
+                />
+              )}
+
+              {reactPicker && (
+                <ReactionPicker
+                  anchor={reactPicker.rect}
+                  current={reactPicker.message.raw_payload?.agent_reaction || ""}
+                  isAr={isAr}
+                  onPick={(emoji) => void sendReaction(reactPicker.message, emoji)}
+                  onClose={() => setReactPicker(null)}
+                />
+              )}
 
               {readOnly ? (
                 <div className="border-t border-slate-200 bg-white p-3">
@@ -2578,9 +4359,36 @@ export function OmnichannelInboxWorkspace({
                 {sendError && (
                   <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{sendError}</p>
                 )}
+                {/* Editing one of our messages: WhatsApp's "Edit message" strip.
+                    Enter saves, Esc (or ✕) leaves the message as it was. */}
+                {editing ? (
+                  <div className="mb-2 flex items-start gap-2 rounded-xl border-r-[3px] border-emerald-500 bg-emerald-50 px-3 py-2">
+                    <Pencil className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                        {t("تعديل الرسالة", "Editing the message")}
+                        {(() => {
+                          const left = EDIT_WINDOW_MS - (nowTick - new Date(editing.created_at).getTime());
+                          const mins = Math.max(0, Math.ceil(left / 60000));
+                          return ` · ${t(`فاضل ${mins} دقيقة`, `${mins} min left`)}`;
+                        })()}
+                      </p>
+                      <p className="truncate text-xs font-semibold text-slate-600">{previewOf(editing)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={cancelEdit}
+                      title={t("إلغاء التعديل", "Cancel edit")}
+                      aria-label={t("إلغاء التعديل", "Cancel edit")}
+                      className="shrink-0 rounded-full p-1 text-slate-400 transition hover:bg-white hover:text-rose-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : null}
                 {/* What we are replying to — mirrors WhatsApp's quoted strip, and is
                     the only way the agent can tell which message the reply attaches to. */}
-                {replyTo && mode === "reply" ? (
+                {replyTo && mode === "reply" && !editing ? (
                   <div className="mb-2 flex items-start gap-2 rounded-xl border-r-[3px] border-violet-500 bg-violet-50 px-3 py-2">
                     <div className="min-w-0 flex-1">
                       <p className="text-[10px] font-black uppercase tracking-wide text-violet-600">
@@ -2609,7 +4417,7 @@ export function OmnichannelInboxWorkspace({
                   // after writing a full reply and pressing send, so say it first.
                   if (mode !== "reply") return null;
                   const win = serviceWindow(messages);
-                  if (win.open) return null;
+                  if (win.open || replyLineFree) return null;
                   return (
                     <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
                       <Clock className="h-4 w-4 shrink-0 text-amber-600" />
@@ -2629,9 +4437,21 @@ export function OmnichannelInboxWorkspace({
                           onClick={() => {
                             setTplPhone(active.phone);
                             setTplName(active.customer_name || "");
+                            // "Line (auto)" sends brand="", and the backend reads an
+                            // empty brand as "not a Cloud brand at all" rather than
+                            // "pick for me" — so with no line pre-filled, the official
+                            // Birdie/Melsya number was never even tried and the send
+                            // failed with "no number for this line" despite the
+                            // templates being approved and live. The conversation
+                            // already knows its own real line; use it instead of auto.
+                            setTplBrand(realBrandForInstance(active.instance) || active.line_brand || "");
                             setTplSel("");
                             setTplErr("");
                             setTplOpen(true);
+                            // Same as the "New message (template)" button: the dialog is
+                            // useless without the approved-template list, and this banner
+                            // path used to open it empty. Load them here too.
+                            void loadTemplatesOnce();
                           }}
                           className="shrink-0 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-amber-700"
                         >
@@ -2645,9 +4465,26 @@ export function OmnichannelInboxWorkspace({
                   <button onClick={() => setMode("reply")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "reply" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-100"}`}>
                     <MessageCircle className="h-3.5 w-3.5" />{t("رد", "Reply")}
                   </button>
-                  <button onClick={() => setMode("note")} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "note" ? "bg-amber-100 text-amber-700" : "text-slate-500 hover:bg-slate-100"}`}>
+                  <button onClick={() => { if (editing) cancelEdit(); setMode("note"); }} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${mode === "note" ? "bg-amber-100 text-amber-700" : "text-slate-500 hover:bg-slate-100"}`}>
                     <StickyNote className="h-3.5 w-3.5" />{t("ملاحظة", "Note")}
                   </button>
+                  {/* Technical Support: the team's ready-made replies ("/" in the message opens them too). */}
+                  {canQuickReply && (
+                    <button
+                      ref={quickButtonRef}
+                      onClick={() => {
+                        if (editing) cancelEdit();
+                        setMode("reply");
+                        setQuickQuery("");
+                        setQuickIndex(0);
+                        setQuickOpen((v) => !v);
+                      }}
+                      title={t("ردود جاهزة — أو اكتب / في أول الرسالة", "Quick replies — or type / at the start of a message")}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${quickPanelOpen ? "bg-emerald-100 text-emerald-700" : "text-slate-500 hover:bg-slate-100"}`}
+                    >
+                      <Zap className="h-3.5 w-3.5" />{t("ردود جاهزة", "Quick replies")}
+                    </button>
+                  )}
 
                   {/* Admin: choose which of OUR WhatsApp numbers to send from. */}
                   {me?.seeAll && mode === "reply" && (
@@ -2684,67 +4521,150 @@ export function OmnichannelInboxWorkspace({
                     </button>
                   </div>
                 )}
-                <div className={`flex items-end gap-2 rounded-2xl border p-2 ${mode === "note" ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+                <div className={`relative flex items-end gap-2 rounded-2xl border p-2 ${mode === "note" ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+                  {quickPanelOpen && (
+                    <div
+                      ref={quickPanelRef}
+                      role="listbox"
+                      aria-label={t("ردود جاهزة", "Quick replies")}
+                      className="absolute inset-x-0 bottom-full z-30 mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+                    >
+                      <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        {slashMode ? (
+                          <p className="flex-1 text-[11px] font-bold text-slate-500">
+                            {t("ردود جاهزة — كمّل كتابة عشان تدوّر، و Enter عشان تختار", "Quick replies — keep typing to search, Enter to pick")}
+                          </p>
+                        ) : (
+                          <input
+                            value={quickQuery}
+                            autoFocus
+                            onChange={(e) => {
+                              setQuickQuery(e.target.value);
+                              setQuickIndex(0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                setQuickIndex((i) => Math.min(i + 1, Math.max(quickList.length - 1, 0)));
+                              } else if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                setQuickIndex((i) => Math.max(i - 1, 0));
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                const r = quickList[quickIndex];
+                                if (r) pickQuickReply(r);
+                              } else if (e.key === "Escape") {
+                                setQuickOpen(false);
+                                composerRef.current?.focus();
+                              }
+                            }}
+                            placeholder={t("دوّر في الردود الجاهزة...", "Search the quick replies...")}
+                            className="flex-1 bg-transparent text-sm font-semibold text-slate-800 outline-none placeholder:text-slate-400"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickOpen(false);
+                            if (slashMode) setSlashDismissed(composer);
+                          }}
+                          aria-label={t("قفل", "Close")}
+                          className="shrink-0 rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="max-h-72 overflow-y-auto">
+                        {quickList.length === 0 ? (
+                          <p className="p-4 text-center text-xs font-semibold text-slate-400">
+                            {t("مفيش رد جاهز بالكلمة دي", "No quick reply matches")}
+                          </p>
+                        ) : (
+                          quickList.map((r, i) => (
+                            <button
+                              key={r.key}
+                              type="button"
+                              role="option"
+                              aria-selected={i === quickIndex}
+                              onMouseEnter={() => setQuickIndex(i)}
+                              onClick={() => pickQuickReply(r)}
+                              className={`block w-full border-b border-slate-50 px-3 py-2 text-start transition ${i === quickIndex ? "bg-emerald-50" : "hover:bg-slate-50"}`}
+                            >
+                              <span className="block text-[12.5px] font-black text-slate-900" dir="auto">{r.title}</span>
+                              <span
+                                className="mt-0.5 block whitespace-pre-line text-[11.5px] font-medium leading-5 text-slate-500"
+                                dir="auto"
+                                style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+                              >
+                                {r.text}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*,video/mp4,video/3gpp,video/quicktime,video/webm,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.csv,text/plain"
                     className="hidden"
-                    onChange={async (e) => {
+                    onChange={(e) => {
                       const file = e.target.files?.[0];
                       e.target.value = "";
-                      if (!file) return;
-                      try {
-                        // A phone photo is usually 8-12 MB and WhatsApp refuses
-                        // anything over 5, so shrink it here rather than let the
-                        // send fail after the agent thinks it went.
-                        const prepared = await shrinkImageIfNeeded(file);
-                        const check = validateWhatsAppMediaFile(prepared);
-                        if (!check.ok) {
-                          if (check.error === "unsupported_type") {
-                            setSendError(t("نوع الملف ده مش مدعوم على واتساب", "WhatsApp does not support this file type"));
-                          } else {
-                            const kind = whatsAppMediaKind(prepared.type);
-                            const label = { image: t("الصورة", "image"), video: t("الفيديو", "video"), audio: t("الملف الصوتى", "audio file"), document: t("الملف", "file"), sticker: t("الملصق", "sticker") }[kind];
-                            setSendError(
-                              t(
-                                `${label} حجمه ${formatBytes(prepared.size)} وواتساب أقصى حد عنده ${formatBytes(whatsAppMediaLimit(prepared.type))}. اضغطه وجرّب تانى.`,
-                                `This ${kind} is ${formatBytes(prepared.size)} — WhatsApp's limit is ${formatBytes(whatsAppMediaLimit(prepared.type))}. Compress it and try again.`,
-                              ),
-                            );
-                          }
-                          return;
-                        }
-                        setAttachment(await buildWhatsAppMediaAttachment(prepared));
-                        setSendError(
-                          prepared !== file
-                            ? t(`تم ضغط الصورة من ${formatBytes(file.size)} إلى ${formatBytes(prepared.size)} لتناسب واتساب`, `Photo compressed from ${formatBytes(file.size)} to ${formatBytes(prepared.size)} to fit WhatsApp`)
-                            : "",
-                        );
-                      } catch {
-                        setSendError(t("تعذّر تجهيز الملف", "Could not prepare the file"));
-                      }
+                      if (file) void attachFile(file);
                     }}
                   />
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     disabled={
                       mode === "note" ||
+                      Boolean(editing) ||
                       (lockedByOther && mode === "reply") ||
-                      !serviceWindow(messages).open
+                      !(replyLineFree || serviceWindow(messages).open)
                     }
-                    title={t("إرفاق ملف / صورة / فيديو", "Attach file / image / video")}
+                    title={t("إرفاق ملف / صورة / فيديو — أو الصقه هنا (Ctrl+V) أو اسحبه على الشات", "Attach a file / photo / video — or paste it (Ctrl+V), or drag it onto the chat")}
                     className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-violet-600 disabled:opacity-30"
                   >
                     <Paperclip className="h-4.5 w-4.5" />
                   </button>
-                  {mode === "reply" && !lockedByOther && serviceWindow(messages).open && (
+                  {mode === "reply" && !editing && !lockedByOther && (replyLineFree || serviceWindow(messages).open) && (
                     <VoiceRecorderButton onRecorded={sendVoiceNote} isAr={isAr} />
                   )}
                   <textarea
+                    ref={composerRef}
                     value={composer}
-                    onChange={(e) => setComposer(e.target.value)}
+                    onChange={(e) => {
+                      setComposer(e.target.value);
+                      if (e.target.value.startsWith("/")) setQuickIndex(0);
+                    }}
+                    onPaste={mode === "reply" ? onComposerPaste : undefined}
                     onKeyDown={(e) => {
+                      if (slashMode) {
+                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setQuickIndex((i) =>
+                            e.key === "ArrowDown" ? Math.min(i + 1, Math.max(quickList.length - 1, 0)) : Math.max(i - 1, 0),
+                          );
+                          return;
+                        }
+                        if (e.key === "Enter" && !e.shiftKey && quickList.length > 0) {
+                          e.preventDefault();
+                          pickQuickReply(quickList[Math.min(quickIndex, quickList.length - 1)]);
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setSlashDismissed(composer);
+                          return;
+                        }
+                      }
+                      if (e.key === "Escape" && editing) {
+                        e.preventDefault();
+                        cancelEdit();
+                        return;
+                      }
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         handleSend();
@@ -2757,41 +4677,59 @@ export function OmnichannelInboxWorkspace({
                         ? t("المحادثة مقفولة — موظف آخر بيرد", "Locked — another agent is replying")
                         : mode === "note"
                           ? t("ملاحظة داخلية للفريق...", "Internal note...")
-                          : !serviceWindow(messages).open
-                            ? t("برّا الـ24 ساعة — لازم قالب معتمد", "Outside the 24-hour window — template required")
-                            : t("اكتب رسالتك...", "Type your message...")
+                          : editing
+                            ? t("اكتب النص الجديد...", "Type the new text...")
+                            : !(replyLineFree || serviceWindow(messages).open)
+                              ? t("برّا الـ24 ساعة — لازم قالب معتمد", "Outside the 24-hour window — template required")
+                              : t("اكتب رسالتك أو الصق صورة / فيديو...", "Type a message, or paste a photo / video...")
                     }
                     className="max-h-28 flex-1 resize-none bg-transparent py-2 text-sm font-medium text-slate-800 outline-none disabled:cursor-not-allowed"
                   />
                   <button
                     onClick={handleSend}
                     disabled={
-                      sending ||
-                      (lockedByOther && mode === "reply") ||
-                      // Closed window: the send would come back 131047. An internal
-                      // note never leaves the system, so it stays available.
-                      (mode === "reply" && !serviceWindow(messages).open) ||
-                      (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)
+                      editing
+                        ? sending || !composer.trim()
+                        : sending ||
+                          (lockedByOther && mode === "reply") ||
+                          // Closed window: the send would come back 131047. An internal
+                          // note never leaves the system, so it stays available.
+                          (mode === "reply" && !(replyLineFree || serviceWindow(messages).open)) ||
+                          (mode === "note" ? !composer.trim() : !composer.trim() && !attachment)
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40 ${editing ? "bg-emerald-600 hover:bg-emerald-700" : mode === "note" ? "bg-amber-500 hover:bg-amber-600" : "bg-violet-600 hover:bg-violet-700"}`}
                   >
-                    {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                    {t("إرسال", "Send")}
+                    {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? <Check className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                    {editing ? t("حفظ التعديل", "Save edit") : t("إرسال", "Send")}
                   </button>
                 </div>
               </div>
               )}
             </>
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
-              <MessagesSquare className="h-12 w-12" />
-              <p className="text-sm font-semibold">{t("اختر محادثة", "Select a conversation")}</p>
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <span
+                className="flex h-16 w-16 items-center justify-center rounded-2xl"
+                style={{ background: "var(--mc-amber-soft, transparent)" }}
+              >
+                <MessagesSquare className="h-8 w-8" style={{ color: "var(--mc-amber, #94a3b8)" }} />
+              </span>
+              <div>
+                <p className="text-sm font-black text-slate-700">{t("اختر محادثة", "Select a conversation")}</p>
+                <p className="mt-1 text-xs font-semibold text-slate-400">
+                  {t("افتح أي محادثة من القائمة عشان تقدر ترد", "Open a chat on the list to start replying")}
+                </p>
+              </div>
             </div>
           )}
         </div>
 
         {/* -------- RIGHT: contact panel -------- */}
-        <div className="flex h-[72vh] flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_18px_42px_rgba(15,23,42,0.07)]">
+        <div
+          className={`flex flex-col overflow-y-auto border border-slate-200 bg-white p-4 ${
+            useNewTheme ? (shownExtra ? "hidden" : "h-[calc(100vh-130px)]") : "h-[72vh] rounded-2xl shadow-[0_18px_42px_rgba(15,23,42,0.07)]"
+          }`}
+        >
           {active ? (
             <>
               <div className="flex flex-col items-center border-b border-slate-100 pb-4 text-center">
@@ -2810,12 +4748,22 @@ export function OmnichannelInboxWorkspace({
                   <Phone className="h-4 w-4 text-slate-400" />
                   <span className="font-semibold text-slate-700">{active.phone}</span>
                 </div>
-                {active.line_brand && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <Filter className="h-4 w-4 text-slate-400" />
-                    <span className="font-semibold text-slate-700">{t("الخط", "Line")}: {active.line_brand}</span>
-                  </div>
-                )}
+                {(() => {
+                  // The conversation's OWN current instance says which brand's
+                  // number the customer is actually on right now; the owner's
+                  // line_brand only says which brand's agent was first assigned
+                  // the lead, which can read stale once a shared-inbox customer
+                  // writes to a different brand's number (e.g. Melsya's own
+                  // number, answered by Birdie-brand agents too).
+                  const currentBrand = realBrandForInstance(active.instance) || active.line_brand;
+                  if (!currentBrand) return null;
+                  return (
+                    <div className="flex items-center gap-2 text-sm">
+                      <Filter className="h-4 w-4 text-slate-400" />
+                      <span className="font-semibold text-slate-700">{t("الخط", "Line")}: {currentBrand}</span>
+                    </div>
+                  );
+                })()}
                 {active.source_platform && sourcePlatformMeta[active.source_platform] && (() => {
                   const pm = sourcePlatformMeta[active.source_platform!];
                   const PIcon = pm.icon;
@@ -2960,9 +4908,14 @@ export function OmnichannelInboxWorkspace({
               </div>
             </>
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
-              <Users2 className="h-8 w-8" />
-              <p className="text-sm font-semibold">{t("لا يوجد عميل محدد", "No contact selected")}</p>
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <span
+                className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                style={{ background: "var(--mc-amber-soft, transparent)" }}
+              >
+                <Users2 className="h-7 w-7" style={{ color: "var(--mc-amber, #94a3b8)" }} />
+              </span>
+              <p className="text-sm font-semibold text-slate-400">{t("لا يوجد عميل محدد", "No contact selected")}</p>
             </div>
           )}
         </div>
