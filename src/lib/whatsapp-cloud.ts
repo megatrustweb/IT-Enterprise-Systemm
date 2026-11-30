@@ -189,7 +189,7 @@ export async function uploadCloudMedia(
 export async function sendCloudMedia(
   phoneNumberId: string,
   to: string,
-  params: { mediaId: string; type: CloudMediaType; caption?: string; filename?: string },
+  params: { mediaId: string; type: CloudMediaType; caption?: string; filename?: string; replyToId?: string | null },
 ): Promise<CloudSendResult> {
   const digits = toDigits(to);
   if (!digits) return { ok: false, wa_message_id: null, error: "Invalid number" };
@@ -197,7 +197,12 @@ export async function sendCloudMedia(
   // Only image/video/document accept a caption; document also keeps a filename.
   if (params.caption && params.type !== "audio") media.caption = params.caption;
   if (params.type === "document" && params.filename) media.filename = params.filename;
-  return postMessage(phoneNumberId, { to: digits, type: params.type, [params.type]: media });
+  return postMessage(phoneNumberId, {
+    to: digits,
+    type: params.type,
+    [params.type]: media,
+    ...(params.replyToId ? { context: { message_id: params.replyToId } } : {}),
+  });
 }
 
 /** Send a recorded voice note (audio). Cloud API plays audio/ogg (opus) as PTT. */

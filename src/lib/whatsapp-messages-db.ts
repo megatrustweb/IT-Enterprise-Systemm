@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { isSupportTeam, SUPPORT_INSTANCE } from "@/lib/whatsapp-support";
 
 export type WhatsAppMessageInsert = {
   customer_phone: string;
@@ -270,12 +271,32 @@ export async function markWhatsAppConversationRead(conversationId: string) {
   return result;
 }
 
+/** Which of a phone's conversations a "mark read" may clear. */
+export type ReadScope = { onlyInstance?: string | null; exceptInstance?: string | null };
+
+/**
+ * The rows a reader's "mark read" may reach, decided by WHO is reading.
+ *
+ * One customer can hold a support conversation and a sales one under the same
+ * phone (117 of 215 support customers did in the week to 24 Nov 2026). Clearing
+ * by phone alone let a sales agent with the sales chat open (it re-marks itself
+ * every 12 s) silently clear the support team's badge, and the other way round.
+ * So the support team clears only the support row, everyone else clears every
+ * row except it, and the system admin, who reads both, keeps the old reach.
+ */
+export function readScopeForReader(team: unknown, loginRole: unknown): ReadScope | undefined {
+  if (isSupportTeam(team)) return { onlyInstance: SUPPORT_INSTANCE };
+  if (String(loginRole || "").trim().toLowerCase() === "admin") return undefined;
+  return { exceptInstance: SUPPORT_INSTANCE };
+}
+
 /**
  * Mark a conversation read by phone (agents open a thread by phone, not id). This
  * is what stops the inbound popup from re-appearing for a conversation the agent
  * already opened — once read, unread_count is 0 and it no longer surfaces.
+ * `scope` limits it to the reader's own line(s) — see readScopeForReader.
  */
-export async function markWhatsAppConversationReadByPhone(phoneInput: string) {
+export async function markWhatsAppConversationReadByPhone(phoneInput: string, scope?: ReadScope) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" } };
@@ -288,12 +309,18 @@ export async function markWhatsAppConversationReadByPhone(phoneInput: string) {
   }
   // Only rows that are actually unread. An open chat calls this every 12 s, and an
   // update that sets 0 over 0 still writes a new row version every time.
-  const result = await supabase
+  let query = supabase
     .from("whatsapp_conversations")
     .update({ unread_count: 0 })
     .in("customer_phone", candidates)
-    .gt("unread_count", 0)
-    .select("id, unread_count");
+    .gt("unread_count", 0);
+  const only = String(scope?.onlyInstance || "").trim().toLowerCase();
+  const except = String(scope?.exceptInstance || "").trim().toLowerCase();
+  if (only) query = query.eq("instance", only);
+  // A row with no instance (legacy) is "not the excluded line" too; a bare neq
+  // would skip it, because NULL <> 'x' is not true in SQL.
+  else if (except) query = query.or(`instance.is.null,instance.neq.${except}`);
+  const result = await query.select("id, unread_count");
   if (result.data?.length) forgetUnreadCache();
   return result;
 }
@@ -684,6 +711,12 @@ export async function upsertWhatsAppConversation(params: {
    */
   direction?: string | null;
   status?: string | null;
+  /**
+   * Leave the unread badge exactly as it is. For an outbound message that is not
+   * an answer — the line's automatic greeting — which must not make a customer
+   * nobody has read yet look read.
+   */
+  keepUnread?: boolean;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -721,12 +754,14 @@ export async function upsertWhatsAppConversation(params: {
   if (existing?.id) {
     // Same rule as updateWhatsAppConversationById: our own outbound message
     // always zeroes the badge, since there is nothing left unanswered by the
-    // time it went out.
-    const unreadCount = params.direction === "outbound"
-      ? 0
-      : params.incrementUnread
-        ? Number(existing.unread_count || 0) + 1
-        : Number(existing.unread_count || 0);
+    // time it went out. An automatic greeting (keepUnread) is not an answer.
+    const unreadCount = params.keepUnread
+      ? Number(existing.unread_count || 0)
+      : params.direction === "outbound"
+        ? 0
+        : params.incrementUnread
+          ? Number(existing.unread_count || 0) + 1
+          : Number(existing.unread_count || 0);
 
     // A real reply (inbound) always reopens the conversation. Another outbound
     // touch on a conversation we already archived as an opaque id (a repeat

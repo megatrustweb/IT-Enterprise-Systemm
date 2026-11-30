@@ -6,6 +6,7 @@ import { evolutionLineKeys } from "@/lib/whatsapp-evolution-lines";
 import { SUPPORT_INSTANCE } from "@/lib/whatsapp-support";
 import { ensureWarmupStarted } from "@/lib/whatsapp-warmup";
 import { notifyLineEvents, observeLines, probeEvolutionLine, readLineUptime } from "@/lib/whatsapp-line-uptime";
+import { sendTelegram } from "@/lib/telegram";
 
 /**
  * Line health check — ALERT ONLY. It never reconnects a line, re-registers its
@@ -156,6 +157,9 @@ async function pushAlert(instance: string, actionType: string, summaryAr: string
   } catch {
     /* best effort */
   }
+  // The owner's phone too (MC-SUP-01): the bell only helps someone already looking.
+  await sendTelegram(`${summaryAr}
+${new Date().toLocaleString("ar-EG", { timeZone: "Africa/Cairo" })}`);
 }
 
 function describe(health: Health, line: string, num: string, ctx: { code: number | null; at: string | null; lastAt: string | null; count72h: number | null; nowMs: number }) {

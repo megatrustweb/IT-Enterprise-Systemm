@@ -82,12 +82,18 @@ const TEST_ACCOUNTS: ReadonlySet<string> = new Set(["m_7001", "m_7002", "m_7003"
 /** Isolated by brand NULL; must never be put on a line or given a brand/team/pages. */
 const ODOO_ONLY_ACCOUNTS: ReadonlySet<string> = new Set(["m_10001001"]);
 /**
+ * Asmaa Ahmed (2026-11-24): the customer-archive page only. Brand NULL, so no lead pool
+ * picks her; kept off this page, off every line and out of the redistribution pool.
+ */
+const ARCHIVE_ONLY_ACCOUNTS: ReadonlySet<string> = new Set(["asmaa.ahmed"]);
+/**
  * Usernames a new agent can never be created under: they carry privileges hard-coded
  * in the app, which the new person would silently inherit.
  */
 const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   ...TEST_ACCOUNTS,
   ...ODOO_ONLY_ACCOUNTS,
+  ...ARCHIVE_ONLY_ACCOUNTS,
   // lib/it-user-pages.ts itUserProfiles: IT pages and IT SIP extensions
   "m_2030",
   "m_2031",
@@ -662,7 +668,7 @@ const isActive = (a: AgentRow) => lower(a.status) === "active";
 const pathsOf = (a: AgentRow) => (Array.isArray(a.allowed_paths) ? (a.allowed_paths as unknown[]).map(String) : []);
 /** Who routing (autoDistributeInbound) can actually pick from a line's list. */
 const isRoutable = (a: AgentRow) =>
-  isActive(a) && lower(a.role) !== "manager" && LINE_TEAMS.has(lower(a.team)) && !TEST_ACCOUNTS.has(a.username);
+  isActive(a) && lower(a.role) !== "manager" && LINE_TEAMS.has(lower(a.team)) && !TEST_ACCOUNTS.has(a.username) && !ARCHIVE_ONLY_ACCOUNTS.has(a.username);
 /** Who nextSupportAgent (lib/customer-owners-db.ts) can hand a support case to: the support team, not a manager, not paused. */
 const isSupportRoutable = (a: AgentRow) => lower(a.team) === SUPPORT_TEAM && lower(a.role) !== "manager" && isActive(a);
 const isSupportSide = (team: unknown) => lower(team) === SUPPORT_TEAM;
@@ -1111,7 +1117,7 @@ function toTeamAgent(row: AgentRow, stats: AgentStats, lines: string[], actor: T
 }
 
 /** Test and Odoo-only logins the owner does not want on this page (2026-11-20): left out of the list and its counts. */
-const HIDDEN_FROM_PAGE: ReadonlySet<string> = new Set([...TEST_ACCOUNTS, ...ODOO_ONLY_ACCOUNTS]);
+const HIDDEN_FROM_PAGE: ReadonlySet<string> = new Set([...TEST_ACCOUNTS, ...ODOO_ONLY_ACCOUNTS, ...ARCHIVE_ONLY_ACCOUNTS]);
 
 export async function listTeam(actor: TeamActor): Promise<TeamListResponse> {
   const client = db();
@@ -2761,7 +2767,8 @@ function receiverPool(all: AgentRow[], target: AgentRow): AgentRow[] {
       (role === "agent" || role === "supervisor") &&
       RECEIVER_TEAMS.has(lower(a.team)) &&
       !TEST_ACCOUNTS.has(a.username) &&
-      !ODOO_ONLY_ACCOUNTS.has(a.username)
+      !ODOO_ONLY_ACCOUNTS.has(a.username) &&
+      !ARCHIVE_ONLY_ACCOUNTS.has(a.username)
     );
   });
 }

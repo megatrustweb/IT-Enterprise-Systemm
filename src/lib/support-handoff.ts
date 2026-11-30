@@ -5,6 +5,7 @@ import { SUPPORT_DEFAULT_AGENT, isSupportTeam } from "@/lib/whatsapp-support";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { realBrandForInstance } from "@/lib/whatsapp-number-tags";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { pickSupportAgent, openCaseFromHandoff } from "@/lib/support-cases";
 
 function admin() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -77,7 +78,9 @@ export async function handoffToSupport(opts: {
   phone: string;
   name?: string | null;
   message?: string | null;
-}): Promise<SupportTicketResult> {
+  /** The call-center agent who pressed "To Support" — Solved hands the case back to them. */
+  sentBy?: { username: string; name: string | null } | null;
+}): Promise<SupportTicketResult & { moved?: boolean; supportAgent?: string | null }> {
   if (!(await isBirdieCustomer(opts.phone))) {
     return { created: false };
   }
@@ -87,10 +90,23 @@ export async function handoffToSupport(opts: {
     name: opts.name ?? null,
     message: opts.message || "🔀 تحويل من المبيعات — العميل طلب دعم فني",
   });
-  const supportAgent = await nextSupportAgent().catch(() => ({ username: SUPPORT_DEFAULT_AGENT, name: null }));
-  await setOwner(opts.phone, supportAgent.username, opts.name).catch(() => null);
+  // MC-SUP-01: online + not on break + the manager's distribution mode; the old
+  // least-loaded pick only when the support tables are not there (never in practice).
+  const picked = await pickSupportAgent().catch(() => null);
+  const supportAgent = picked
+    ? { username: picked.username, name: picked.name }
+    : await nextSupportAgent().catch(() => ({ username: SUPPORT_DEFAULT_AGENT, name: null }));
+  const owned = await setOwner(opts.phone, supportAgent.username, opts.name).catch(() => null);
   await archiveModerationOpportunity(opts.phone).catch(() => null);
-  return ticket;
+  await openCaseFromHandoff({
+    phone: opts.phone,
+    name: opts.name ?? null,
+    sentBy: opts.sentBy ?? null,
+    agent: { username: supportAgent.username, name: supportAgent.name },
+  }).catch((err) => console.warn("[support-handoff] case not opened:", err instanceof Error ? err.message : err));
+  // "moved" is what the agent cares about: the chat is with support now, whether or
+  // not Odoo managed to open its ticket (Odoo has been unreachable since 11 Nov).
+  return { ...ticket, moved: Boolean(owned?.ok), supportAgent: supportAgent.username };
 }
 
 /**

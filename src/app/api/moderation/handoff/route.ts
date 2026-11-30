@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handoffToSupport } from "@/lib/support-handoff";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { readSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,10 @@ export async function POST(request: NextRequest) {
       phone,
       name: String(body.name || "").trim() || null,
       message: String(body.reason || "").trim() || null,
+      sentBy: (() => {
+        const s = readSession(request);
+        return s?.u ? { username: String(s.u).toLowerCase(), name: s.n || null } : null;
+      })(),
     });
 
     return NextResponse.json({ ok: true, phone, ticketNumber: ticket.number ?? null, ticketCreated: ticket.created });

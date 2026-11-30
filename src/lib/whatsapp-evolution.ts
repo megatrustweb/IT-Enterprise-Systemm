@@ -504,17 +504,29 @@ export function evolutionRecipient(target: string): { number?: string; error?: s
   return { number: digits };
 }
 
+/**
+ * Evolution's `quoted` turns a send into a WhatsApp reply to an earlier message.
+ * Only the id goes: Evolution finds the message in its own per-line store, and
+ * when it cannot (another line, or a message it never saw) it sends without the
+ * quote. A missing original never stops the send.
+ */
+function quotedFor(replyToId?: string | null): { quoted?: { key: { id: string } } } {
+  const id = String(replyToId || "").trim();
+  return id ? { quoted: { key: { id } } } : {};
+}
+
 /** Send a text message through Evolution. `number` = digits with country code. */
 export async function sendEvolutionText(
   instance: string,
   number: string,
   text: string,
+  replyToId?: string | null,
 ): Promise<EvolutionSendResult> {
   const to = evolutionRecipient(number);
   if (!to.number) return { ok: false, wa_message_id: null, error: to.error || "Invalid number" };
   const digits = to.number;
 
-  const res = await evoPostWithRetry(instance, `/message/sendText/${instance}`, { number: digits, text });
+  const res = await evoPostWithRetry(instance, `/message/sendText/${instance}`, { number: digits, text, ...quotedFor(replyToId) });
 
   if (!res.ok) {
     if (res.closed) {
@@ -529,7 +541,7 @@ export async function sendEvolutionText(
 export async function sendEvolutionMedia(
   instance: string,
   number: string,
-  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string },
+  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string; replyToId?: string | null },
 ): Promise<EvolutionSendResult> {
   const to = evolutionRecipient(number);
   if (!to.number) return { ok: false, wa_message_id: null, error: to.error || "Invalid number" };
@@ -550,6 +562,7 @@ export async function sendEvolutionMedia(
     media: params.mediaBase64,
     fileName: params.filename || "attachment",
     caption: params.caption || undefined,
+    ...quotedFor(params.replyToId),
   });
 
   if (!res.ok) {

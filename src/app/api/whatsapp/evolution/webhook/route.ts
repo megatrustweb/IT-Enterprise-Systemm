@@ -7,6 +7,7 @@ import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-cente
 import { evolutionLine, evolutionLineAgents } from "@/lib/whatsapp-evolution-lines";
 import { notACustomer } from "@/lib/whatsapp-not-a-customer";
 import { autoDistributeInbound, captureLeadName, setSourcePlatform } from "@/lib/customer-owners-db";
+import { ensureCaseForInbound } from "@/lib/support-cases";
 import { resolveCustomerPhoneFromLid } from "@/lib/whatsapp-lid-mapping";
 import { captureMediaInBackground, mediaDescriptorFor } from "@/lib/whatsapp-media-capture";
 import { pushNewMessageAlert } from "@/lib/whatsapp-push-alert";
@@ -14,7 +15,6 @@ import { isSupportInstance, SUPPORT_DEFAULT_AGENT } from "@/lib/whatsapp-support
 import { autoCatchOwner, nextSupportAgent } from "@/lib/customer-owners-db";
 import { attributeCampaignReply } from "@/lib/campaign-attribution";
 import { ensureOdooLeadForWhatsApp, ensureOdooSupportTicket, ensureSanadLeadForWhatsApp } from "@/lib/odoo";
-import { sendSupportText } from "@/lib/whatsapp-support-send";
 import { recordCsatReply } from "@/lib/support-csat";
 
 export const runtime = "nodejs";
@@ -25,6 +25,8 @@ type EvoMessage = {
   pushName?: string;
   message?: Record<string, unknown>;
   messageTimestamp?: number | string;
+  /** Evolution lifts the message's contextInfo here (quoted reply, ad, forward). */
+  contextInfo?: Record<string, unknown>;
 };
 
 /** Shape of a messages.update item (delivery/read receipt). */
@@ -74,6 +76,39 @@ function platformFromAdReferral(ad: AdReferral): "facebook" | "instagram" {
   const url = String(ad.sourceUrl || "").toLowerCase();
   if (url.includes("instagram") || url.includes("ig.me") || url.includes("//ig.") || url.includes(".ig.")) return "instagram";
   return "facebook";
+}
+
+/**
+ * The automatic greeting the line's own phone sends (WhatsApp Business "greeting
+ * message") a few seconds after a customer writes. It reaches us as a fromMe
+ * message like any reply typed on the phone, and an outbound message zeroes the
+ * unread badge — so every new support chat landed already "read" before anyone
+ * had seen it (144 greetings in the week to 24 Nov 2026, median 3 s after the
+ * customer's message). It is not an answer, so it must leave the badge alone.
+ *
+ * Matched on the opening words of the two greetings in use, compared without
+ * tashkeel, hamza forms, emoji or punctuation. If the greeting text on the phone
+ * is ever changed, add its opening words here.
+ */
+const AUTO_GREETING_OPENINGS = [
+  "اهلا بك في الدعم الفني لشركه بيردي",
+  "اهلا بك في بيردي خبراء الداش كام",
+];
+
+function normalizeForGreeting(text: string): string {
+  return String(text || "")
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[^ء-ي٠-٩a-zA-Z0-9]+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isAutoGreeting(text: string): boolean {
+  const t = normalizeForGreeting(text);
+  return Boolean(t) && AUTO_GREETING_OPENINGS.some((g) => t.startsWith(g));
 }
 
 function extractText(message: Record<string, unknown> | undefined, depth = 0): string {
@@ -139,6 +174,30 @@ function extractText(message: Record<string, unknown> | undefined, depth = 0): s
   if (list?.title) return list.title;
 
   return "";
+}
+
+/**
+ * A WhatsApp reply (the customer long-presses a message and answers it) carries
+ * the quoted message's id in contextInfo.stanzaId. It was never read, so the
+ * thread showed the answer with no sign of what it answered. Evolution lifts
+ * contextInfo to the top of the event; older events keep it inside the message
+ * type, so both places are checked. A short preview of the quoted text is kept
+ * too, for when the original is not loaded in the thread.
+ */
+function quotedContext(data: EvoMessage): { id: string; body?: string } | null {
+  const holders: unknown[] = [data.contextInfo];
+  for (const v of Object.values(data.message || {})) {
+    if (v && typeof v === "object") holders.push((v as { contextInfo?: unknown }).contextInfo);
+  }
+  for (const h of holders) {
+    const ctx = h as { stanzaId?: unknown; quotedMessage?: Record<string, unknown> } | undefined;
+    const id = typeof ctx?.stanzaId === "string" ? ctx.stanzaId.trim().slice(0, 128) : "";
+    if (!id) continue;
+    const text = extractText(ctx?.quotedMessage).trim();
+    const body = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+    return body ? { id, body } : { id };
+  }
+  return null;
 }
 
 async function handleUpsert(instance: string, data: EvoMessage) {
@@ -248,6 +307,8 @@ async function handleUpsert(instance: string, data: EvoMessage) {
   // still fetched on demand when an agent opens the message.
   const media = isGroup ? mediaDescriptorFor(data.message) : mediaDescriptorFor(data.message);
 
+  const quote = quotedContext(data);
+
   const result = await insertWhatsAppMessage({
     customer_phone: customerPhone,
     body,
@@ -273,6 +334,8 @@ async function handleUpsert(instance: string, data: EvoMessage) {
       // so the UI can mark them if wanted; system sends are deduped out entirely.
       ...(outbound ? { external: true } : {}),
       ...(media ? { media } : {}),
+      // The message this one replies to (shown as the quoted strip in the thread).
+      ...(quote ? { context: quote } : {}),
     },
   });
 
@@ -290,6 +353,8 @@ async function handleUpsert(instance: string, data: EvoMessage) {
     last_message_at: nowIso,
     // Our own reply shouldn't mark the conversation unread for the team.
     incrementUnread: !outbound,
+    // ...but the phone's automatic greeting is not a reply: leave the badge alone.
+    keepUnread: outbound && isAutoGreeting(body),
     isGroup,
     direction: outbound ? "outbound" : "inbound",
     // Carry the number through: this is what scopes the conversation to a line
@@ -340,6 +405,8 @@ async function handleUpsert(instance: string, data: EvoMessage) {
       await autoDistributeInbound(customerPhone, {
         brand,
         agentUsernames: evolutionLineAgents(instance) || undefined,
+        // This line's own turn, not a counter shared with every other line.
+        line: instance,
       }).catch(() => null);
       await captureLeadName(customerPhone, data.pushName || null).catch(() => null);
       await attributeCampaignReply(customerPhone).catch(() => null);
@@ -362,23 +429,23 @@ async function handleUpsert(instance: string, data: EvoMessage) {
         const rated = await recordCsatReply(customerPhone, Number(body)).catch(() => false);
         if (rated) return;
       }
-      const supportAgent = await nextSupportAgent().catch(() => ({ username: SUPPORT_DEFAULT_AGENT, name: null }));
-      void autoCatchOwner(customerPhone, supportAgent.username, supportAgent.name, instance).catch(() => null);
+      // MC-SUP-01: every message on the support line lands on a CASE — opened on first
+      // contact (or after Solved), back to In Progress from No Answer — and the case
+      // owner (online, not on break, by the manager's distribution mode) owns the chat.
+      const supportCase = await ensureCaseForInbound(customerPhone, data.pushName || null, instance).catch((err) => {
+        console.warn("[Evolution webhook] support case failed:", err instanceof Error ? err.message : err);
+        return null;
+      });
+      if (!supportCase) {
+        const supportAgent = await nextSupportAgent().catch(() => ({ username: SUPPORT_DEFAULT_AGENT, name: null }));
+        void autoCatchOwner(customerPhone, supportAgent.username, supportAgent.name, instance).catch(() => null);
+      }
       // After-sales support line → open/append an Odoo Help Desk ticket for this
       // customer (linked to their unified partner record). Background + safe.
-      // On a NEW ticket, auto-acknowledge with the ticket number + SLA promise.
-      void ensureOdooSupportTicket({ phone: customerPhone, name: data.pushName || null, message: body })
-        .then((res) => {
-          if (res?.created) {
-            void sendSupportText(
-              customerPhone,
-              `أهلاً بك 👋 استلمنا رسالتك وفتحنا لك تذكرة دعم${res.number ? ` رقم ${res.number}` : ""}.\n` +
-                `فريق الدعم الفني هيرد عليك في أقرب وقت (خلال ساعتين). شكراً لتواصلك 🌹`,
-              { agentId: "support-bot" },
-            );
-          }
-        })
-        .catch(() => null);
+      // No automatic reply to the customer any more (owner, 28 Nov 2026): the only
+      // automatic message on the support line is the one sent when sales hands a
+      // customer over (handoff-support). Agents greet everyone else themselves.
+      void ensureOdooSupportTicket({ phone: customerPhone, name: data.pushName || null, message: body }).catch(() => null);
     } else if (brand) {
       // Sales line (NOT the tech-support number). Push a normal sales Lead into
       // Odoo. Routing to Technical Support is a deliberate "تحويل للدعم" action

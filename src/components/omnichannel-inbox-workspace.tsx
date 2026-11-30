@@ -54,6 +54,7 @@ import {
 import { searchQuickReplies, type QuickReply } from "@/lib/support-quick-replies";
 import { ReactionPicker } from "@/components/whatsapp-reaction-picker";
 import { ForwardDialog, type ForwardStatus } from "@/components/whatsapp-forward-dialog";
+import { NewChatDialog } from "@/components/new-chat-dialog";
 import { useLanguage } from "@/context/LanguageContext";
 import { TransferRequestsPanel } from "@/components/transfer-requests-panel";
 import { CampaignDashboard } from "@/components/campaign-dashboard";
@@ -275,7 +276,7 @@ type ThreadMessage = {
     /** A WhatsApp location pin the customer shared. */
     location?: { latitude: number; longitude: number; name?: string; address?: string };
     /** Set when this message is a reply: the id of the message it quotes. */
-    context?: { id?: string } | null;
+    context?: { id?: string; body?: string } | null;
     /** Why WhatsApp refused to deliver this message, straight from Meta. */
     failure?: { code?: number | null; title?: string | null; detail?: string | null } | null;
     /** A sales agent's reply that left on the support line (see manual-send). */
@@ -469,6 +470,31 @@ type OmnichannelInboxWorkspaceProps = {
   activeExtra?: string | null;
   onSelectExtra?: (key: string | null) => void;
   extraContent?: React.ReactNode;
+  /**
+   * Redesign only: the sidebar shows the "Management" entries and nothing else — no
+   * chat filters, no lead status, no channel chips. For a manager whose page is only
+   * those workspaces (Asmaa Ahmed, operations: the customer archive).
+   */
+  managementOnly?: boolean;
+  /**
+   * Technical Support (MC-SUP-01): the chat lifecycle tabs (In Progress, No Answer,
+   * Maintenance, Escalated, Solved) take the place of "Lead status" in the sidebar.
+   * `phoneFilter` narrows the list to the selected tab; `threadTop` renders the case
+   * bar under the chat header; `rowBadge` tags each row with its case status;
+   * `hideLegacyResolve` drops the older "Resolved" button the case bar replaces.
+   */
+  statusNav?: {
+    title: string;
+    items: { key: string; label: string; dot: string; count: number }[];
+    active: string | null;
+    onSelect: (key: string | null) => void;
+  };
+  phoneFilter?: (phone: string) => boolean;
+  threadTop?: (phone: string, conv: { customer_name?: string | null; is_group?: boolean | null }) => React.ReactNode;
+  rowBadge?: (phone: string) => React.ReactNode;
+  /** A line of its own under the row's name (e.g. the support suite's renewal label). */
+  rowLine?: (phone: string) => React.ReactNode;
+  hideLegacyResolve?: boolean;
 };
 
 /** Turn URLs in a message (e.g. a shared location's Google-Maps link) into
@@ -518,6 +544,13 @@ export function OmnichannelInboxWorkspace({
   activeExtra = null,
   onSelectExtra,
   extraContent,
+  managementOnly = false,
+  statusNav,
+  phoneFilter,
+  threadTop,
+  rowBadge,
+  rowLine,
+  hideLegacyResolve = false,
 }: OmnichannelInboxWorkspaceProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -1148,6 +1181,11 @@ export function OmnichannelInboxWorkspace({
     }
   }
 
+  // "Start a conversation" (2026-11-24): the same flow as the phone app — the server says
+  // who has the customer and which lines this agent may use (components/new-chat-dialog).
+  // null = closed; a string = open, with that number filled in.
+  const [newChatPhone, setNewChatPhone] = useState<string | null>(null);
+
   function openNewTemplateChat() {
     setTplErr("");
     setTplOpen(true);
@@ -1453,9 +1491,11 @@ export function OmnichannelInboxWorkspace({
     }
   }, [teamScope]);
 
+  // managementOnly: the page shows its management workspace only, so the inbox list is
+  // never loaded at all (the 12 s poll already rests while an extra is on screen).
   useEffect(() => {
-    if (me) loadConversations();
-  }, [me, loadConversations]);
+    if (me && !managementOnly) loadConversations();
+  }, [me, loadConversations, managementOnly]);
 
   // Snapchat lead feed. One call decides whether this user may see the tab at all
   // (the route answers 403 for everyone below monitor), and the same call fills it.
@@ -1480,8 +1520,8 @@ export function OmnichannelInboxWorkspace({
   }, []);
 
   useEffect(() => {
-    if (me) void loadSnapLeads();
-  }, [me, loadSnapLeads]);
+    if (me && !managementOnly) void loadSnapLeads();
+  }, [me, loadSnapLeads, managementOnly]);
 
   // Refresh while the tab is open, so leads appear as Snap delivers them.
   useEffect(() => {
@@ -1503,6 +1543,7 @@ export function OmnichannelInboxWorkspace({
   // Registered agents (for the assign + agent-filter dropdowns). In a team-scoped
   // inbox (e.g. moderation), only that team's agents are listed.
   useEffect(() => {
+    if (managementOnly) return;
     const url = `/api/call-center/agents?activeOnly=1${teamScope ? `&team=${teamScope}` : ""}`;
     fetch(url)
       .then((r) => r.json())
@@ -1520,7 +1561,7 @@ export function OmnichannelInboxWorkspace({
         }
       })
       .catch(() => {});
-  }, [teamScope]);
+  }, [teamScope, managementOnly]);
 
   async function assignTo(username: string | null) {
     if (!active || !me) return;
@@ -2473,6 +2514,7 @@ export function OmnichannelInboxWorkspace({
   const filtered = conversations.filter((c) => {
     if (hiddenPhones.has(c.phone)) return false; // admin-hidden (view only)
     if (!kindMatch(c)) return false;
+    if (phoneFilter && !phoneFilter(c.phone)) return false; // support lifecycle tab
     if (tab === "unassigned" && c.owner_username) return false;
     if (tab === "mine" && (c.owner_username || "").toLowerCase() !== me?.username) return false;
     if (tab === "unread" && !(Number(c.unread_count) > 0)) return false;
@@ -2597,6 +2639,7 @@ export function OmnichannelInboxWorkspace({
     setKind(opts.kind ?? "all");
     setTab(opts.tab ?? "all");
     setLeadClassFilter(opts.leadClass ?? "all");
+    statusNav?.onSelect(null);
     // Any inbox filter means "back to the chat" when a sidebar workspace is open.
     if (view !== "inbox") setView("inbox");
     if (activeExtra) onSelectExtra?.(null);
@@ -2629,7 +2672,7 @@ export function OmnichannelInboxWorkspace({
     onSelectExtra?.(key);
   }
   const onChat = !shownExtra;
-  const navIdle = leadClassFilter === "all";
+  const navIdle = leadClassFilter === "all" && !statusNav?.active;
   const navTotalCount = conversations.filter((c) => !hiddenPhones.has(c.phone)).length;
   type NavItem = { key: string; label: string; icon: React.ComponentType<{ className?: string }>; count: number; active: boolean; onClick: () => void };
   const navAll: NavItem = { key: "all", label: t("الكل", "All"), icon: MessageCircle, count: navTotalCount, active: onChat && navIdle && kind === "all" && tab === "all", onClick: () => selectNav({}) };
@@ -2654,6 +2697,7 @@ export function OmnichannelInboxWorkspace({
   ] as const;
   const navSidebarContent = (
     <>
+      {!managementOnly && (<>
       <nav className="flex flex-col gap-0.5">
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -2671,6 +2715,36 @@ export function OmnichannelInboxWorkspace({
           );
         })}
       </nav>
+      {statusNav ? (
+        <>
+          <div className="my-2 flex items-center justify-between px-2.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{statusNav.title}</span>
+            <button onClick={() => loadConversations()} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+          <nav className="flex flex-col gap-0.5">
+            {statusNav.items.map((item) => {
+              const on = onChat && statusNav.active === item.key;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => {
+                    selectNav({});
+                    statusNav.onSelect(on ? null : item.key);
+                  }}
+                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-bold text-slate-600 transition"
+                  style={on ? { background: "var(--mc-amber-soft)", color: "var(--mc-amber)" } : undefined}
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
+                  <span className="flex-1 text-start">{item.label}</span>
+                  <span className="text-xs font-black">{item.count}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      ) : (<>
       <div className="my-2 flex items-center justify-between px-2.5">
         <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t("تصنيف الليد", "Lead status")}</span>
         <button onClick={() => loadConversations()} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title={t("تحديث", "Refresh")}>
@@ -2691,9 +2765,11 @@ export function OmnichannelInboxWorkspace({
           </button>
         ))}
       </nav>
+      </>)}
+      </>)}
       {navExtras.length > 0 && (
         <>
-          <div className="my-2 px-2.5">
+          <div className={managementOnly ? "mb-2 px-2.5" : "my-2 px-2.5"}>
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{t("الإدارة", "Management")}</span>
           </div>
           <nav className="flex flex-col gap-0.5">
@@ -2717,6 +2793,7 @@ export function OmnichannelInboxWorkspace({
           </nav>
         </>
       )}
+      {!managementOnly && (
       <div className="mt-2 flex flex-wrap gap-1.5 px-2.5">
         <span
           className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
@@ -2732,6 +2809,7 @@ export function OmnichannelInboxWorkspace({
           </span>
         ))}
       </div>
+      )}
     </>
   );
 
@@ -3111,7 +3189,9 @@ export function OmnichannelInboxWorkspace({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-black leading-tight text-slate-900">{t("ميجا شات", "MegaChat")}</p>
                 <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {forceRedesign && readOnly
+                  {me?.username === "asmaa.ahmed"
+                    ? t("إدارة الأوبريشن", "OPERATIONS")
+                    : forceRedesign && readOnly
                     ? t("متابعة الحملات", "CAMPAIGN MONITOR")
                     : forceRedesign && me?.seeAll
                       ? t("إدارة الكول سنتر", "CALL CENTER")
@@ -3146,7 +3226,9 @@ export function OmnichannelInboxWorkspace({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-black text-slate-800">{me?.displayName || ""}</p>
                 <p className="truncate text-[10px] font-semibold text-slate-400">
-                  {forceRedesign && readOnly
+                  {me?.username === "asmaa.ahmed"
+                    ? t("مديرة الأوبريشن والأخصائيات", "Operations & specialists manager")
+                    : forceRedesign && readOnly
                     ? t("متابعة الحملات", "Campaign monitor")
                     : forceRedesign && me?.seeAll
                       ? t("مديرة الكول سنتر", "Call center manager")
@@ -3212,26 +3294,25 @@ export function OmnichannelInboxWorkspace({
               )}
             </div>
 
-            {/* Any agent may open a chat with a brand-new number via an approved
-                template (business-initiated, within the 250/day free tier). */}
+            {/* A new conversation: the line picker (official number = template, linked
+                number = a normal message). The Sanad page keeps its own template dialog. */}
             {!readOnly && (
               <button
-                onClick={openNewTemplateChat}
+                onClick={allowColdStart ? openNewTemplateChat : () => setNewChatPhone("")}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-600 px-3 py-2 text-xs font-black text-white transition hover:bg-emerald-700"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
-                {t("رسالة جديدة (قالب)", "New message (template)")}
+                {allowColdStart ? t("رسالة جديدة (قالب)", "New message (template)") : t("محادثة جديدة", "New conversation")}
               </button>
             )}
 
-            {/* Start a brand-new chat with any number that isn't in the list.
-                Admins always; Sanad agents when allowColdStart is on (cold
-                outreach); Support always — most of its customers already have
-                a real history with us from before this system existed, so
-                typing their number here is a normal reply, not a cold send. */}
-            {(me?.seeAll || allowColdStart || teamScope === "birdie_support") && search.replace(/\D/g, "").length >= 8 && filtered.length === 0 && (
+            {/* A number typed in the search that is not in the list: start a chat with it.
+                Everyone but the read-only monitor, through the same dialog (who has the
+                customer + the lines), except the Sanad page, which opens the number
+                directly as before (cold outreach on its own line). */}
+            {!readOnly && search.replace(/\D/g, "").length >= 8 && filtered.length === 0 && (
               <button
-                onClick={startNewChatFromSearch}
+                onClick={allowColdStart ? startNewChatFromSearch : () => setNewChatPhone(search.replace(/\D/g, ""))}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-600 px-3 py-2 text-xs font-black text-white transition hover:bg-violet-700"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
@@ -3436,7 +3517,9 @@ export function OmnichannelInboxWorkspace({
                               />
                             )}
                             <span className="truncate">{title}</span>
+                            {rowBadge?.(c.phone)}
                           </p>
+                          {rowLine?.(c.phone)}
                           {(() => {
                             const age = leadAgeLabel(c.first_contact_at, isAr, locale);
                             return age ? (
@@ -3845,7 +3928,7 @@ export function OmnichannelInboxWorkspace({
                       handed them over — never any other agent, never unassigned.
                       Only on an actual pending handoff (previous_owner_username set) —
                       not on every conversation a support agent happens to have open. */}
-                  {!readOnly && !active.is_group && teamScope === "birdie_support" && active.previous_owner_username && (
+                  {!readOnly && !active.is_group && teamScope === "birdie_support" && active.previous_owner_username && !hideLegacyResolve && (
                     <button
                       onClick={resolveActiveCase}
                       disabled={resolving}
@@ -3889,6 +3972,9 @@ export function OmnichannelInboxWorkspace({
                   {loadingThread && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
                 </div>
               </div>
+
+              {/* Technical Support case bar (status, who sent it, actions) — support page only. */}
+              {threadTop && active && !active.is_group && threadTop(active.phone, active)}
 
               {/* ---- lead status editor ------------------------------------- */}
               {statusOpen && active && !readOnly && (
@@ -4218,7 +4304,7 @@ export function OmnichannelInboxWorkspace({
                             >
                               {(() => {
                                 const q = quotedOf(m);
-                                return q ? previewOf(q) : t("رسالة مقتبسة", "Quoted message");
+                                return q ? previewOf(q) : m.raw_payload?.context?.body || t("رسالة مقتبسة", "Quoted message");
                               })()}
                             </button>
                           ) : null}
@@ -4851,7 +4937,9 @@ export function OmnichannelInboxWorkspace({
                     <span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-800">
                       <User2 className="h-4 w-4" />{active.owner_name}
                     </span>
-                    {(me?.seeAll || active.owner_username === me?.username) && (
+                    {/* In the support suite every move goes through the case bar (transfer
+                        with a reason, logged) — no silent unassign/reassign here. */}
+                    {(me?.seeAll || active.owner_username === me?.username) && !hideLegacyResolve && (
                       <button
                         onClick={() => assignTo(null)}
                         disabled={assigning}
@@ -4868,7 +4956,7 @@ export function OmnichannelInboxWorkspace({
                 )}
 
                 {/* Admin / manager: assign to any registered agent */}
-                {me?.seeAll ? (
+                {me?.seeAll && !hideLegacyResolve ? (
                   <div className="pt-1">
                     <label className="mb-1 block text-[11px] font-bold text-slate-400">
                       {active.owner_name ? t("إعادة التعيين إلى", "Reassign to") : t("تعيين إلى", "Assign to")}
@@ -4971,6 +5059,19 @@ export function OmnichannelInboxWorkspace({
       )}
 
       {/* New-number template chat (any agent) */}
+      {newChatPhone !== null && (
+        <NewChatDialog
+          initialPhone={newChatPhone}
+          isAr={isAr}
+          onClose={() => setNewChatPhone(null)}
+          onStarted={(c) => {
+            setNewChatPhone(null);
+            setSearch("");
+            void loadConversations().then(() => openConversation(c.phone));
+          }}
+        />
+      )}
+
       {tplOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setTplOpen(false)}>
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" dir={isAr ? "rtl" : "ltr"} onClick={(e) => e.stopPropagation()}>

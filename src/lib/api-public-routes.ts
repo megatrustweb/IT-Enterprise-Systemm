@@ -78,6 +78,11 @@ const CRON_PATHS: readonly string[] = [
   // Ownership reconciliation sweep (real conversations with no row in
   // customer_owners at all — see sweepUnownedConversations), every ten minutes.
   "/api/admin/sweep-unowned-conversations",
+  // Technical Support (MC-SUP-01), every minute: the 5 PM "No Answer" rule (it acts
+  // once a day at the manager's hour) and handing out cases that waited while the
+  // whole team was on break. /no-answer is the same rule alone, for a manual run.
+  "/api/support/cron/tick",
+  "/api/support/cron/no-answer",
 ];
 
 /** Is this a cron-only path (reachable with a valid x-cron-key, never anonymously)? */

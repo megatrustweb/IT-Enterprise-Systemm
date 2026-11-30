@@ -94,13 +94,13 @@ export async function sendWhatsAppText(
 ): Promise<SendResult> {
   return target.provider === "cloud"
     ? sendCloudText(target.routeId, to, text, replyToId)
-    : sendEvolutionText(target.routeId, to, text); // Evolution quoted-reply not wired — sends as plain text
+    : sendEvolutionText(target.routeId, to, text, replyToId);
 }
 
 export async function sendWhatsAppMedia(
   target: SendTarget,
   to: string,
-  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string },
+  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string; replyToId?: string | null },
 ): Promise<SendResult> {
   if (target.provider !== "cloud") {
     return sendEvolutionMedia(target.routeId, to, params);
@@ -115,6 +115,7 @@ export async function sendWhatsAppMedia(
     type,
     caption: params.caption,
     filename: params.filename,
+    replyToId: params.replyToId,
   });
 }
 

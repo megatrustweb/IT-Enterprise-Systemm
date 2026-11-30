@@ -99,12 +99,163 @@ export async function autoCatchOwner(
  * inactive agents. Only assigns if the number has no owner yet — never steals an
  * already-assigned customer. Best-effort (never throws); returns who got it.
  *
- * Rotation is keyed off how many customers were previously auto-distributed, so each
- * new conversation goes to the next agent in a stable (username-sorted) order.
+ * WHO is next. When the caller says which line the customer wrote on (`line`),
+ * each line keeps its OWN turn: the eligible agent who was handed a new customer
+ * from THIS line longest ago gets this one (someone who never had one from it goes
+ * first; ties keep the username order). Read straight from the data, so adding or
+ * removing an agent, pausing one, or a restart needs nothing to reset.
+ *
+ * Before this, every line shared ONE counter (all auto-distributed customers on
+ * every line, modulo the list length). The busy Birdie Cloud number moved that
+ * counter ~100 times a day, so on a quiet line such as melsya_2 the pick was
+ * effectively random: one agent got 2 of its 4 new customers in a day and seven
+ * got none. Callers that do not pass `line` (Snapchat lead forms) still use the
+ * shared counter, exactly as before.
  */
 export async function autoDistributeInbound(
   phoneInput: string,
-  opts?: { brand?: string; salesBrands?: string[]; agentUsernames?: string[] },
+  opts?: { brand?: string; salesBrands?: string[]; agentUsernames?: string[]; line?: string | null },
+): Promise<{ assigned: boolean; owner: string | null }> {
+  const line = String(opts?.line || "").trim();
+  // One line's leads are handed out one at a time, so two customers arriving in the
+  // same second cannot both read "X is next" — and the same customer's message burst
+  // finds the owner the first message just set instead of being re-assigned.
+  if (line) return inLineQueue(line.toLowerCase(), () => distributeInbound(phoneInput, opts, line));
+  return distributeInbound(phoneInput, opts, null);
+}
+
+// ---------------------------------------------------------------------------------
+// Per-line turn
+
+/** Conversations read per page, newest first, when looking back over one line. */
+const LINE_TURN_PAGE = 300;
+/** At most this many pages (1,500 conversations) — a quiet line fits in one or two. */
+const LINE_TURN_MAX_PAGES = 5;
+/**
+ * A customer counts as "handed out by this line" when their owner was set after
+ * they first wrote here (5 s clock slack) and within 3 days of it — the webhook
+ * sets it within a second; the unowned-conversation sweep can be later. A customer
+ * who already had an owner from another line before writing here does not count.
+ */
+const LINE_TURN_EARLY_MS = 5 * 1000;
+const LINE_TURN_LATE_MS = 3 * 24 * 60 * 60 * 1000;
+/** Never let one stuck lookup hold a line's queue longer than this. */
+const LINE_QUEUE_WAIT_MS = 15 * 1000;
+
+const lineQueues = new Map<string, Promise<void>>();
+
+/** Run `fn` after the previous lead on the same line has finished (or 15 s passed). */
+async function inLineQueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = lineQueues.get(key);
+  let release: () => void = () => undefined;
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  lineQueues.set(key, mine);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    if (previous) {
+      await Promise.race([
+        previous,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, LINE_QUEUE_WAIT_MS);
+        }),
+      ]);
+    }
+    return await fn();
+  } finally {
+    if (timer) clearTimeout(timer);
+    release();
+    if (lineQueues.get(key) === mine) lineQueues.delete(key);
+  }
+}
+
+/**
+ * When each of `usernames` was last handed a new customer from `line` (epoch ms).
+ * Absent = not within the look-back. null = a query failed (the caller falls back).
+ */
+async function lastLeadOnLine(
+  supabase: SupabaseClient,
+  line: string,
+  usernames: string[],
+): Promise<Map<string, number> | null> {
+  const wanted = Array.from(new Set(usernames.filter(Boolean)));
+  const wantedLower = new Set(wanted.map((u) => u.toLowerCase()));
+  const last = new Map<string, number>();
+  if (!wanted.length) return last;
+
+  for (let page = 0; page < LINE_TURN_MAX_PAGES; page += 1) {
+    const from = page * LINE_TURN_PAGE;
+    const { data: convs, error } = await supabase
+      .from("whatsapp_conversations")
+      .select("customer_phone, created_at")
+      .eq("instance", line)
+      .not("is_group", "is", true)
+      .order("created_at", { ascending: false })
+      .range(from, from + LINE_TURN_PAGE - 1);
+    if (error) {
+      console.warn(`[autoDistributeInbound] line look-back failed on ${line}: ${error.message}`);
+      return null;
+    }
+    const rows = (convs || []) as { customer_phone: string | null; created_at: string | null }[];
+
+    const startedAt = new Map<string, number>();
+    for (const r of rows) {
+      const p = String(r.customer_phone || "");
+      const t = Date.parse(String(r.created_at || ""));
+      if (p && Number.isFinite(t) && !startedAt.has(p)) startedAt.set(p, t);
+    }
+    if (startedAt.size) {
+      type OwnerRow = { customer_phone: string; owner_username: string | null; first_contact_at: string | null };
+      const { data: owners, error: ownErr } = await selectInChunks<OwnerRow>(Array.from(startedAt.keys()), (chunk) =>
+        supabase
+          .from("customer_owners")
+          .select("customer_phone, owner_username, first_contact_at")
+          .eq("assigned_by", "auto-distribute")
+          .in("owner_username", wanted)
+          .in("customer_phone", chunk),
+      );
+      if (ownErr) {
+        console.warn(`[autoDistributeInbound] owner look-back failed on ${line}: ${ownErr.message}`);
+        return null;
+      }
+      for (const o of owners) {
+        const who = String(o.owner_username || "").toLowerCase();
+        const began = startedAt.get(String(o.customer_phone));
+        const at = Date.parse(String(o.first_contact_at || ""));
+        if (!wantedLower.has(who) || began === undefined || !Number.isFinite(at)) continue;
+        if (at < began - LINE_TURN_EARLY_MS || at > began + LINE_TURN_LATE_MS) continue;
+        if (at > (last.get(who) ?? -Infinity)) last.set(who, at);
+      }
+    }
+
+    if (rows.length < LINE_TURN_PAGE) break; // the line's whole history is read
+    if (Array.from(wantedLower).every((u) => last.has(u))) break; // everyone placed
+  }
+  return last;
+}
+
+/**
+ * The agent whose last customer from this line is the oldest; never-had-one first.
+ * `eligible` arrives username-sorted, and a strict `<` keeps that order on ties.
+ */
+export function pickLeastRecent<T extends { username: string }>(eligible: T[], last: Map<string, number>): T | null {
+  let best: T | null = null;
+  let bestAt = Infinity;
+  for (const a of eligible) {
+    const at = last.get(String(a.username).toLowerCase()) ?? -Infinity;
+    if (best === null || at < bestAt) {
+      best = a;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
+async function distributeInbound(
+  phoneInput: string,
+  opts: { brand?: string; salesBrands?: string[]; agentUsernames?: string[] } | undefined,
+  line: string | null,
 ): Promise<{ assigned: boolean; owner: string | null }> {
   try {
     const phone = normalizeWhatsAppPhone(String(phoneInput || ""));
@@ -170,13 +321,27 @@ export async function autoDistributeInbound(
       return { assigned: false, owner: null };
     }
 
-    // Round-robin position = how many we've auto-distributed so far.
-    const { count } = await supabase
-      .from("customer_owners")
-      .select("*", { count: "exact", head: true })
-      .eq("assigned_by", "auto-distribute");
-    const idx = (count ?? 0) % eligible.length;
-    const agent = eligible[idx] as { username: string; display_name?: string; brand?: string };
+    type Agent = { username: string; display_name?: string; brand?: string };
+    let agent: Agent | null = null;
+    if (line) {
+      // This line's own turn (see autoDistributeInbound). A failed look-back falls
+      // through to the shared counter below rather than leaving the customer unowned.
+      const last = await lastLeadOnLine(
+        supabase,
+        line,
+        eligible.map((a) => String((a as Agent).username)),
+      ).catch(() => null);
+      if (last) agent = pickLeastRecent(eligible as Agent[], last);
+    }
+    if (!agent) {
+      // Shared round-robin position = how many we've auto-distributed so far.
+      const { count } = await supabase
+        .from("customer_owners")
+        .select("*", { count: "exact", head: true })
+        .eq("assigned_by", "auto-distribute");
+      const idx = (count ?? 0) % eligible.length;
+      agent = eligible[idx] as Agent;
+    }
 
     const nowIso = new Date().toISOString();
     const { error } = await supabase.from("customer_owners").upsert(
@@ -576,6 +741,7 @@ export async function sweepUnownedConversations(
     const result = await autoDistributeInbound(phone, {
       brand,
       agentUsernames: evolutionLineAgents(instance) || undefined,
+      line: instance,
     });
     if (result.assigned) {
       assigned += 1;

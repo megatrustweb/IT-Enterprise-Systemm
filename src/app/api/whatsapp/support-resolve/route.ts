@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSession, canReadSupport } from "@/lib/session";
 import { resolveSupportCase } from "@/lib/support-handoff";
+import { actorFrom, closeAfterResolve } from "@/lib/support-cases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,5 +30,7 @@ export async function POST(request: NextRequest) {
         : "تعذّر إرجاع المحادثة.";
     return NextResponse.json({ ok: false, error: message, reason: res.reason }, { status: 200 });
   }
+  // MC-SUP-01: the case closes with it, so the Solved tab and the reports agree.
+  await closeAfterResolve(phone, actorFrom(session!), res.owner ?? null).catch(() => null);
   return NextResponse.json({ ok: true, owner: res.owner });
 }

@@ -53,8 +53,9 @@ const GRAPH_TIMEOUT_MS = 15_000;
 const LAST_MESSAGE_WINDOW_DAYS = 14;
 const LINE_KEY_RE = /^[a-z0-9_]{2,40}$/;
 const USERNAME_RE = /^[a-z0-9._-]{2,40}$/;
-/** The Embedded Signup app (same constants as /dashboard/admin/whatsapp-onboarding). */
-const SIGNUP_APP_ID = "1565941428557156";
+/** The Embedded Signup app: MegaChat (Mega Trust Group). Its secret is MEGACHAT_APP_SECRET.
+ *  The Birdie number keeps app 1565941428557156 (META_APP_ID / WHATSAPP_CLOUD_APP_SECRET). */
+const SIGNUP_APP_ID = "2947837032219906";
 
 const LABELS: Readonly<Record<string, string>> = { birdie_support_2: "الدعم الفني" };
 const BRAND_LOGO: Readonly<Record<string, string>> = { birdie: "/Logos/Birdie.jpg", melsya: "/Logos/Melsya.jpg" };
@@ -625,9 +626,10 @@ export async function discoverMetaNumbers(actor: TeamActor): Promise<MetaDiscove
 
 /** Embedded Signup hands the browser a one-time code; only the server may trade it for a token. */
 async function exchangeSignupCode(code: string): Promise<string> {
-  const appId = (process.env.META_APP_ID || "").trim() || SIGNUP_APP_ID;
-  const secret = (process.env.WHATSAPP_CLOUD_APP_SECRET || "").trim();
-  if (!secret) throw new TeamError(500, "not_configured", "سر تطبيق ميتا مش متظبط", "The Meta app secret is not configured");
+  // The code is minted for the MegaChat app, so only MegaChat's id + secret can trade it.
+  const appId = SIGNUP_APP_ID;
+  const secret = (process.env.MEGACHAT_APP_SECRET || "").trim();
+  if (!secret) throw new TeamError(500, "not_configured", "سر تطبيق MegaChat مش متظبط", "The MegaChat app secret is not configured");
   const url =
     `https://graph.facebook.com/${GRAPH_VERSION}/oauth/access_token?client_id=${encodeURIComponent(appId)}` +
     `&client_secret=${encodeURIComponent(secret)}&code=${encodeURIComponent(code)}`;

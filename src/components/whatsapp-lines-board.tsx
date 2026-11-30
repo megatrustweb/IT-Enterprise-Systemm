@@ -57,8 +57,10 @@ const BASE = "/api/call-center/whatsapp-lines";
 const BOARD_POLL_MS = 30_000;
 const RELINK_POLL_MS = 3_000;
 /** The Embedded Signup app (same as /dashboard/admin/whatsapp-onboarding). */
-const SIGNUP_APP_ID = "1565941428557156";
-const SIGNUP_CONFIG_ID = "1399978961502429";
+// Embedded Signup (Coexistence) runs on the MegaChat app, owned by Mega Trust Group.
+// The Birdie number stays on app 1565941428557156 and its shared token; nothing here touches it.
+const SIGNUP_APP_ID = "2947837032219906";
+const SIGNUP_CONFIG_ID = "1172839688516313";
 
 /* --------------------------------- helpers ------------------------------------ */
 

@@ -1,14 +1,21 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import {
   markWhatsAppConversationRead,
   markWhatsAppConversationReadByPhone,
+  readScopeForReader,
 } from "@/lib/whatsapp-messages-db";
+import { readSession, isReadOnlyMonitor } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const session = readSession(req);
+    // A read-only campaign monitor only watches: opening a chat must not clear the
+    // badge the agent working it relies on (mark-read already refuses the same way).
+    if (isReadOnlyMonitor(session)) return NextResponse.json({ ok: true, skipped: "read_only" });
+
     const body = await req.json().catch(() => null);
     const conversationId = String(body?.conversation_id || body?.id || "").trim();
     const phone = String(body?.phone || "").trim();
@@ -20,9 +27,11 @@ export async function POST(req: Request) {
       );
     }
 
+    // By phone, only the reader's own line(s): the same customer's support chat
+    // and sales chat no longer clear each other.
     const { data, error } = conversationId
       ? await markWhatsAppConversationRead(conversationId)
-      : await markWhatsAppConversationReadByPhone(phone);
+      : await markWhatsAppConversationReadByPhone(phone, readScopeForReader(session?.t, session?.r));
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });

@@ -1376,8 +1376,11 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   // header. Keyed to the username AND the page (the manager list also holds
   // m_7003, and their other pages keep the usual look).
   const isHudaMegaChatPage =
-    (sessionUsername === "m_518" || sessionUsername === "dr.nessren") &&
-    pathname.startsWith("/dashboard/call-center/manager");
+    ((sessionUsername === "m_518" || sessionUsername === "dr.nessren") &&
+      pathname.startsWith("/dashboard/call-center/manager")) ||
+    // Asmaa Ahmed (operations & specialists manager, 2026-11-24): her one page, the
+    // customer archive, on the same MegaChat chrome.
+    (sessionUsername === "asmaa.ahmed" && pathname.startsWith("/dashboard/customer-archive"));
   const isToqaMegaChatPage =
     sessionUsername === "m_44077" && pathname.startsWith("/dashboard/crm/omnichannel-inbox");
   const isPersonalMegaChatPage = isHudaMegaChatPage || isToqaMegaChatPage;
@@ -1840,7 +1843,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
               {/* Hidden outright on the technical-support pages by request — support
                   agents do not use the internal directory from here. */}
-              {!isBirdieAgentPage && !pathname.startsWith("/dashboard/birdie-support") && (
+              {!isBirdieAgentPage && !pathname.startsWith("/dashboard/birdie-support") && sessionUsername !== "asmaa.ahmed" && (
               <button
                 type="button"
                 onClick={() => setIsOutboundDirectoryOpen(true)}

@@ -21,6 +21,7 @@ import {
 import { checkSendAllowed } from "@/lib/whatsapp-rate-limit";
 import { whatsAppMediaLimit, formatBytes } from "@/lib/whatsapp-media-utils";
 import { autoCatchOwner } from "@/lib/customer-owners-db";
+import { recordSupportReply } from "@/lib/support-cases";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { ensureOdooLeadForWhatsApp } from "@/lib/odoo";
 import { checkSendCooldown, cooldownMessage } from "@/lib/whatsapp-send-cooldown";
@@ -352,6 +353,7 @@ export async function POST(req: NextRequest) {
               mimeType: String(mimeType),
               filename: filename ? String(filename) : undefined,
               caption: trimmedMessage || undefined,
+              replyToId: replyTo,
             })
           : await sendWhatsAppText(target, sendTo, trimmedMessage, replyTo);
 
@@ -392,7 +394,7 @@ export async function POST(req: NextRequest) {
         rawPayload.sent_by = String(session.u).toLowerCase();
       }
       // Remember what this message quoted so the thread shows the reply preview.
-      if (replyTo) rawPayload.context = { id: replyTo };
+      if (replyTo && !isVoiceNote) rawPayload.context = { id: replyTo };
       if (isVoiceNote) {
         rawPayload.media_kind = "audio";
         rawPayload.media_mime = String(mimeType || "audio/ogg");
@@ -430,6 +432,10 @@ export async function POST(req: NextRequest) {
 
       // Auto-catch: register this customer under the sending agent (if not owned).
       const caught = await autoCatchOwner(resolvedPhone, agentId, agentName, target.numberKey);
+      // Support (MC-SUP-01): the first agent reply on a case is its first-response time.
+      if (isSupportSend && agentId) {
+        void recordSupportReply(resolvedPhone, { username: String(agentId), name: agentName ?? null }).catch(() => null);
+      }
 
       // Attribute a CRM lead to the sending agent — a WhatsApp customer they reply
       // to becomes a lead on their Odoo page. Fire-and-forget; support sends and

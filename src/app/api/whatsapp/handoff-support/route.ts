@@ -31,9 +31,13 @@ export async function POST(request: NextRequest) {
     phone,
     name: body?.name || null,
     message: body?.message || "تحويل من الكول سنتر إلى الدعم الفني",
+    sentBy: { username: String(session.u).toLowerCase(), name: session.n || null },
   }).catch(() => null);
 
-  if (res?.created || res?.ticketId) {
+  // Success = the chat moved to support. The Odoo ticket is a bonus: when Odoo is down
+  // the customer still gets the acknowledgement (without a number) and the agent is
+  // not told "failed" for a transfer that actually happened.
+  if (res?.moved || res?.created || res?.ticketId) {
     void sendSupportText(
       phone,
       `تم تحويلك لإدارة الدعم الفني 🛠️${res.number ? ` — تذكرتك رقم ${res.number}` : ""}.\n` +

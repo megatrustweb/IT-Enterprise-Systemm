@@ -138,6 +138,8 @@ async function handleInbound(m: ParsedInbound) {
     await autoDistributeInbound(customerPhone, {
       brand: String(number.brand).toLowerCase(),
       agentUsernames: number.distribute_to,
+      // This number's own turn, not a counter shared with every other line.
+      line: number.key,
     });
   }
   // Capture the customer's WhatsApp profile NAME Meta sends → leads show by name, not
