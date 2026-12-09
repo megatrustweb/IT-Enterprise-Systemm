@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, isReadOnlyMonitor, canManageCallCenter } from "@/lib/session";
 import { selectAllPages } from "@/lib/supabase-chunk";
+import { evolutionLineAgents } from "@/lib/whatsapp-evolution-lines";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,14 @@ function csvCell(v: unknown): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 const platformLabel: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", snapchat: "Snapchat" };
+
+/** Same instance-based brand split as /api/campaign/analytics — see the note
+ *  there. line_brand can't tell Melsya/Mismon/Iboria apart reliably. */
+const INSTANCE_BRANDS: Record<string, string> = {
+  melsya: "melsya_2",
+  mismon: "mismon",
+  iboria: "iboria",
+};
 
 /**
  * GET /api/campaign/leads/export?from=&to=&agent=&brand=  → CSV (Excel) of every lead
@@ -65,13 +74,17 @@ export async function GET(req: NextRequest) {
     nameByUser.set(u, String((a as { display_name?: string }).display_name || u));
     eligibleUsernames.push(u);
   }
+  if (INSTANCE_BRANDS[brandFilter]) {
+    const lineAgents = new Set((evolutionLineAgents(INSTANCE_BRANDS[brandFilter]) || []).map((u) => u.toLowerCase()));
+    if (lineAgents.size) eligibleUsernames = eligibleUsernames.filter((u) => lineAgents.has(u));
+  }
   if (agentFilter !== "all") eligibleUsernames = eligibleUsernames.filter((u) => u === agentFilter);
 
   type OwnerRow = {
     customer_phone: string; owner_username: string | null; line_brand: string | null;
     customer_name: string | null; hot_lead: boolean | null; has_sale: boolean | null; source_platform: string | null;
   };
-  const ownerByPhone = new Map<string, OwnerRow>();
+  const ownersRaw: OwnerRow[] = [];
   for (const c of chunk(eligibleUsernames, 100)) {
     if (!c.length) continue;
     // Paged: PostgREST stops a plain select at 1,000 rows without reporting it, and
@@ -85,10 +98,33 @@ export async function GET(req: NextRequest) {
         .range(from, to),
     );
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    for (const o of (data || []) as OwnerRow[]) {
-      if (brandFilter !== "all" && String(o.line_brand || "").toLowerCase() !== brandFilter) continue;
-      ownerByPhone.set(normalizeWhatsAppPhone(String(o.customer_phone || "")), o);
+    for (const o of (data || []) as OwnerRow[]) ownersRaw.push(o);
+  }
+
+  // Melsya/Mismon/Iboria share a brand/team for CRM routing, so line_brand
+  // can't tell them apart — trust the conversation's actual instance instead.
+  const instanceByPhone = new Map<string, string>();
+  if (INSTANCE_BRANDS[brandFilter] && ownersRaw.length) {
+    const phones = ownersRaw.map((o) => normalizeWhatsAppPhone(String(o.customer_phone || "")));
+    for (const c of chunk(phones, 150)) {
+      const { data } = await selectAllPages<{ customer_phone: string; instance: string | null }>((from, to) =>
+        supabase.from("whatsapp_conversations").select("customer_phone, instance").in("customer_phone", c).range(from, to),
+      );
+      for (const row of data || []) {
+        instanceByPhone.set(normalizeWhatsAppPhone(String(row.customer_phone || "")), String(row.instance || "").toLowerCase());
+      }
     }
+  }
+
+  const ownerByPhone = new Map<string, OwnerRow>();
+  for (const o of ownersRaw) {
+    const phone = normalizeWhatsAppPhone(String(o.customer_phone || ""));
+    if (INSTANCE_BRANDS[brandFilter]) {
+      if (instanceByPhone.get(phone) !== INSTANCE_BRANDS[brandFilter]) continue;
+    } else if (brandFilter !== "all" && String(o.line_brand || "").toLowerCase() !== brandFilter) {
+      continue;
+    }
+    ownerByPhone.set(phone, o);
   }
   const ownedPhones = Array.from(ownerByPhone.keys());
 

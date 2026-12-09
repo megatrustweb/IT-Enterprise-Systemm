@@ -1,5 +1,3 @@
-export const EMPLOYEE_ACCESS_ADMIN_PASSWORD = "5608300";
-
 export type ToggleAccessState = {
   enabled: boolean;
   username: string;

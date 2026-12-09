@@ -26,8 +26,16 @@ function secret(): string | null {
  * Build a signed SSO URL that logs `login` into Odoo and lands on `odooPath`
  * (e.g. "/web#action=crm.crm_lead_action_pipeline"). Falls back to the plain
  * Odoo path (normal login) when the secret or login is missing.
+ *
+ * `lang` ("ar_001" / "en_US") opens Odoo in the language the system page is in:
+ * the Odoo side switches that user's language to it before landing.
  */
-export function buildOdooSsoUrl(login: string | null | undefined, odooPath: string, ttlSeconds = 6 * 60 * 60): string {
+export function buildOdooSsoUrl(
+  login: string | null | undefined,
+  odooPath: string,
+  ttlSeconds = 6 * 60 * 60,
+  lang?: OdooLang | null,
+): string {
   const path = odooPath && odooPath.startsWith("/") ? odooPath : "/web";
   const s = secret();
   const l = String(login || "").trim().toLowerCase();
@@ -35,5 +43,16 @@ export function buildOdooSsoUrl(login: string | null | undefined, odooPath: stri
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const sig = b64url(createHmac("sha256", s).update(`${l}.${exp}`).digest());
   const qs = new URLSearchParams({ login: l, exp: String(exp), token: sig, redirect: path });
+  if (lang) qs.set("lang", lang);
   return `${ODOO_URL}/megatrust/sso?${qs.toString()}`;
+}
+
+export type OdooLang = "ar_001" | "en_US";
+
+/** The system's page language ("ar" / "en") as an Odoo language code; anything else gives null. */
+export function odooLangFor(pageLang: string | null | undefined): OdooLang | null {
+  const v = String(pageLang || "").trim().toLowerCase();
+  if (v === "ar") return "ar_001";
+  if (v === "en") return "en_US";
+  return null;
 }

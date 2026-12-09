@@ -14,6 +14,11 @@ export async function GET(req: NextRequest) {
   if (!isValidCronKey(req)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  // Off unless switched on (owner, 28 Nov 2026): no automatic message goes to a
+  // support customer except the one sent when sales hands them over.
+  if (process.env.SUPPORT_CSAT_ENABLED !== "1") {
+    return NextResponse.json({ ok: true, disabled: true });
+  }
   try {
     const res = await sendCsatSurveys();
     return NextResponse.json({ ok: true, ...res });

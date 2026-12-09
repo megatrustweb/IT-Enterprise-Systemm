@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { createModerationOpportunity, pickLeastLoadedModerator } from "@/lib/odoo";
-import { fetchModerators } from "@/lib/moderation";
+import { fetchActiveModerators } from "@/lib/moderation";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,8 +15,18 @@ export const dynamic = "force-dynamic";
  * round-robin distributed to the least-loaded moderator. It seeds the chosen
  * moderator's inbox and creates an Odoo opportunity on the Moderation team,
  * assigned to that moderator (so it enters the pipeline + their reports).
+ *
+ * Assigning a lead to any moderator is a management action (it seeds their inbox
+ * and pipeline). Managers/admins only — before this any signed-in agent could
+ * inject and route leads.
  */
 export async function POST(request: NextRequest) {
+  if (!canManageCallCenter(readSession(request))) {
+    return NextResponse.json(
+      { ok: false, error: "forbidden", message: "توزيع الليدات للإدارة بس." },
+      { status: 403 },
+    );
+  }
   try {
     const body = (await request.json()) as { phone?: string; name?: string; agentUsername?: string };
     const phone = normalizeWhatsAppPhone(String(body.phone || ""));
@@ -27,7 +38,7 @@ export async function POST(request: NextRequest) {
     // Auto (round-robin): pick the moderator with the fewest open opportunities.
     let auto = false;
     if (!agentUsername || agentUsername === "auto") {
-      const mods = await fetchModerators();
+      const mods = await fetchActiveModerators(); // suspended moderators get no new leads
       if (!mods.length) return NextResponse.json({ ok: false, error: "لا يوجد موديريتورون مؤهّلون للتوزيع" }, { status: 400 });
       const uid = await pickLeastLoadedModerator(mods.map((m) => m.odooUid));
       const picked = mods.find((m) => m.odooUid === uid) || mods[0];

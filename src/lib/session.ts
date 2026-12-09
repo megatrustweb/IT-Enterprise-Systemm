@@ -18,11 +18,15 @@ import { isSupportTeam } from "@/lib/whatsapp-support";
 export const SESSION_COOKIE = "ops_session";
 
 /**
- * 30 days. The call-center + Mega Chat agents work on their own devices all day and
- * were being logged out mid-shift by the old 12h token — so the session now lasts a
- * month (re-login only rarely). Sensitive actions are still gated per-route.
+ * 5 days (owner's decision, 6 Dec). It was 30 days because the call-center + Mega
+ * Chat agents work on their own devices all day and the old 12h token logged them
+ * out mid-shift — but a month-long cookie on a personal phone is a large window if
+ * it is lost or shared, so the owner shortened it to 5 days: long enough to cover a
+ * work week without a mid-shift re-login, short enough that a stray cookie dies on
+ * its own. Suspension and password-change still retire a cookie sooner
+ * (session-revocation.ts); sensitive actions are still gated per-route.
  */
-const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+const MAX_AGE_SECONDS = 5 * 24 * 60 * 60;
 
 export type SessionPayload = {
   /** username, e.g. "m_518" */
@@ -120,6 +124,18 @@ export function verifySession(token: string | undefined | null): SessionPayload 
 /** Read the verified session off an incoming request (null when not signed in). */
 export function readSession(request: NextRequest): SessionPayload | null {
   return verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+}
+
+/**
+ * Is this caller the system administrator (owner)? The login role on the
+ * employees table — `r` — is "admin" only for the owner/IT-admin identity.
+ * Infrastructure actions (disconnect/redirect a WhatsApp line, attach a proxy,
+ * provision a VPN peer) must ask THIS about a verified session, never trust a
+ * request parameter or merely "is signed in".
+ */
+export function isAdmin(session: SessionPayload | null): boolean {
+  if (!session) return false;
+  return String(session.r || "").toLowerCase() === "admin";
 }
 
 /**

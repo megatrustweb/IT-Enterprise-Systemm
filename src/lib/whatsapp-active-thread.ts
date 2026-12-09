@@ -1,6 +1,7 @@
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 
-export type WhatsAppThreadSource = "popup" | "history";
+// "inbox" = the chat open in the inbox workspace (support, agent desk, MegaChat).
+export type WhatsAppThreadSource = "popup" | "history" | "inbox";
 
 const activeSources = new Map<WhatsAppThreadSource, string>();
 

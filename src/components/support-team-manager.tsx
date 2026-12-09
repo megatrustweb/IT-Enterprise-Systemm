@@ -22,7 +22,7 @@ type Me = { role: string | null; team: string | null; agentRole: string | null }
  * support agents (auto-wired to team birdie_support: the support inbox + login),
  * with an optional SIP extension for Saudi calls.
  */
-export function SupportTeamManager() {
+export function SupportTeamManager({ embedded = false, formOnly = false, onChanged }: { embedded?: boolean; formOnly?: boolean; onChanged?: () => void } = {}) {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
@@ -194,6 +194,7 @@ export function SupportTeamManager() {
         return;
       }
       setCreated(json.credentials ? { ...json.credentials, pbx: json.pbx ?? null } : null);
+      onChanged?.();
       setFullName("");
       setEmail("");
       setExt("");
@@ -216,8 +217,18 @@ export function SupportTeamManager() {
   if (!me) return null;
 
   return (
-    <section className="rounded-3xl border border-emerald-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]" dir={isAr ? "rtl" : "ltr"}>
+    <section
+      className={formOnly ? "" : embedded ? "rounded-3xl border border-slate-200 bg-white p-5 shadow-sm" : "rounded-3xl border border-emerald-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.07)]"}
+      dir={isAr ? "rtl" : "ltr"}
+    >
+      {!formOnly && (
       <div className="flex items-center justify-between gap-3">
+        {embedded ? (
+          <p className="flex items-center gap-2 text-xs font-extrabold text-slate-500">
+            <Users className="h-4 w-4" />
+            {t(`إدارة الفريق — ${agents.length} موظفين`, `Team — ${agents.length} people`)}
+          </p>
+        ) : (
         <div className="flex items-center gap-2.5">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
             <ShieldCheck className="h-5 w-5" />
@@ -229,6 +240,7 @@ export function SupportTeamManager() {
             </p>
           </div>
         </div>
+        )}
         <div className="flex items-center gap-2">
           <button
             onClick={() => { const n = !recOpen; setRecOpen(n); if (n && !recordings) void loadRecordings(); }}
@@ -236,24 +248,29 @@ export function SupportTeamManager() {
           >
             <Volume2 className="h-4 w-4" />{t("التسجيلات", "Recordings")}
           </button>
+          {!embedded && (
           <button
             onClick={() => { const n = !reportsOpen; setReportsOpen(n); if (n && !reports) void loadReports(); }}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-black text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
           >
             <BarChart3 className="h-4 w-4" />{t("التقارير", "Reports")}
           </button>
+          )}
           <button
             onClick={() => { setOpen((v) => !v); setCreated(null); setError(""); }}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-emerald-700"
+            className={embedded ? "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black transition" : "inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-emerald-700"}
+            style={embedded ? { background: "var(--mc-amber-fill, #D99A3D)", color: "var(--mc-ink, #1E1822)" } : undefined}
           >
             {open ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {open ? t("إغلاق", "Close") : t("أيجنت جديد", "New agent")}
+            {open ? t("إغلاق", "Close") : embedded ? t("موظف جديد", "New agent") : t("أيجنت جديد", "New agent")}
           </button>
         </div>
       </div>
 
+      )}
+
       {/* Recordings — manager listens to the team's calls from the PBX */}
-      {recOpen && (
+      {recOpen && !formOnly && (
         <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <div className="flex flex-wrap items-end gap-2">
             <label className="block">
@@ -357,7 +374,7 @@ export function SupportTeamManager() {
         </div>
       )}
 
-      {open && (
+      {(open || formOnly) && (
         <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="relative block">
@@ -448,7 +465,7 @@ export function SupportTeamManager() {
               )}
             </div>
           )}
-          <button onClick={() => void createAgent()} disabled={saving} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-emerald-700 disabled:opacity-50">
+          <button onClick={() => void createAgent()} disabled={saving} className={embedded || formOnly ? "mt-3 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-black transition disabled:opacity-50" : "mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-emerald-700 disabled:opacity-50"} style={embedded || formOnly ? { background: "var(--mc-amber-fill, #D99A3D)", color: "var(--mc-ink, #1E1822)" } : undefined}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
             {t("إنشاء أيجنت الدعم", "Create support agent")}
           </button>
@@ -458,7 +475,8 @@ export function SupportTeamManager() {
         </div>
       )}
 
-      {/* Support agents list */}
+      {/* Support agents list (the manager dashboard's team table replaces it when embedded) */}
+      {!embedded && (
       <div className="mt-4">
         <p className="mb-2 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-slate-500">
           <Users className="h-3.5 w-3.5" />{t(`فريق الدعم (${agents.length})`, `Support team (${agents.length})`)}
@@ -486,6 +504,7 @@ export function SupportTeamManager() {
           </div>
         )}
       </div>
+      )}
     </section>
   );
 }

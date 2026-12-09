@@ -13,7 +13,6 @@ import {
   Plus,
   UploadCloud,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 
 type NameComDomain = {
   id: string;
@@ -112,32 +111,29 @@ export default function NameComInvoicesPage() {
   useEffect(() => {
     const loadData = async () => {
       setIsLoading(true);
-      const [domainsResult, invoicesResult] = await Promise.all([
-        supabase
-          .from("namecom_domains")
-          .select("id, domain_name, domain_price, next_renewal_at, created_at")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("namecom_invoices")
-          .select("id, domain_id, file_name, file_url, storage_path, size, uploaded_at")
-          .order("uploaded_at", { ascending: false }),
-      ]);
-
-      if (domainsResult.error || invoicesResult.error) {
-        setUsesLocalFallback(true);
-        setDomains(readStoredArray<NameComDomain>(domainsStorageKey));
-        setInvoices(readStoredArray<NameComInvoice>(invoicesStorageKey));
-        setMessage(
-          "Supabase tables are not ready yet. Data is being saved locally in this browser until namecom_domains and namecom_invoices are created.",
-        );
-      } else {
-        setUsesLocalFallback(false);
-        setDomains((domainsResult.data as NameComDomain[]) ?? []);
-        setInvoices((invoicesResult.data as NameComInvoice[]) ?? []);
-        setMessage("");
+      try {
+        const res = await fetch("/api/invoices/namecom", { cache: "no-store" });
+        const json = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !json.ok) {
+          setDomains([]);
+          setInvoices([]);
+          setMessage(
+            res.status === 401
+              ? "Please sign in to view Name.com records."
+              : json.error || "Unable to load Name.com records.",
+          );
+        } else {
+          setDomains((json.domains as NameComDomain[]) ?? []);
+          setInvoices((json.invoices as NameComInvoice[]) ?? []);
+          setMessage("");
+        }
+      } catch {
+        setDomains([]);
+        setInvoices([]);
+        setMessage("Unable to load Name.com records.");
+      } finally {
+        setIsLoading(false);
       }
-
-      setIsLoading(false);
     };
 
     void loadData();
@@ -170,32 +166,20 @@ export default function NameComInvoicesPage() {
       next_renewal_at: nextRenewalAt,
     };
 
-    if (!usesLocalFallback) {
-      const { data, error } = await supabase
-        .from("namecom_domains")
-        .insert(payload)
-        .select("id, domain_name, domain_price, next_renewal_at, created_at")
-        .single();
-
-      if (!error && data) {
-        setDomains((current) => [data as NameComDomain, ...current]);
+    try {
+      const res = await fetch("/api/invoices/namecom", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "addDomain", ...payload }),
+      });
+      const json = await res.json().catch(() => ({ ok: false, error: "Bad response" }));
+      if (!res.ok || !json.ok) {
+        setMessage(json.error || "Domain save failed.");
       } else {
-        setUsesLocalFallback(true);
-        const fallbackDomain: NameComDomain = {
-          id: createId("domain"),
-          ...payload,
-          created_at: new Date().toISOString(),
-        };
-        setDomains((current) => [fallbackDomain, ...current]);
-        setMessage(`Database save failed, saved locally instead: ${error?.message ?? "Unknown error"}`);
+        setDomains((current) => [json.domain as NameComDomain, ...current]);
       }
-    } else {
-      const fallbackDomain: NameComDomain = {
-        id: createId("domain"),
-        ...payload,
-        created_at: new Date().toISOString(),
-      };
-      setDomains((current) => [fallbackDomain, ...current]);
+    } catch {
+      setMessage("Domain save failed.");
     }
 
     setDomainName("");
@@ -223,55 +207,20 @@ export default function NameComInvoicesPage() {
     const safeFileName = invoiceFile.name.replace(/[^\w.\-]+/g, "_");
     const storagePath = `${domainId || "general"}/${Date.now()}-${safeFileName}`;
 
-    if (!usesLocalFallback) {
-      const { error: uploadError } = await supabase.storage
-        .from(storageBucket)
-        .upload(storagePath, invoiceFile, { upsert: true, contentType: invoiceFile.type });
-
-      if (!uploadError) {
-        const { data: publicUrlData } = supabase.storage
-          .from(storageBucket)
-          .getPublicUrl(storagePath);
-
-        const payload = {
-          domain_id: domainId,
-          file_name: invoiceFile.name,
-          file_url: publicUrlData.publicUrl,
-          storage_path: storagePath,
-          size: invoiceFile.size,
-          uploaded_at: uploadedAt,
-        };
-
-        const { data, error } = await supabase
-          .from("namecom_invoices")
-          .insert(payload)
-          .select("id, domain_id, file_name, file_url, storage_path, size, uploaded_at")
-          .single();
-
-        if (!error && data) {
-          setInvoices((current) => [data as NameComInvoice, ...current]);
-          setMessage("Invoice uploaded and saved successfully.");
-        } else {
-          setMessage(`Invoice metadata save failed: ${error?.message ?? "Unknown error"}`);
-        }
+    try {
+      const body = new FormData();
+      if (domainId) body.append("domain_id", String(domainId));
+      body.append("file", invoiceFile);
+      const res = await fetch("/api/invoices/namecom", { method: "POST", body });
+      const json = await res.json().catch(() => ({ ok: false, error: "Bad response" }));
+      if (!res.ok || !json.ok) {
+        setMessage(json.error || "Invoice upload failed.");
       } else {
-        setMessage(`Storage upload failed: ${uploadError.message}. Saving PDF locally in this browser.`);
-        setUsesLocalFallback(true);
+        setInvoices((current) => [json.invoice as NameComInvoice, ...current]);
+        setMessage("Invoice uploaded and saved successfully.");
       }
-    }
-
-    if (usesLocalFallback) {
-      const fileUrl = await fileToDataUrl(invoiceFile);
-      const fallbackInvoice: NameComInvoice = {
-        id: createId("invoice"),
-        domain_id: domainId,
-        file_name: invoiceFile.name,
-        file_url: fileUrl,
-        storage_path: null,
-        size: invoiceFile.size,
-        uploaded_at: uploadedAt,
-      };
-      setInvoices((current) => [fallbackInvoice, ...current]);
+    } catch {
+      setMessage("Invoice upload failed.");
     }
 
     setInvoiceFile(null);

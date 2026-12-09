@@ -1,12 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { syncInboundFromGateway } from "@/lib/whatsapp-gateway-inbound";
 import {
+  lineInReadScope,
   listUnreadWhatsAppConversations,
+  readScopeForReader,
   type WhatsAppConversationRow,
 } from "@/lib/whatsapp-messages-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { filterPhonesOwnedByAgent } from "@/lib/customer-owners-db";
+import { readSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,9 +41,14 @@ function mapConversationToInbound(row: WhatsAppConversationRow): InboundPopupMes
   };
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
+    // Only chats on the reader's own line(s), the same rule "mark read" uses: a sales
+    // agent is not alerted about (and so can never clear) her customer's SUPPORT chat,
+    // and the support team only about the support line.
+    const session = readSession(req);
+    const scope = readScopeForReader(session?.t, session?.r);
     const since = url.searchParams.get("since") || undefined;
     const skipSync = url.searchParams.get("skip_sync") === "true";
     // brand is accepted for backward compatibility but ownership scoping (below) is
@@ -68,7 +76,9 @@ export async function GET(req: Request) {
       );
     }
 
-    const conversationRows = (conversationResult.data || []) as WhatsAppConversationRow[];
+    const conversationRows = ((conversationResult.data || []) as WhatsAppConversationRow[]).filter((row) =>
+      lineInReadScope(row.instance, scope),
+    );
 
     let messages = conversationRows
       .map((row) => mapConversationToInbound(row))

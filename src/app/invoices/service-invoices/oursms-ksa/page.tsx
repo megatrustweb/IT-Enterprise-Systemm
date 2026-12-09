@@ -14,7 +14,6 @@ import {
   UploadCloud,
   Wallet,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 
 type OurSmsPurchase = {
   id: string;
@@ -29,13 +28,6 @@ type OurSmsPurchase = {
   created_at: string;
 };
 
-const purchasesStorageKey = "megamatrix_oursms_purchases_v1";
-const storageBucket = "oursms-invoices";
-
-function createId(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -48,24 +40,6 @@ function formatFileSize(size: number) {
   if (!size) return "0 KB";
   if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function readStoredArray<T>(key: string): T[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(key) || "[]") as T[];
-  } catch {
-    return [];
-  }
-}
-
-function fileToDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 }
 
 function isPreviewableImage(purchase: OurSmsPurchase) {
@@ -82,34 +56,39 @@ export default function OurSmsKsaInvoicesPage() {
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [usesLocalFallback, setUsesLocalFallback] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
+  // The `oursms_purchases` table and its storage bucket are server-only now.
+  // Reads and writes go through /api/invoices/oursms behind the signed session,
+  // instead of the browser hitting Supabase directly with the public anon key.
   useEffect(() => {
     let isMounted = true;
 
     async function loadPurchases() {
       setIsLoading(true);
-      const { data, error } = await supabase
-        .from("oursms_purchases")
-        .select("*")
-        .order("uploaded_at", { ascending: false });
-
-      if (!isMounted) return;
-
-      if (error) {
-        setUsesLocalFallback(true);
-        setPurchases(readStoredArray<OurSmsPurchase>(purchasesStorageKey));
-        setStatusMessage(
-          "Supabase table not ready yet. Purchases are temporarily saved in this browser.",
-        );
-      } else {
-        setUsesLocalFallback(false);
-        setPurchases((data || []) as OurSmsPurchase[]);
-        setStatusMessage("");
+      try {
+        const res = await fetch("/api/invoices/oursms", { cache: "no-store" });
+        const json = await res.json().catch(() => ({ ok: false }));
+        if (!isMounted) return;
+        if (!res.ok || !json.ok) {
+          setPurchases([]);
+          setStatusMessage(
+            res.status === 401
+              ? "Please sign in to view OurSMS purchases."
+              : json.error || "Unable to load purchases.",
+          );
+        } else {
+          setPurchases((json.purchases || []) as OurSmsPurchase[]);
+          setStatusMessage("");
+        }
+      } catch {
+        if (isMounted) {
+          setPurchases([]);
+          setStatusMessage("Unable to load purchases.");
+        }
+      } finally {
+        if (isMounted) setIsLoading(false);
       }
-
-      setIsLoading(false);
     }
 
     loadPurchases();
@@ -118,11 +97,6 @@ export default function OurSmsKsaInvoicesPage() {
       isMounted = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!usesLocalFallback || typeof window === "undefined") return;
-    localStorage.setItem(purchasesStorageKey, JSON.stringify(purchases));
-  }, [purchases, usesLocalFallback]);
 
   const sortedPurchases = useMemo(
     () =>
@@ -145,27 +119,6 @@ export default function OurSmsKsaInvoicesPage() {
       ),
     [purchases],
   );
-
-  async function saveLocalPurchase(file: File, reason?: string) {
-    const now = new Date().toISOString();
-    const fileUrl = await fileToDataUrl(file);
-    const fallbackPurchase: OurSmsPurchase = {
-      id: createId("oursms"),
-      points_count: Number(pointsCount || 0),
-      price: Number(price || 0),
-      invoice_file_name: file.name,
-      invoice_file_url: fileUrl,
-      storage_path: null,
-      file_type: file.type || null,
-      size: file.size,
-      uploaded_at: now,
-      created_at: now,
-    };
-
-    setUsesLocalFallback(true);
-    setPurchases((current) => [fallbackPurchase, ...current]);
-    setStatusMessage(reason || "Saved locally until Supabase table and bucket are ready.");
-  }
 
   async function handleSavePurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -192,65 +145,23 @@ export default function OurSmsKsaInvoicesPage() {
     setIsSaving(true);
 
     try {
-      if (usesLocalFallback) {
-        await saveLocalPurchase(invoiceFile);
+      const body = new FormData();
+      body.append("points_count", String(normalizedPoints));
+      body.append("price", String(normalizedPrice));
+      body.append("file", invoiceFile);
+
+      const res = await fetch("/api/invoices/oursms", { method: "POST", body });
+      const json = await res.json().catch(() => ({ ok: false, error: "Bad response" }));
+
+      if (!res.ok || !json.ok) {
+        setStatusMessage(json.error || "Unable to save purchase. Please try again.");
       } else {
-        const now = new Date();
-        const safeFileName = invoiceFile.name.replace(/[^\w.\-]+/g, "_");
-        const storagePath = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(
-          2,
-          "0",
-        )}/${Date.now()}-${safeFileName}`;
-
-        const uploadResult = await supabase.storage
-          .from(storageBucket)
-          .upload(storagePath, invoiceFile, {
-            cacheControl: "3600",
-            upsert: false,
-          });
-
-        if (uploadResult.error) {
-          await saveLocalPurchase(
-            invoiceFile,
-            "Storage bucket not ready. Purchase saved locally for now.",
-          );
-        } else {
-          const {
-            data: { publicUrl },
-          } = supabase.storage.from(storageBucket).getPublicUrl(storagePath);
-
-          const payload = {
-            points_count: normalizedPoints,
-            price: normalizedPrice,
-            invoice_file_name: invoiceFile.name,
-            invoice_file_url: publicUrl,
-            storage_path: storagePath,
-            file_type: invoiceFile.type || null,
-            size: invoiceFile.size,
-            uploaded_at: now.toISOString(),
-          };
-
-          const { data, error } = await supabase
-            .from("oursms_purchases")
-            .insert(payload)
-            .select("*")
-            .single();
-
-          if (error) {
-            await saveLocalPurchase(
-              invoiceFile,
-              "Supabase table not ready. Purchase saved locally for now.",
-            );
-          } else {
-            setPurchases((current) => [data as OurSmsPurchase, ...current]);
-            setStatusMessage("Purchase saved successfully.");
-          }
-        }
+        setPurchases((current) => [json.purchase as OurSmsPurchase, ...current]);
+        setStatusMessage("Purchase saved successfully.");
+        setPointsCount("");
+        setPrice("");
+        setInvoiceFile(null);
       }
-
-      setPointsCount("");
-      setPrice("");
-      setInvoiceFile(null);
     } catch (error) {
       console.error("OurSMS purchase save error:", error);
       setStatusMessage("Unable to save purchase. Please try again.");

@@ -51,6 +51,7 @@ import {
   calculateCustomSpecsModifier,
   getDepreciatedPrice,
 } from "@/lib/price-estimator";
+import { verifyAdminGate } from "@/lib/admin-gate";
 import { logAdminActivity } from "@/lib/admin-activity-client";
 import {
   assetLifecycleEventLabel,
@@ -59,7 +60,6 @@ import {
   logAssetLifecycleEvent,
   type AssetLifecycleEvent,
 } from "@/lib/asset-lifecycle";
-import { supabase } from "../../../lib/supabase";
 import InteractiveTiltCard from "../../../components/interactive-tilt-card";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -525,6 +525,35 @@ export default function AssetsPage() {
     setTimeout(() => setToast(null), 2800);
   };
 
+  // --- server-only table access (anon revoked) via dedicated routes ---
+  type ApiErr = { message: string } | null;
+  const apiPost = async (url: string, body: unknown): Promise<{ error: ApiErr; data: any }> => {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = await res.json().catch(() => ({}));
+      return {
+        error: res.ok && j?.ok ? null : { message: j?.error || `request failed (${res.status})` },
+        data: j,
+      };
+    } catch (e) {
+      return { error: { message: e instanceof Error ? e.message : "request failed" }, data: null };
+    }
+  };
+  const apiAssetCreate = (payload: Record<string, unknown>) =>
+    apiPost("/api/assets", { action: "create", payload });
+  const apiAssetUpdate = (id: number, payload: Record<string, unknown>) =>
+    apiPost("/api/assets", { action: "update", id, payload });
+  const apiAssetDelete = (id: number) => apiPost("/api/assets", { action: "delete", id });
+  const apiCustodyCreate = (payload: Record<string, unknown>) =>
+    apiPost("/api/custodies", { action: "create", payload });
+  const apiCustodyUpdate = (id: number, payload: Record<string, unknown>) =>
+    apiPost("/api/custodies", { action: "update", id, payload });
+  const apiCustodyDelete = (id: number) => apiPost("/api/custodies", { action: "delete", id });
+
   const resolveEmployeeLabel = useCallback(
     (employeeId?: number | null) => {
       if (!employeeId) return null;
@@ -571,34 +600,29 @@ export default function AssetsPage() {
   };
 
   const fetchTemporaryCustodies = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("temporary_custodies")
-      .select(
-        `
-        *,
-        employees(id, full_name, job_title),
-        assets(id, name, asset_tag, serial_number)
-      `
-      )
-      .order("created_at", { ascending: false });
-
-    if (!error && data) {
-      setTemporaryCustodies(data as TemporaryCustody[]);
+    try {
+      const res = await fetch("/api/custodies");
+      const payload = await res.json().catch(() => null);
+      if (res.ok && payload?.ok) {
+        setTemporaryCustodies((payload.custodies as TemporaryCustody[]) ?? []);
+      }
+    } catch (error) {
+      console.error("Temporary custodies fetch error:", error);
     }
   }, []);
 
   const fetchDisbursementRequests = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("disbursement_requests")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
+    try {
+      const res = await fetch("/api/disbursements");
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) {
+        console.error("Disbursement requests fetch error:", payload?.error);
+        return;
+      }
+      setDisbursementRequests((payload.requests as DisbursementRequest[]) ?? []);
+    } catch (error) {
       console.error("Disbursement requests fetch error:", error);
-      return;
     }
-
-    setDisbursementRequests((data as DisbursementRequest[]) ?? []);
   }, []);
 
   const handleDisbursementApplicantChange = (name: string) => {
@@ -705,10 +729,11 @@ export default function AssetsPage() {
       return;
     }
 
-    const { error } = await supabase
-      .from("disbursement_requests")
-      .update({ status })
-      .eq("id", requestId);
+    const { error } = await apiPost("/api/disbursements", {
+      action: "updateStatus",
+      id: requestId,
+      status,
+    });
 
     if (error) {
       showToast(
@@ -750,7 +775,7 @@ export default function AssetsPage() {
         : "Enter admin password to delete this disbursement request"
     );
 
-    if (password !== "5608300") {
+    if (!(await verifyAdminGate(password))) {
       showToast(
         "error",
         isArabic ? "كلمة سر الأدمن غير صحيحة." : "Invalid admin password."
@@ -765,10 +790,10 @@ export default function AssetsPage() {
     );
     if (!confirmed) return;
 
-    const { error } = await supabase
-      .from("disbursement_requests")
-      .delete()
-      .eq("id", request.id);
+    const { error } = await apiPost("/api/disbursements", {
+      action: "delete",
+      id: request.id,
+    });
 
     if (error) {
       showToast(
@@ -899,22 +924,16 @@ export default function AssetsPage() {
       currency: disbursementForm.currency,
     };
 
-    let { error } = await supabase.from("disbursement_requests").insert([extendedPayload]);
-
-    if (error) {
-      const retry = await supabase.from("disbursement_requests").insert([basePayload]);
-      error = retry.error;
-    }
+    const { error } = await apiPost("/api/disbursements", {
+      action: "create",
+      payload: extendedPayload,
+      fallback: basePayload,
+    });
 
     setIsSavingDisbursement(false);
 
         if (error) {
-      const errorMessage =
-        error.message ||
-        error.details ||
-        error.hint ||
-        error.code ||
-        "Unknown database error";
+      const errorMessage = error.message || "Unknown database error";
       console.warn("Disbursement insert warning:", errorMessage);
       showToast(
         "error",
@@ -966,12 +985,10 @@ export default function AssetsPage() {
         created_by: "it.megatrust@gmail.com",
       };
 
-      const { error } = await supabase
-        .from("temporary_custodies")
-        .insert([payload]);
+      const { error } = await apiCustodyCreate(payload);
 
       if (error) {
-        console.error("Supabase Temp Custody Error Details:", error);
+        console.error("Temp Custody Error Details:", error);
         showToast(
           "error",
           isArabic ? "فشل التسجيل" : "Registration failed"
@@ -992,10 +1009,7 @@ export default function AssetsPage() {
       const tempFromEmployeeName = resolveEmployeeLabel(tempFromEmployeeId);
 
       if (tempFormData.source_type === "employee") {
-        await supabase
-          .from("assets")
-          .update({ employee_id: tempToEmployeeId })
-          .eq("id", tempAssetId);
+        await apiAssetUpdate(tempAssetId, { employee_id: tempToEmployeeId });
 
         if (tempFromEmployeeId && tempFromEmployeeId !== tempToEmployeeId) {
           void logAssetLifecycleEvent({
@@ -1051,10 +1065,10 @@ export default function AssetsPage() {
       try {
         const now = new Date().toISOString();
 
-        const { error: custodyError } = await supabase
-          .from("temporary_custodies")
-          .update({ status: "تم الإرجاع", returned_at: now })
-          .eq("id", custodyId);
+        const { error: custodyError } = await apiCustodyUpdate(custodyId, {
+          status: "تم الإرجاع",
+          returned_at: now,
+        });
 
         if (custodyError) throw custodyError;
 
@@ -1064,13 +1078,10 @@ export default function AssetsPage() {
         ) || null;
         const fromEmployeeName = resolveEmployeeLabel(fromEmployeeId);
 
-        const { error: assetError } = await supabase
-          .from("assets")
-          .update({
-            status: "في المخزن",
-            employee_id: null,
-          })
-          .eq("id", assetId);
+        const { error: assetError } = await apiAssetUpdate(assetId, {
+          status: "في المخزن",
+          employee_id: null,
+        });
 
         if (assetError) throw assetError;
 
@@ -1109,7 +1120,7 @@ export default function AssetsPage() {
           : `Enter admin password to permanently delete this temporary custody record`
       );
 
-      if (password !== "5608300") {
+      if (!(await verifyAdminGate(password))) {
         showToast(
           "error",
           isArabic
@@ -1144,18 +1155,12 @@ export default function AssetsPage() {
                   employee_id: null,
                 };
 
-          const { error: assetError } = await supabase
-            .from("assets")
-            .update(assetPayload)
-            .eq("id", custody.asset_id);
+          const { error: assetError } = await apiAssetUpdate(custody.asset_id, assetPayload);
 
           if (assetError) throw assetError;
         }
 
-        const { error } = await supabase
-          .from("temporary_custodies")
-          .delete()
-          .eq("id", custody.id);
+        const { error } = await apiCustodyDelete(custody.id);
 
         if (error) throw error;
 
@@ -1592,16 +1597,20 @@ export default function AssetsPage() {
       setFormData((prev) => ({ ...prev, asset_tag: "" }));
 
       const categoryForCount = getCategoryKeyForSave(selectedCategory);
-      const { count, error } = await supabase
-        .from("assets")
-        .select("id", { count: "exact", head: true })
-        .eq("category", categoryForCount);
+      let count = 0;
+      try {
+        const res = await fetch(
+          `/api/assets?resource=tag-count&category=${encodeURIComponent(categoryForCount)}`,
+        );
+        const payload = await res.json().catch(() => null);
+        count = payload?.ok ? Number(payload.count || 0) : 0;
+      } catch {
+        count = 0;
+      }
 
       if (!isCurrent) return;
 
-      const nextNumber = String(
-        (error ? 0 : count ?? 0) + 1
-      ).padStart(3, "0");
+      const nextNumber = String(count + 1).padStart(3, "0");
       setFormData((prev) => ({
         ...prev,
         asset_tag: `IT-${prefix}-${nextNumber}`,
@@ -1732,39 +1741,39 @@ export default function AssetsPage() {
     if (showLoader) setIsLoading(true);
     setErrorMessage(null);
 
-    const [assetsResult, employeesResult, departmentsResult] = await Promise.all([
-      supabase.from("assets").select("*").order("id", { ascending: true }),
-      supabase.from("employees").select("id, full_name, job_title, email, departments(id, name)"),
-      supabase.from("departments").select("id, name").order("name", { ascending: true }),
-    ]);
+    try {
+      const res = await fetch("/api/assets?resource=bootstrap");
+      const payload = await res.json().catch(() => null);
 
-    if (assetsResult.error) {
-      setErrorMessage(isArabic ? "تعذر تحميل بيانات المخازن والعهد من Supabase." : "Unable to load inventory and custody data from Supabase.");
-      setAssets([]);
-    } else {
-      const loadedEmployees = (employeesResult.data as Employee[]) ?? [];
-      setEmployees(loadedEmployees);
-      if (!departmentsResult.error) {
-        setDepartments((departmentsResult.data as Department[]) ?? []);
+      if (!res.ok || !payload?.ok) {
+        setErrorMessage(isArabic ? "تعذر تحميل بيانات المخازن والعهد." : "Unable to load inventory and custody data.");
+        setAssets([]);
+      } else {
+        const loadedEmployees = (payload.employees as Employee[]) ?? [];
+        setEmployees(loadedEmployees);
+        setDepartments((payload.departments as Department[]) ?? []);
+
+        const employeesById = new Map(
+          loadedEmployees.map((employee) => [employee.id, employee])
+        );
+
+        const enrichedAssets = ((payload.assets as Asset[]) ?? []).map(
+          (asset) => {
+            const employeeId = asset.employee_id ?? asset.assigned_to;
+            return {
+              ...asset,
+              employees:
+                asset.employees ??
+                (employeeId ? employeesById.get(employeeId) ?? null : null),
+            };
+          }
+        );
+
+        setAssets(enrichedAssets);
       }
-
-      const employeesById = new Map(
-        loadedEmployees.map((employee) => [employee.id, employee])
-      );
-
-      const enrichedAssets = ((assetsResult.data as Asset[]) ?? []).map(
-        (asset) => {
-          const employeeId = asset.employee_id ?? asset.assigned_to;
-          return {
-            ...asset,
-            employees:
-              asset.employees ??
-              (employeeId ? employeesById.get(employeeId) ?? null : null),
-          };
-        }
-      );
-
-      setAssets(enrichedAssets);
+    } catch {
+      setErrorMessage(isArabic ? "تعذر تحميل بيانات المخازن والعهد." : "Unable to load inventory and custody data.");
+      setAssets([]);
     }
 
     if (showLoader) setIsLoading(false);
@@ -1783,27 +1792,16 @@ export default function AssetsPage() {
 
     const liveTimer = window.setInterval(() => setLiveNow(new Date()), 1000);
 
-    const channel = supabase
-      .channel("assets-live-led-integrity")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "assets" },
-        () => {
-          void fetchAssets(false);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "disbursement_requests" },
-        () => {
-          void fetchDisbursementRequests();
-        }
-      )
-      .subscribe();
+    // assets / custodies / disbursements are server-only now (anon revoked); poll.
+    const pollTimer = window.setInterval(() => {
+      void fetchAssets(false);
+      void fetchTemporaryCustodies();
+      void fetchDisbursementRequests();
+    }, 20000);
 
     return () => {
       window.clearInterval(liveTimer);
-      void supabase.removeChannel(channel);
+      window.clearInterval(pollTimer);
     };
   }, [fetchAssets, fetchTemporaryCustodies, fetchDisbursementRequests]);
 
@@ -1980,7 +1978,7 @@ export default function AssetsPage() {
         : `Enter password to permanently delete "${asset.displayName}"`
     );
 
-    if (password !== "5608300") {
+    if (!(await verifyAdminGate(password))) {
       showToast("error", isArabic ? "كلمة السر غير صحيحة. لا يمكن مسح العنصر." : "Invalid password. Item was not deleted.");
       return;
     }
@@ -1992,7 +1990,7 @@ export default function AssetsPage() {
     );
     if (!confirmed) return;
 
-    const { error } = await supabase.from("assets").delete().eq("id", asset.id);
+    const { error } = await apiAssetDelete(asset.id);
 
     if (error) {
       showToast("error", isArabic ? "تعذر مسح الأصل من قاعدة البيانات." : "Unable to delete asset.");
@@ -2042,8 +2040,8 @@ export default function AssetsPage() {
     };
 
     const { error } = editingAssetId
-      ? await supabase.from("assets").update(assetPayload).eq("id", editingAssetId)
-      : await supabase.from("assets").insert(assetPayload);
+      ? await apiAssetUpdate(editingAssetId, assetPayload)
+      : await apiAssetCreate(assetPayload);
 
     setIsSubmitting(false);
 
@@ -2098,10 +2096,7 @@ export default function AssetsPage() {
       assigned_at: new Date().toISOString(),
     };
 
-    const { error } = await supabase
-      .from("assets")
-      .update(custodyPayload)
-      .eq("id", selectedAssetId);
+    const { error } = await apiAssetUpdate(selectedAssetId, custodyPayload);
 
     setIsAssigningCustody(false);
 
@@ -2157,14 +2152,11 @@ export default function AssetsPage() {
     ) || null;
     const fromEmployeeName = resolveEmployeeLabel(fromEmployeeId);
 
-    const { error } = await supabase
-      .from("assets")
-      .update({
-        employee_id: null,
-        status: "في المخزن",
-        assigned_at: null,
-      })
-      .eq("id", assetId);
+    const { error } = await apiAssetUpdate(assetId, {
+      employee_id: null,
+      status: "في المخزن",
+      assigned_at: null,
+    });
 
     if (error) {
       showToast("error", isArabic ? "تعذر إرجاع الأصل للمخزن." : "Unable to return asset to warehouse.");

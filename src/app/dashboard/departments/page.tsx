@@ -13,7 +13,6 @@ import {
   Users,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase } from "../../../lib/supabase";
 import InteractiveTiltCard from "../../../components/interactive-tilt-card";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -79,15 +78,16 @@ export default function DepartmentsPage() {
   const fetchDepartments = async (showLoader = true) => {
     if (showLoader) setIsLoading(true);
 
-    const { data, error } = await supabase
-      .from("departments")
-      .select("id, name, employees(id, full_name, job_title, email, phone)")
-      .order("id", { ascending: true });
-
-    if (error) {
+    try {
+      const res = await fetch("/api/departments?with_employees=1");
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) {
+        showToast("error", "فشل تحميل الإدارات.");
+      } else {
+        setDepartments((payload.departments as Department[]) ?? []);
+      }
+    } catch {
       showToast("error", "فشل تحميل الإدارات.");
-    } else {
-      setDepartments((data as Department[]) ?? []);
     }
 
     if (showLoader) setIsLoading(false);
@@ -96,26 +96,11 @@ export default function DepartmentsPage() {
   useEffect(() => {
     void fetchDepartments();
 
-    const channel = supabase
-      .channel("departments-changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "departments" },
-        () => {
-          void fetchDepartments(false);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "employees" },
-        () => {
-          void fetchDepartments(false);
-        }
-      )
-      .subscribe();
+    // departments is server-only now (anon revoked); poll instead of realtime.
+    const interval = window.setInterval(() => void fetchDepartments(false), 20000);
 
     return () => {
-      void supabase.removeChannel(channel);
+      window.clearInterval(interval);
     };
   }, []);
 
@@ -128,10 +113,15 @@ export default function DepartmentsPage() {
     }
 
     setIsSubmitting(true);
-    const { error } = await supabase.from("departments").insert({ name });
+    const res = await fetch("/api/departments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const payload = await res.json().catch(() => null);
     setIsSubmitting(false);
 
-    if (error) {
+    if (!res.ok || !payload?.ok) {
       showToast("error", "تعذر إضافة الإدارة.");
       return;
     }
@@ -146,8 +136,11 @@ export default function DepartmentsPage() {
     const confirmed = window.confirm("هل تريد حذف هذه الإدارة؟");
     if (!confirmed) return;
 
-    const { error } = await supabase.from("departments").delete().eq("id", id);
-    if (error) {
+    const res = await fetch(`/api/departments?id=${encodeURIComponent(String(id))}`, {
+      method: "DELETE",
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.ok) {
       showToast("error", "تعذر حذف الإدارة.");
       return;
     }

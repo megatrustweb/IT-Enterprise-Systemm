@@ -11,8 +11,6 @@ export type ITAccessEntry = {
   notes: string;
 };
 
-export const IT_ACCESS_ADMIN_PASSWORD = "5608300";
-
 export const IT_ACCESS_ASSIGNMENTS_KEY = "it_access_assignments_v1";
 
 export type ITAccessAssignment = {
@@ -30,9 +28,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "Hesham Saqr",
-    "password": "Megatrust4@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Megatrust123456"
+    "notes": ""
   },
   {
     "id": "history-4-2",
@@ -42,9 +40,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "Hesham Saqr",
-    "password": "comegancy@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Megatrust@2021"
+    "notes": ""
   },
   {
     "id": "history-162-3",
@@ -54,9 +52,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "app mobile / pc",
     "username": "IT Egypt",
-    "password": "It.egypt@megatrust.net",
+    "password": "",
     "responsible": "",
-    "notes": "HP Printer account | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "history-164-4",
@@ -66,9 +64,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "SSL For Free",
     "username": "Ahmed Morsy",
-    "password": "It.egypt@megatrust.net",
+    "password": "",
     "responsible": "https://manage.sslforfree.com/dashboard",
-    "notes": "ZeroSSL | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "history-zerossl-5",
@@ -78,9 +76,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "Ahmed Morsy",
-    "password": "mahmoud.e@megatrust.net",
+    "password": "",
     "responsible": "",
-    "notes": "ZeroSSL | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "history-zerossl-6",
@@ -90,9 +88,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "Ahmed Morsy",
-    "password": "ticket@megatrust.net",
+    "password": "",
     "responsible": "",
-    "notes": "ZeroSSL | Zimos_2832204"
+    "notes": ""
   },
   {
     "id": "history-zerossl-7",
@@ -102,9 +100,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "Ahmed Morsy",
-    "password": "Tech.support@megatrust.net",
+    "password": "",
     "responsible": "",
-    "notes": "ZeroSSL | Zimos_2832204"
+    "notes": ""
   },
   {
     "id": "history-165-8",
@@ -114,9 +112,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "Sophosksa@megatrust.net",
+    "password": "",
     "responsible": "Webmail.megatrust.net",
-    "notes": "Important Emails | *cC)Re6p2d"
+    "notes": ""
   },
   {
     "id": "history-166-9",
@@ -126,9 +124,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "ticket@megatrust.net",
+    "password": "",
     "responsible": "Webmail.megatrust.net",
-    "notes": "Important Emails | P@ssw0rd_Nvr_123"
+    "notes": ""
   },
   {
     "id": "history-167-10",
@@ -138,9 +136,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "it.megatrust@gmail.com",
+    "password": "",
     "responsible": "https://accounts.google.com/signin/",
-    "notes": "Important Emails | Zimos_2832004il@shco_2932005"
+    "notes": ""
   },
   {
     "id": "history-168-11",
@@ -150,9 +148,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Manager",
-    "password": "Gr.it.manager@megatrust.net",
+    "password": "",
     "responsible": "Gr.it.manager@megatrust.net",
-    "notes": "Important Emails | qM1$;Hf9mk"
+    "notes": ""
   },
   {
     "id": "history-169-12",
@@ -162,9 +160,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "Network.admin@megatrust.net",
+    "password": "",
     "responsible": "Network.admin@megatrust.net",
-    "notes": "Important Emails | !Bi0'Mbo4x"
+    "notes": ""
   },
   {
     "id": "history-170-13",
@@ -174,9 +172,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "It.egypt@megatrust.net",
+    "password": "",
     "responsible": "It.egypt@megatrust.net",
-    "notes": "Important Emails | j!^L5p7FtR"
+    "notes": ""
   },
   {
     "id": "history-171-14",
@@ -186,9 +184,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Email",
     "username": "IT Egypt",
-    "password": "sophosegy@megatrust.net",
+    "password": "",
     "responsible": "sophosegy@megatrust.net",
-    "notes": "Important Emails | N_8veI2y'c"
+    "notes": ""
   },
   {
     "id": "history-180-15",
@@ -198,9 +196,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "Backup",
+    "password": "",
     "responsible": "40.40.40.232",
-    "notes": "Local Hyper-V PC and Anydesk | 1"
+    "notes": ""
   },
   {
     "id": "history-181-16",
@@ -210,9 +208,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "administrator | wesam",
+    "password": "",
     "responsible": "10.10.10.57",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989 | P@$$w0rd"
+    "notes": ""
   },
   {
     "id": "history-182-17",
@@ -222,9 +220,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "Monitor",
+    "password": "",
     "responsible": "10.10.10.107",
-    "notes": "Local Hyper-V PC and Anydesk | 1"
+    "notes": ""
   },
   {
     "id": "history-183-18",
@@ -236,7 +234,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "ahmed morsy / zaki",
     "password": "",
     "responsible": "271811541",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-184-19",
@@ -246,9 +244,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "AP_IT",
+    "password": "",
     "responsible": "10.10.10.104",
-    "notes": "Local Hyper-V PC and Anydesk | Con_Admin_300"
+    "notes": ""
   },
   {
     "id": "history-185-20",
@@ -258,9 +256,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed morsy",
-    "password": "ServerAdmin",
+    "password": "",
     "responsible": "70.70.70.245:4489",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-186-21",
@@ -270,9 +268,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP | anydesk",
     "username": "software",
-    "password": "soft",
+    "password": "",
     "responsible": "197.44.253.218 - | 10.10.10.251",
-    "notes": "Local Hyper-V PC and Anydesk"
+    "notes": ""
   },
   {
     "id": "history-187-22",
@@ -282,9 +280,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Anydisk",
     "username": "Ahmed Morsy",
-    "password": "IT-PC",
+    "password": "",
     "responsible": "557 760 752 | DHCP",
-    "notes": "Local Hyper-V PC and Anydesk | Pimos_Zimos_2632005"
+    "notes": ""
   },
   {
     "id": "history-189-23",
@@ -294,9 +292,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "Helpdesk | ManageEngine PC | https://ticket.megatrust.net",
+    "password": "",
     "responsible": "Port : 4545&4646 | 10.10.10.14 :4545",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989 | P@$$w0rd"
+    "notes": ""
   },
   {
     "id": "history-190-24",
@@ -306,9 +304,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "To access odoo13 Database",
+    "password": "",
     "responsible": "197.44.253.218:62252 | 70.70.70.250",
-    "notes": "Local Hyper-V PC and Anydesk | P@ssw0rd_Vpn | P@ssw0rd_Soft"
+    "notes": ""
   },
   {
     "id": "history-191-25",
@@ -318,9 +316,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP - LOC",
     "username": "Ahmed Morsy",
-    "password": "File server",
+    "password": "",
     "responsible": "10.10.10.12",
-    "notes": "Local Hyper-V PC and Anydesk | Pimos_Limos_2932005"
+    "notes": ""
   },
   {
     "id": "history-192-26",
@@ -330,9 +328,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP - LOC",
     "username": "Ahmed Morsy",
-    "password": "auxiliary Domain Server",
+    "password": "",
     "responsible": "| 10.10.10.20",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-193-27",
@@ -342,9 +340,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP - LOC",
     "username": "Ahmed Mrosy",
-    "password": "Primary Domain Server",
+    "password": "",
     "responsible": "10.10.10.10",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-194-28",
@@ -354,9 +352,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Anydesk | RDP LOC",
     "username": "Ahmed Mrosy",
-    "password": "administrator",
+    "password": "",
     "responsible": "153888215 | 10.10.10.9",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-195-29",
@@ -366,9 +364,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Anydesk | RDP LOC",
     "username": "Ahmed Mrosy",
-    "password": "administrator | wesam",
+    "password": "",
     "responsible": "191809612 | 10.10.10.8",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191989 | P@$$w0rd"
+    "notes": ""
   },
   {
     "id": "history-local-hyper-v-pc-and-anydesk-30",
@@ -378,9 +376,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Morsy/Awad",
-    "password": "Whatsapp Emuilator",
+    "password": "",
     "responsible": "40.40.40.113",
-    "notes": "Local Hyper-V PC and Anydesk | 1"
+    "notes": ""
   },
   {
     "id": "history-196-31",
@@ -390,9 +388,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Anydesk | RDP LOC",
     "username": "Ahmed Mrosy",
-    "password": "administrator",
+    "password": "",
     "responsible": "10.10.10.7",
-    "notes": "Local Hyper-V PC and Anydesk | Zimos_191990"
+    "notes": ""
   },
   {
     "id": "history-197-32",
@@ -402,9 +400,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Anydesk / Team View | RDP LOC",
     "username": "Ahmed Mrosy",
-    "password": "Cairo / Dokki",
+    "password": "",
     "responsible": "16.16.16.199 | 312 236 825/mega/administrator | it.egypt@megatrust.net",
-    "notes": "Local Hyper-V PC and Anydesk | P@$$w0rd | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "history-198-33",
@@ -414,9 +412,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "Dr Islam z600",
+    "password": "",
     "responsible": "local",
-    "notes": "Local Hyper-V PC and Anydesk | 123456"
+    "notes": ""
   },
   {
     "id": "history-206-34",
@@ -426,9 +424,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "KSA",
-    "password": "Admin / mte",
+    "password": "",
     "responsible": "192.168.134",
-    "notes": "Voip Server and CRM"
+    "notes": ""
   },
   {
     "id": "history-207-35",
@@ -440,7 +438,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "KSA / Application",
     "password": "",
     "responsible": "160913887",
-    "notes": "Voip Server and CRM"
+    "notes": ""
   },
   {
     "id": "history-211-36",
@@ -452,7 +450,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "A Zaki",
     "password": "",
     "responsible": "192.168.1.35",
-    "notes": "Voip Server and CRM"
+    "notes": ""
   },
   {
     "id": "history-215-37",
@@ -462,9 +460,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "DDNS",
     "username": "Ahmed Morsy",
-    "password": "admin",
+    "password": "",
     "responsible": "cairodraytek.ddns.net / vpn - local 16.16.16.1",
-    "notes": "Draytek | Aa123456789"
+    "notes": ""
   },
   {
     "id": "history-216-38",
@@ -474,9 +472,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "DDNS",
     "username": "Ahmed Morsy",
-    "password": "admin",
+    "password": "",
     "responsible": "drdraytek.ddns.net",
-    "notes": "Draytek | admin"
+    "notes": ""
   },
   {
     "id": "history-35867245-39",
@@ -488,7 +486,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "255255255.2",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 197.44.253.217"
+    "notes": ""
   },
   {
     "id": "history-35867246-40",
@@ -500,7 +498,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "255255256.2",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 197.44.253.81"
+    "notes": ""
   },
   {
     "id": "history-35867247-41",
@@ -512,7 +510,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "255255256.2",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 197.44.253.57"
+    "notes": ""
   },
   {
     "id": "history-35867245-42",
@@ -522,9 +520,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "9908735",
+    "password": "",
     "responsible": "9908735",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 39283207"
+    "notes": ""
   },
   {
     "id": "history-35867246-43",
@@ -534,9 +532,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "12908232",
+    "password": "",
     "responsible": "12908232",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 31407506"
+    "notes": ""
   },
   {
     "id": "history-35867247-44",
@@ -546,9 +544,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "12908231",
+    "password": "",
     "responsible": "12908231",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 60077738"
+    "notes": ""
   },
   {
     "id": "history-35867248-45",
@@ -558,9 +556,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "12909160",
+    "password": "",
     "responsible": "12909160",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 1839946"
+    "notes": ""
   },
   {
     "id": "history-35869270-46",
@@ -570,9 +568,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "20961316",
+    "password": "",
     "responsible": "20961316",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 21603602"
+    "notes": ""
   },
   {
     "id": "history-35869271-47",
@@ -582,9 +580,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "192.168.1.1",
     "username": "admin",
-    "password": "20959340",
+    "password": "",
     "responsible": "20959340",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 5852522"
+    "notes": ""
   },
   {
     "id": "history-33572129-48",
@@ -594,9 +592,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "197.51.128.77",
     "username": "admin كاميرات سيدي بشر",
-    "password": "Zimos_2832004",
-    "responsible": "Zimos_2832004",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | 98071658"
+    "password": "",
+    "responsible": "",
+    "notes": ""
   },
   {
     "id": "history-34690127-49",
@@ -606,9 +604,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "admin",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy"
+    "notes": ""
   },
   {
     "id": "history-33572128-50",
@@ -618,9 +616,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "admin",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy"
+    "notes": ""
   },
   {
     "id": "history-233388378-51",
@@ -630,9 +628,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "نت وى القاهره",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy"
+    "notes": ""
   },
   {
     "id": "history-233388379-52",
@@ -642,9 +640,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "نتاورنج القاهره",
-    "password": "نتاورنج القاهره",
+    "password": "",
     "responsible": "",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy"
+    "notes": ""
   },
   {
     "id": "history-حساب-we-شركات-53",
@@ -654,9 +652,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "حساب التفويض الخاص بـWe",
     "username": "1559472246",
-    "password": "Zimos_191989",
-    "responsible": "Zimos_191989",
-    "notes": "Tedata/WE Routers / Responsible: Ahmed Morsy | https://spoc.te.eg/#/home/groupselection"
+    "password": "",
+    "responsible": "",
+    "notes": ""
   },
   {
     "id": "history-mobile-lock-54",
@@ -666,9 +664,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Ahmed Morsy",
     "username": "Ahmed Morsy",
-    "password": "0000 | 000000 | 1989 | 191989",
+    "password": "",
     "responsible": "0000 | 000000 | 1989 | 191989",
-    "notes": "Mobile Phone setting Lock"
+    "notes": ""
   },
   {
     "id": "history-252-55",
@@ -678,9 +676,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Use winbox app only v3.20 minimum",
     "username": "Ahmed Morsy",
-    "password": "admin",
+    "password": "",
     "responsible": "5.5.5.1 to Sophos | 4.4.4.1 to Draytek",
-    "notes": "Network Egypt | Micos_191989"
+    "notes": ""
   },
   {
     "id": "history-258-56",
@@ -690,9 +688,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "APP",
     "username": "Ahmed Morsy",
-    "password": "admin",
+    "password": "",
     "responsible": "",
-    "notes": "Network Egypt | Zimos191989"
+    "notes": ""
   },
   {
     "id": "history-280-57",
@@ -704,7 +702,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "Ahmed Morsy - Ahmed Awad",
     "password": "",
     "responsible": "10.10.10.235",
-    "notes": "Network Egypt"
+    "notes": ""
   },
   {
     "id": "history-281-58",
@@ -716,7 +714,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "Ahmed Morsy - Ahmed Awad",
     "password": "",
     "responsible": "10.10.10.236",
-    "notes": "Network Egypt"
+    "notes": ""
   },
   {
     "id": "history-282-59",
@@ -728,7 +726,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "Ahmed Morsy - Ahmed Awad",
     "password": "",
     "responsible": "16.16.16.230",
-    "notes": "Network Egypt"
+    "notes": ""
   },
   {
     "id": "history-284-60",
@@ -738,9 +736,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "Authy",
     "username": "Ahmed Morsy",
-    "password": "01024140777 | it.egypt@megatrust.net",
+    "password": "",
     "responsible": "Play store",
-    "notes": "Network Egypt | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "history-287-61",
@@ -750,9 +748,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "",
     "username": "IT Team Ahmed Morsy",
-    "password": "Mega 10 | Mega 20 | Mega 30 | Mega 40 | Mega 70 | Mega 100",
+    "password": "",
     "responsible": "",
-    "notes": "Network Egypt | M3g@10 | M3g@20 | M3g@30 | M3g@40 | M3g@70 | M3g@100"
+    "notes": ""
   },
   {
     "id": "history-288-62",
@@ -762,9 +760,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "RDP",
     "username": "Ahmed Morsy",
-    "password": "ServerAdmin | software",
+    "password": "",
     "responsible": "197.44.253.82 | 70.70.70.245:4489",
-    "notes": "Odoo 11 on premises (backup from live) | Admin_191989 | Ah_191989"
+    "notes": ""
   },
   {
     "id": "history-291-63",
@@ -774,9 +772,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "ssh",
     "username": "odooTeam",
-    "password": "odoo_local | | root",
+    "password": "",
     "responsible": "197.44.253.218:22 | 40.40.40.252",
-    "notes": "Odoo on premises for testing | Root_Test_128 | | Root_Test_512 |"
+    "notes": ""
   },
   {
     "id": "history-odoo-13-ssh-64",
@@ -786,9 +784,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "vnc",
     "username": "software",
-    "password": "root",
+    "password": "",
     "responsible": "144.91.103.12:63014",
-    "notes": "Odoo 13 SSH | Mega1234"
+    "notes": ""
   },
   {
     "id": "history-302-65",
@@ -798,9 +796,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "ssh",
     "username": "software",
-    "password": "root",
+    "password": "",
     "responsible": "144.91.100.132:22",
-    "notes": "Odoo 13 SSH | Mega1234"
+    "notes": ""
   },
   {
     "id": "history-team-view-cairo-66",
@@ -810,9 +808,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "History",
     "endpoint": "app",
     "username": "Ahmed Morsy",
-    "password": "it.egypt@megatrust.net",
+    "password": "",
     "responsible": "Team View",
-    "notes": "Team View Account | Zimos_2832004 - authi app"
+    "notes": ""
   },
   {
     "id": "network-user-backup-pc-67",
@@ -822,9 +820,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.19",
     "username": "Backup",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "10.10.2.19",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Backup PC For resigned users"
+    "notes": ""
   },
   {
     "id": "network-server-room-backup-pc-68",
@@ -834,9 +832,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.20",
     "username": "administrator | wesam",
-    "password": "Dimos_31190 | P@$$w0rd",
+    "password": "",
     "responsible": "10.10.2.20",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Backup PC For network device-old finger Data base"
+    "notes": ""
   },
   {
     "id": "network-monitor-pc-69",
@@ -846,9 +844,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.10.107",
     "username": "Monitor",
-    "password": "1",
+    "password": "",
     "responsible": "10.10.10.107",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Vm for monitoring network"
+    "notes": ""
   },
   {
     "id": "network-wifi-controller-pc-egypt-70",
@@ -858,9 +856,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "AP_IT",
-    "password": "Wimos_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | WIFI Controller-PC | Egypt"
+    "notes": ""
   },
   {
     "id": "network-sanad-controller-vm-v2-71",
@@ -870,9 +868,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "omada",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | web access - administrator - Zimos191989"
+    "notes": ""
   },
   {
     "id": "network-sanad-controller-vm-v4-72",
@@ -882,9 +880,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "omada",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | web access - administrator - Zimos_191989"
+    "notes": ""
   },
   {
     "id": "network-hostgator-odoo-11-clone-73",
@@ -894,9 +892,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "ServerAdmin / Admin",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Clone of odoo11 cloud"
+    "notes": ""
   },
   {
     "id": "network-software-rdp-access-74",
@@ -908,7 +906,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "soft",
     "password": "",
     "responsible": "software",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-windows-10-for-it-75",
@@ -918,9 +916,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "IT-PC",
-    "password": "Pimos_Zimos_2632005",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-manageengine-login-76",
@@ -930,9 +928,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "VM",
     "username": "administrator",
-    "password": "Hbcc455@",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Admin login for Help desk manage engine"
+    "notes": ""
   },
   {
     "id": "network-helpdesk-manageengine-77",
@@ -942,9 +940,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "Port : 4545&4646 | 10.10.2.14 :4545",
     "username": "helpdesk | wesam",
-    "password": "Helpdesk | ManageEngine PC | https://ticket.megatrust.net",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Helpdesk | ManageEngine PC | https://ticket.megatrust.net"
+    "notes": ""
   },
   {
     "id": "network-wireguardvpn-78",
@@ -954,9 +952,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "197.44.253.218:62252 | 70.70.70.250",
     "username": "wireguard | odoo12db",
-    "password": "To access odoo13 Database",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | To access odoo13 Database"
+    "notes": ""
   },
   {
     "id": "network-fdc-79",
@@ -966,9 +964,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.10.12",
     "username": "adminitrator",
-    "password": "File server",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | File server"
+    "notes": ""
   },
   {
     "id": "network-adc-80",
@@ -978,9 +976,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "| 10.10.10.20",
     "username": "adminitrator",
-    "password": "auxiliary Domain Server",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | auxiliary Domain Server"
+    "notes": ""
   },
   {
     "id": "network-fdc-81",
@@ -990,9 +988,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.10.10",
     "username": "administrator",
-    "password": "Primary Domain Server",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Primary Domain Server"
+    "notes": ""
   },
   {
     "id": "network-mazraa-pc-82",
@@ -1002,9 +1000,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "anydisk - 739558255 /",
     "username": "administrator",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-hw3-83",
@@ -1014,9 +1012,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "anydisk - 153888215 | 10.10.2.9",
     "username": "administrator",
-    "password": "Meg@Trust_1010 | P@$$w0rd",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-hw2-84",
@@ -1026,9 +1024,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.8",
     "username": "administrator",
-    "password": "Meg@Trust_1010",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-hw1-85",
@@ -1038,9 +1036,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.7",
     "username": "administrator",
-    "password": "Meg@Trust_1010",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-cairo-rdp-pc-z600-controler-86",
@@ -1050,9 +1048,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "16.16.16.199 | Anydisk - 312 236 825/mega/administrator | TeamView - it.egypt@megatrust.net",
     "username": "administrator",
-    "password": "Cairo / Dokki",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Cairo / Dokki"
+    "notes": ""
   },
   {
     "id": "network-graphic-file-share-87",
@@ -1062,9 +1060,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.28",
     "username": "administrator",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-social-media-file-share-88",
@@ -1074,9 +1072,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.45",
     "username": "administrator",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-odoo-client-backup-89",
@@ -1086,9 +1084,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.41",
     "username": "odoo",
-    "password": "alex",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | alex"
+    "notes": ""
   },
   {
     "id": "network-financial-file-share-90",
@@ -1098,9 +1096,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.18",
     "username": "administrator",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt | Zimos_191989"
+    "notes": ""
   },
   {
     "id": "network-ksa-laptop-rdp-finger-91",
@@ -1110,9 +1108,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "Anydisk 518 748 928",
     "username": "",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-local-hyper-v-pc-and-anydesk-egypt-92",
@@ -1122,9 +1120,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "120.120.120.64",
     "username": "Mega Trust",
-    "password": "Fimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - Egypt"
+    "notes": ""
   },
   {
     "id": "network-odoo-11-on-premises-93",
@@ -1134,9 +1132,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "",
     "username": "ServerAdmin | software",
-    "password": "Admin_191989 | Ah_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Odoo 11 on premises (backup from live) | Contain Odoo 11 | backup from live"
+    "notes": ""
   },
   {
     "id": "network-odoo-13-on-premises-ssh-testing-94",
@@ -1146,9 +1144,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "",
     "username": "odoo_local | | root",
-    "password": "Root_Test_128 | | Root_Test_512 |",
+    "password": "",
     "responsible": "odooTeam",
-    "notes": "Odoo on premises for testing | Root_Test_128 | | Root_Test_512 |"
+    "notes": ""
   },
   {
     "id": "network-odoo-13-data-base-95",
@@ -1158,9 +1156,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "",
     "username": "odooTeam",
-    "password": "Postgress data base | only connect with wireguard tunnel",
+    "password": "",
     "responsible": "144.91.100.132:5432",
-    "notes": "Odoo on premises for testing | odoo13"
+    "notes": ""
   },
   {
     "id": "network-odoo-13-ssh-96",
@@ -1170,9 +1168,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "",
     "username": "software",
-    "password": "root",
+    "password": "",
     "responsible": "144.91.103.12:63014",
-    "notes": "Odoo 13 SSH | Mega1234"
+    "notes": ""
   },
   {
     "id": "network-database-odoo-ssh-97",
@@ -1182,9 +1180,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "",
     "username": "software",
-    "password": "root",
+    "password": "",
     "responsible": "144.91.100.132:22",
-    "notes": "Odoo 13 SSH | Mega1234"
+    "notes": ""
   },
   {
     "id": "network-office-manager1-98",
@@ -1194,9 +1192,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "70.70.70.109",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-office-manager2-99",
@@ -1206,9 +1204,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "40.40.40.149",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-hr-printer-100",
@@ -1218,9 +1216,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "20.20.20.240",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-finance-ksa-101",
@@ -1230,9 +1228,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "20.20.20.230",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-software-printer-102",
@@ -1242,9 +1240,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "20.20.20.245",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-markting-103",
@@ -1254,9 +1252,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "30.30.30.230",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-gm-104",
@@ -1266,9 +1264,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "70.70.70.145",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-finance-egypt-105",
@@ -1278,9 +1276,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.10.200",
     "username": "admin",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Printers Egypt | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "network-4g-router-backup-firewall-pfscense-106",
@@ -1290,9 +1288,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.27.1",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "10.10.27.1",
-    "notes": "Router- ُEgypt | 4G Loud balance Router"
+    "notes": ""
   },
   {
     "id": "network-mikrotek-cairo-107",
@@ -1302,9 +1300,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "16.16.16.10",
     "username": "admin",
-    "password": "Cairo",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Cairo"
+    "notes": ""
   },
   {
     "id": "network-draytek-cairo-108",
@@ -1314,9 +1312,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "cairodraytek.ddns.net / vpn - local 16.16.16.1",
     "username": "admin",
-    "password": "Cairo - Dokki",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Cairo - Dokki"
+    "notes": ""
   },
   {
     "id": "network-draytek-cairo-1000-maskan-109",
@@ -1326,9 +1324,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.23.1",
     "username": "admin",
-    "password": "Egypt - San Stifano",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Egypt - San Stifano"
+    "notes": ""
   },
   {
     "id": "network-draytek-white-110",
@@ -1338,9 +1336,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.20.1",
     "username": "admin",
-    "password": "Egypt",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Egypt"
+    "notes": ""
   },
   {
     "id": "network-draytek-wan-111",
@@ -1350,9 +1348,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "6.6.6.1",
     "username": "admin",
-    "password": "Egypt",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Egypt"
+    "notes": ""
   },
   {
     "id": "network-mikrotik-cairo-112",
@@ -1362,9 +1360,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "16.16.16.1",
     "username": "admin",
-    "password": "Cairo",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Cairo"
+    "notes": ""
   },
   {
     "id": "network-mikrotik-alex-113",
@@ -1374,9 +1372,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "5.5.5.1 to Sophos",
     "username": "MegaTrust",
-    "password": "Egypt",
+    "password": "",
     "responsible": "IT Manager",
-    "notes": "Router- ُEgypt | Egypt"
+    "notes": ""
   },
   {
     "id": "network-sophos-egypt-114",
@@ -1386,9 +1384,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "172.16.16.16:5050 |",
     "username": "admin",
-    "password": "Egypt",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router- ُEgypt | Egypt"
+    "notes": ""
   },
   {
     "id": "network-cisco-core-115",
@@ -1398,9 +1396,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.1",
     "username": "cisco",
-    "password": "Ea5608300Ea@",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | egypt core switch"
+    "notes": ""
   },
   {
     "id": "network-server-room-switch-116",
@@ -1410,9 +1408,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.2",
     "username": "cisco",
-    "password": "Ea5608300Ea@",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | up core switch"
+    "notes": ""
   },
   {
     "id": "network-software-switch-117",
@@ -1422,9 +1420,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.3",
     "username": "cisco",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | software switch"
+    "notes": ""
   },
   {
     "id": "network-sanad-sg350-switch-118",
@@ -1434,9 +1432,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.4",
     "username": "cisco",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Sanad cisco switch"
+    "notes": ""
   },
   {
     "id": "network-it-room-switch-119",
@@ -1446,9 +1444,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.230",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | IT Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-hr-room-switch-120",
@@ -1458,9 +1456,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.235",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | HR Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-admin-room-switch-121",
@@ -1470,9 +1468,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.236",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Admin Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-meeting-room-switch-122",
@@ -1482,9 +1480,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.237",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Meeting Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-markting-room-switch-123",
@@ -1494,9 +1492,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.238",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Meeting Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-financeksa-room-switch-124",
@@ -1506,9 +1504,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.239",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Meeting Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-financeegypt-room-switch-125",
@@ -1518,9 +1516,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.1.240",
     "username": "admin",
-    "password": "Sw_31190",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-Egypt | Meeting Room Switch Managed"
+    "notes": ""
   },
   {
     "id": "network-backup-server-for-users-web-server-126",
@@ -1530,9 +1528,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "http://10.10.2.200:8080",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa | Islam Mustafa |",
-    "notes": "Switch-Egypt | Backup Server For users owncloud"
+    "notes": ""
   },
   {
     "id": "network-backup-server-for-users-vm-127",
@@ -1542,9 +1540,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.2.200",
     "username": "owncloud",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa | Islam Mustafa |",
-    "notes": "Switch-Egypt | Backup Server For users owncloud"
+    "notes": ""
   },
   {
     "id": "network-wifi-controller-pc-ksa-128",
@@ -1554,9 +1552,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "Any Disk - 271811541",
     "username": "MegaTrust",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - KSA | WIFI Controller-PC | KSA"
+    "notes": ""
   },
   {
     "id": "network-sophos-ksa-129",
@@ -1566,9 +1564,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "https://150.150.150.1:5050/",
     "username": "admin",
-    "password": "Sophos_Ksa_2532004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Local Hyper-V PC and Anydesk - KSA | KSA"
+    "notes": ""
   },
   {
     "id": "network-linksys-130",
@@ -1578,9 +1576,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "110.110.110.8",
     "username": "admin",
-    "password": "Cis_Co_2532004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-KSA"
+    "notes": ""
   },
   {
     "id": "network-cisco-131",
@@ -1590,9 +1588,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "110.110.110.1-7",
     "username": "cisco",
-    "password": "Cis_Co_2532004",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Switch-KSA"
+    "notes": ""
   },
   {
     "id": "network-fingrprint-132",
@@ -1604,7 +1602,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "Ahmed Zaki",
-    "notes": "Finger Print -KSA | KSA"
+    "notes": ""
   },
   {
     "id": "network-draytek-ksa-133",
@@ -1614,9 +1612,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "10.10.25.1",
     "username": "admin",
-    "password": "Zrbg6ThDhCSuKPn / old: zV011|:|CRIe",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router | KSA"
+    "notes": ""
   },
   {
     "id": "network-draytek-لم-يتم-التاكيد-134",
@@ -1626,9 +1624,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "192.168.5.1",
     "username": "admin",
-    "password": "Natest2580",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Router | Kwait"
+    "notes": ""
   },
   {
     "id": "network-stc-fiber-router-135",
@@ -1638,9 +1636,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Network",
     "endpoint": "192.168.100.1",
     "username": "telecomadmin",
-    "password": "Admintelecom",
+    "password": "",
     "responsible": "Islam Mustafa / zaki",
-    "notes": "Router | KSA"
+    "notes": ""
   },
   {
     "id": "bridie-4g-megatrustgroup-136",
@@ -1650,9 +1648,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Bridie 4G",
     "endpoint": "",
     "username": "MegatrustGroup",
-    "password": "Zimos_191989",
-    "responsible": "Zimos_191989",
-    "notes": "C180 / Toyta Corolla"
+    "password": "",
+    "responsible": "",
+    "notes": ""
   },
   {
     "id": "bridie-4g-dr-islam-137",
@@ -1662,9 +1660,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Bridie 4G",
     "endpoint": "",
     "username": "Dr_islam",
-    "password": "megatrust2022",
-    "responsible": "megatrust2022",
-    "notes": "Not installed"
+    "password": "",
+    "responsible": "",
+    "notes": ""
   },
   {
     "id": "bridie-4g-toyota-corrola-id-138",
@@ -1698,9 +1696,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.20.231",
     "username": "admin",
-    "password": "Getway_31190",
+    "password": "",
     "responsible": "10.10.20.231",
-    "notes": "Egypt | Alex"
+    "notes": ""
   },
   {
     "id": "voip-gateway-sim-card-4-port-yestar-141",
@@ -1710,9 +1708,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.20.232",
     "username": "admin",
-    "password": "Getway_31190",
+    "password": "",
     "responsible": "10.10.20.232",
-    "notes": "Egypt | Alex"
+    "notes": ""
   },
   {
     "id": "voip-gateway-sim-card-16-port-goip-142",
@@ -1722,9 +1720,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.20.23",
     "username": "admin",
-    "password": "Getway_31190",
+    "password": "",
     "responsible": "10.10.20.23",
-    "notes": "Egypt | Alex"
+    "notes": ""
   },
   {
     "id": "voip-issabel-143",
@@ -1734,9 +1732,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.20.230 | 197.44.253.60",
     "username": "Admin | root pwrd",
-    "password": "Getway_31190 | Getway_31190",
+    "password": "",
     "responsible": "10.10.20.230 | 197.44.253.60",
-    "notes": "Egypt | Alex"
+    "notes": ""
   },
   {
     "id": "voip-gateway1-144",
@@ -1746,9 +1744,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.25.242",
     "username": "admin",
-    "password": "Gate_2532004",
+    "password": "",
     "responsible": "10.10.25.242",
-    "notes": "Gateway | KSA"
+    "notes": ""
   },
   {
     "id": "voip-gateway3-145",
@@ -1758,9 +1756,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.25.248",
     "username": "admin",
-    "password": "Gate_2532004",
+    "password": "",
     "responsible": "10.10.25.248",
-    "notes": "Gateway | KSA"
+    "notes": ""
   },
   {
     "id": "voip-gateway5-146",
@@ -1770,9 +1768,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.25.243",
     "username": "admin",
-    "password": "Gate_2532004",
+    "password": "",
     "responsible": "10.10.25.243",
-    "notes": "Gateway | KSA"
+    "notes": ""
   },
   {
     "id": "voip-gateway4-147",
@@ -1782,9 +1780,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "192.168.1.243",
     "username": "admin",
-    "password": "Gimos2932005",
+    "password": "",
     "responsible": "192.168.1.243",
-    "notes": "Gateway | KSA"
+    "notes": ""
   },
   {
     "id": "voip-windows-server-access-for-callcenter-crm-148",
@@ -1794,9 +1792,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.25.134",
     "username": "administrator / mte",
-    "password": "Voip@1190",
+    "password": "",
     "responsible": "10.10.25.134",
-    "notes": "Voip Server and CRM | KSA"
+    "notes": ""
   },
   {
     "id": "voip-teamviewer-to-server-149",
@@ -1808,7 +1806,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "Team-View 160913887",
-    "notes": "Voip Server and CRM | KSA"
+    "notes": ""
   },
   {
     "id": "voip-voip-150",
@@ -1818,9 +1816,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Voip",
     "endpoint": "10.10.25.254",
     "username": "admin",
-    "password": "JAN@49806",
+    "password": "",
     "responsible": "10.10.25.254",
-    "notes": "Voip Server and CRM | KSA"
+    "notes": ""
   },
   {
     "id": "voip-crm-151",
@@ -1832,7 +1830,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "admin",
     "password": "",
     "responsible": "192.168.1.220",
-    "notes": "Voip Server and CRM | KSA"
+    "notes": ""
   },
   {
     "id": "voip-megatrust-erp-server-152",
@@ -1844,7 +1842,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "admin",
     "password": "",
     "responsible": "192.168.1.25",
-    "notes": "Voip Server and CRM | KSA"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-stc-153",
@@ -1854,9 +1852,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "Natest",
-    "password": "Gnprbd61",
+    "password": "",
     "responsible": "Eyad",
-    "notes": "Telecommunication KSA | Authy 2723 KSA num"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-telecommunication-ksa-154",
@@ -1866,9 +1864,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "technology",
-    "password": "Tech@102030",
+    "password": "",
     "responsible": "",
-    "notes": "Telecommunication KSA | G-800"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-telecommunication-ksa-155",
@@ -1878,9 +1876,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "Natest1",
-    "password": "Natest2580",
+    "password": "",
     "responsible": "",
-    "notes": "Telecommunication KSA | Natest2580"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-lebara-156",
@@ -1890,9 +1888,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "M2Mbirdy",
-    "password": "Mega@2468",
+    "password": "",
     "responsible": "Mohamed",
-    "notes": "Telecommunication KSA | Mega@2468"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-telecommunication-ksa-157",
@@ -1902,9 +1900,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "gps",
-    "password": "Meg@Trust2024",
+    "password": "",
     "responsible": "",
-    "notes": "Telecommunication KSA | G-800 5252"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-gps-158",
@@ -1914,9 +1912,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "Mega trust",
-    "password": "UuAu3Jh%Tn",
+    "password": "",
     "responsible": "Engy",
-    "notes": "Telecommunication KSA | UuAu3Jh%Tn"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-telecommunication-ksa-159",
@@ -1926,9 +1924,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "gps@saratec.sa",
-    "password": "UuAu3Jh%Tn",
+    "password": "",
     "responsible": "Engy",
-    "notes": "Telecommunication KSA | UuAu3Jh%Tn"
+    "notes": ""
   },
   {
     "id": "stc-libra-gps-telecommunication-ksa-160",
@@ -1938,9 +1936,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "STC - Libra - GPS",
     "endpoint": "",
     "username": "procurement@megatrust.net",
-    "password": "Aa123456%",
+    "password": "",
     "responsible": "Engy",
-    "notes": "Telecommunication KSA | Aa123456%"
+    "notes": ""
   },
   {
     "id": "accounts-egypt-161",
@@ -1952,7 +1950,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Egypt"
+    "notes": ""
   },
   {
     "id": "accounts-photoshop-adobe-account-162",
@@ -1962,9 +1960,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "dr_islamns@appsanad.com",
-    "password": "st*g2Tz5VwaqZKb((",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account | Using for UIUX"
+    "notes": ""
   },
   {
     "id": "accounts-photoshop-adobe-account-163",
@@ -1974,9 +1972,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "pR*%xCxq%vzS3K&Q",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account | Using for UIUX"
+    "notes": ""
   },
   {
     "id": "accounts-photoshop-adobe-account-164",
@@ -1986,9 +1984,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "web@megatrust.net",
-    "password": "a3kn4iDtVKt6UHl",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account | a3kn4iDtVKt6UHl"
+    "notes": ""
   },
   {
     "id": "accounts-noip-165",
@@ -1998,9 +1996,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "megatrustgroup",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "accounts-shutterstock-166",
@@ -2010,9 +2008,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "cawntools50",
-    "password": "58~XBM5s}4I£",
+    "password": "",
     "responsible": "Graphics",
-    "notes": "Shutterstock& themeforest& browserstack | 58~XBM5s}4I£"
+    "notes": ""
   },
   {
     "id": "accounts-sanad-admin-portal-167",
@@ -2022,9 +2020,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Sanad@24689",
+    "password": "",
     "responsible": "Kareem/Noor",
-    "notes": "Sanad Portal | Sanad@24689"
+    "notes": ""
   },
   {
     "id": "accounts-hp-smart-168",
@@ -2034,9 +2032,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "It.egypt@megatrust.net",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "HP Printer account"
+    "notes": ""
   },
   {
     "id": "accounts-bitdefender-169",
@@ -2046,9 +2044,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "x3m$DBHtBv",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Bitdefender"
+    "notes": ""
   },
   {
     "id": "accounts-dr-private-authy-170",
@@ -2058,9 +2056,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "megatrust.tech@gmail.com",
     "username": "megatrust.tech@gmail.com",
-    "password": "qntgppq@H+*#8q)",
+    "password": "",
     "responsible": "megatrust.tech@gmail.com",
-    "notes": "Gethub | No Need to change"
+    "notes": ""
   },
   {
     "id": "accounts-elevenlabs-171",
@@ -2070,9 +2068,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "https://elevenlabs.io/",
     "username": "it.egypt@megatrust.net",
-    "password": "5w%Z6',6WZ<m",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "elevenlabs"
+    "notes": ""
   },
   {
     "id": "accounts-tamar-تمار-172",
@@ -2082,9 +2080,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "it.ksa@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "accounts-tamar-تمار-173",
@@ -2094,9 +2092,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "app@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "accounts-tamar-تمار-174",
@@ -2106,9 +2104,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "hr.ksa@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "accounts-https-appstoreconnect-apple-com-login-175",
@@ -2118,9 +2116,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "web@megatrust.net",
-    "password": "r&$gxvu#7L",
+    "password": "",
     "responsible": "",
-    "notes": "Developer account Apple / Google"
+    "notes": ""
   },
   {
     "id": "accounts-google-play-developer-176",
@@ -2130,9 +2128,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "web@megatrust.net",
-    "password": "Hbcc455@",
+    "password": "",
     "responsible": "",
-    "notes": "Developer account Apple / Google"
+    "notes": ""
   },
   {
     "id": "accounts-bandicam-recorder-app-177",
@@ -2142,9 +2140,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "Serial number: 20230207-PP8443DE-02B68AF3-1503",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "BandiCam / DR Islam"
+    "notes": ""
   },
   {
     "id": "accounts-sanad-and-taskedin-178",
@@ -2154,9 +2152,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "ceo@megatrust.net",
-    "password": "Rn+#aGkVq6q",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "WhySMS"
+    "notes": ""
   },
   {
     "id": "accounts-whysms-179",
@@ -2166,9 +2164,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "fMS)Ea{g&n2S",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "WhySMS"
+    "notes": ""
   },
   {
     "id": "accounts-wating-for-card-180",
@@ -2178,9 +2176,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "8Gv?!2~4oWl^",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Semrush"
+    "notes": ""
   },
   {
     "id": "accounts-wating-for-card-181",
@@ -2190,9 +2188,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "mmQNtsmb4LLHLaZ",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Semrush"
+    "notes": ""
   },
   {
     "id": "accounts-semrush-182",
@@ -2202,9 +2200,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "ship.smsaexpress.com",
     "username": "RX2018",
-    "password": "Smsa123456",
+    "password": "",
     "responsible": "A Zaki",
-    "notes": "Semrush | KSA"
+    "notes": ""
   },
   {
     "id": "accounts-https-console-cloud-google-com-welcome-new-project-tasked-in-live-183",
@@ -2214,9 +2212,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "developer@taskedin.net",
-    "password": "ITadmin@trust_1010",
+    "password": "",
     "responsible": "",
-    "notes": "Tasked In Google Cloud Console"
+    "notes": ""
   },
   {
     "id": "accounts-https-portal-oursms-com-auth-login-184",
@@ -2226,9 +2224,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Accounts",
     "endpoint": "",
     "username": "Mega_Trust",
-    "password": "QxsG^i8T",
+    "password": "",
     "responsible": "IT Department",
-    "notes": "OurSMS"
+    "notes": ""
   },
   {
     "id": "dr-finance-name-com-invoices-monthly-185",
@@ -2240,7 +2238,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "DR",
     "password": "",
     "responsible": "DR laptop",
-    "notes": "Dr | Authy DR S23"
+    "notes": ""
   },
   {
     "id": "dr-finance-app-store-owner-account-186",
@@ -2252,7 +2250,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "melsya.ksa@gmail.com",
     "password": "",
     "responsible": "DR laptop",
-    "notes": "Dr | Code DR SMS"
+    "notes": ""
   },
   {
     "id": "dr-finance-play-store-owner-account-187",
@@ -2264,7 +2262,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "melsya.ksa@gmail.com",
     "password": "",
     "responsible": "DR laptop",
-    "notes": "Dr | Authy DR S23"
+    "notes": ""
   },
   {
     "id": "dr-finance-github-backup-weekly-188",
@@ -2274,9 +2272,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "IT",
     "username": "megatrust-tech",
-    "password": "qntgppq@H+*#8q)",
+    "password": "",
     "responsible": "IT",
-    "notes": "Dr | Authy DR S23"
+    "notes": ""
   },
   {
     "id": "dr-finance-stripe-189",
@@ -2286,9 +2284,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "Finance",
     "username": "ceo@megatrust.net",
-    "password": "Stripe",
+    "password": "",
     "responsible": "",
-    "notes": "Dr | ceo@megatrust.net"
+    "notes": ""
   },
   {
     "id": "dr-finance-tabby-190",
@@ -2298,9 +2296,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "Finance",
     "username": "megatrust850@gmail.com",
-    "password": "Tabby",
+    "password": "",
     "responsible": "",
-    "notes": "Dr | megatrust850@gmail.com"
+    "notes": ""
   },
   {
     "id": "dr-finance-birdie-191",
@@ -2310,9 +2308,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "name.com",
     "username": "https://app.titan.email/mail/",
-    "password": "Birdie",
+    "password": "",
     "responsible": "https://app.titan.email/mail/",
-    "notes": "Name.com emails | info@birdieksa.com"
+    "notes": ""
   },
   {
     "id": "dr-finance-melsya-192",
@@ -2322,9 +2320,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "name.com",
     "username": "https://app.titan.email/mail/",
-    "password": "Melsya",
+    "password": "",
     "responsible": "https://app.titan.email/mail/",
-    "notes": "Name.com emails | info@melsyasa.com"
+    "notes": ""
   },
   {
     "id": "dr-finance-mismon-193",
@@ -2334,9 +2332,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "name.com",
     "username": "https://app.titan.email/mail/",
-    "password": "Mismon",
+    "password": "",
     "responsible": "https://app.titan.email/mail/",
-    "notes": "Name.com emails | info@mismonsa.com"
+    "notes": ""
   },
   {
     "id": "dr-finance-megaerp-194",
@@ -2346,9 +2344,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "DR-Finance",
     "endpoint": "cloudflare",
     "username": "https://megatrust.co:2096/",
-    "password": "MegaERP",
+    "password": "",
     "responsible": "https://megatrust.co:2096/",
-    "notes": "Name.com emails | info@megaerp.net"
+    "notes": ""
   },
   {
     "id": "all-accounts-egypt-195",
@@ -2360,7 +2358,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Egypt"
+    "notes": ""
   },
   {
     "id": "all-accounts-xd-adobe-account-196",
@@ -2370,9 +2368,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "dr_islamns@hotmail.com",
-    "password": "kjGNNXUhdd5sKWn",
+    "password": "",
     "responsible": "Ahmed Morsy Donia UIUX",
-    "notes": "Adobe account | Using for UIUX"
+    "notes": ""
   },
   {
     "id": "all-accounts-zeplin-account-197",
@@ -2382,9 +2380,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "megatrustgroup@gmail.com",
-    "password": "megatrustgroup@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "all-accounts-photoshop-adobe-account-198",
@@ -2394,9 +2392,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "dr_islamns@appsanad.com",
-    "password": "78!Ei@Ey@92!",
+    "password": "",
     "responsible": "Ahmed Morsy Donia UIUX",
-    "notes": "Adobe account | Using for UIUX"
+    "notes": ""
   },
   {
     "id": "all-accounts-photoshop-adobe-account-199",
@@ -2406,9 +2404,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "it.egypt@megatrust.net",
-    "password": "Ui78L3!!bfvW",
+    "password": "",
     "responsible": "Ahmed Morsy Donia UIUX",
-    "notes": "Adobe account | Using for UIUX"
+    "notes": ""
   },
   {
     "id": "all-accounts-photoshop-adobe-account-200",
@@ -2418,9 +2416,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "web@megatrust.net",
-    "password": "a3kn4iDtVKt6UHl",
+    "password": "",
     "responsible": "",
-    "notes": "Adobe account | a3kn4iDtVKt6UHl"
+    "notes": ""
   },
   {
     "id": "all-accounts-adobe-account-201",
@@ -2432,7 +2430,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "all-accounts-noip-202",
@@ -2442,9 +2440,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "megatrustgroup",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "all-accounts-zoom-mai-salah-203",
@@ -2454,9 +2452,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "it.egypt@megatrust.net",
-    "password": "Sz593${Sq+5d",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "all-accounts-zoom-204",
@@ -2466,9 +2464,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Offline",
     "username": "ceo@megatrust.net",
-    "password": "m08R4%*B32yC",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Adobe account"
+    "notes": ""
   },
   {
     "id": "all-accounts-jumia-205",
@@ -2478,9 +2476,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "\"-72iE1:+7{?v",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Souq and Jumia Account | \"-72iE1:+7{?v"
+    "notes": ""
   },
   {
     "id": "all-accounts-worldposta-admin-206",
@@ -2490,9 +2488,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "Megatrust.net",
-    "password": "84*e|rL4r8!7",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "World Posta Mail tools Admin | 84*e|rL4r8!7"
+    "notes": ""
   },
   {
     "id": "all-accounts-shutterstock-207",
@@ -2502,9 +2500,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "cawntools50",
-    "password": "58~XBM5s}4I£",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Shutterstock& themeforest& browserstack | 58~XBM5s}4I£"
+    "notes": ""
   },
   {
     "id": "all-accounts-themeforest-208",
@@ -2514,9 +2512,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "megatrustegypt",
-    "password": "A3?1y7;n£$cN",
+    "password": "",
     "responsible": "Esraa Emara",
-    "notes": "Shutterstock& themeforest& browserstack | A3?1y7;n£$cN"
+    "notes": ""
   },
   {
     "id": "all-accounts-browserstack-209",
@@ -2526,9 +2524,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "3Xm6K*b0pK|J",
+    "password": "",
     "responsible": "Software",
-    "notes": "Shutterstock& themeforest& browserstack | 3Xm6K*b0pK|J"
+    "notes": ""
   },
   {
     "id": "all-accounts-behance-210",
@@ -2538,9 +2536,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "comegancy@gmail.com",
-    "password": "2g8O3@8MvDtO / Megatrust@2021",
+    "password": "",
     "responsible": "Hesham",
-    "notes": "Shutterstock& themeforest& browserstack | 2g8O3@8MvDtO / Megatrust@2021"
+    "notes": ""
   },
   {
     "id": "all-accounts-hp-smart-211",
@@ -2550,9 +2548,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "It.egypt@megatrust.net",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "HP Printer account"
+    "notes": ""
   },
   {
     "id": "all-accounts-draytek-my-vigor-212",
@@ -2562,9 +2560,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://myvigor.draytek.com/products",
     "username": "It_megatrust",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "My Vigor"
+    "notes": ""
   },
   {
     "id": "all-accounts-dwservice-anydisk-instade-213",
@@ -2574,9 +2572,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://www.dwservice.net",
     "username": "It.egypt@megatrust.net",
-    "password": "5w7$7GW@uG!&",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Dwservice"
+    "notes": ""
   },
   {
     "id": "all-accounts-team-view-account-214",
@@ -2586,9 +2584,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Zimos_2832004 - authi app",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Team View Account | Team View Cairo"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-ap-www-namecheap-com-215",
@@ -2598,9 +2596,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "iprotection",
-    "password": "eQw@%vMLr6dQYp",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Name Cheab | changed by smair Ahmed"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-portal-infobip-com-homepage-216",
@@ -2610,9 +2608,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "Megatrust",
-    "password": "6djA607f/+2U",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Infobip"
+    "notes": ""
   },
   {
     "id": "all-accounts-dr-private-authy-217",
@@ -2622,9 +2620,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "megatrust.tech@gmail.com",
     "username": "megatrust.tech@gmail.com",
-    "password": "kFN)6,)58a]?",
+    "password": "",
     "responsible": "megatrust.tech@gmail.com",
-    "notes": "Gethub | No Need to change"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-host35-registrar-servers-com-2087-218",
@@ -2634,9 +2632,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "sdsavqgn",
-    "password": "a8anS**$K3N4!W",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "WHM | سيتم النقل من خلال سمير احمد"
+    "notes": ""
   },
   {
     "id": "all-accounts-go-dady-account-219",
@@ -2646,9 +2644,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "tuCv4T-8LcJ4WwB",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "GoDaya Account | تم ايقاف الاستخدام"
+    "notes": ""
   },
   {
     "id": "all-accounts-tplink-account-220",
@@ -2658,9 +2656,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "TPLink"
+    "notes": ""
   },
   {
     "id": "all-accounts-tplink-account-221",
@@ -2670,9 +2668,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "Megatrust2022",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Steam For VR"
+    "notes": ""
   },
   {
     "id": "all-accounts-amazon-aws-222",
@@ -2682,9 +2680,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://signin.aws.amazon.com",
     "username": "it.egypt@megatrust.net",
-    "password": "1Vh6^MHs|=b5",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "AMAZON AWS"
+    "notes": ""
   },
   {
     "id": "all-accounts-icloud-account-usama-223",
@@ -2694,9 +2692,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "t5O4!7BHNjdW",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Icloud"
+    "notes": ""
   },
   {
     "id": "all-accounts-i-drive-224",
@@ -2706,9 +2704,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://www.idrive.com/idrive/sync",
     "username": "it.egypt@megatrust.net",
-    "password": "9Ag08L&}AL+h",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "I Drive"
+    "notes": ""
   },
   {
     "id": "all-accounts-nitorflare-225",
@@ -2718,9 +2716,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://nitroflare.com/",
     "username": "it.egypt@megatrust.net",
-    "password": "P52rJm8[^1;5",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Nitorflare"
+    "notes": ""
   },
   {
     "id": "all-accounts-amazon-226",
@@ -2730,9 +2728,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://sellercentral.amazon.sa/ap/signin?openid.pape.max_auth_age=0&openid.return_to=https%3A%2F%2Fsellercentral.amazon.sa%2Fhome&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=sc_sa_amazon_v2&openid.mode=checkid_setup&language=ar_AE&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&pageId=sc_sa_amazon_v2&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0&ssoResponse=eyJ6aXAiOiJERUYiLCJlbmMiOiJBMjU2R0NNIiwiYWxnIjoiQTI1NktXIn0.ix0NX826-ph5yvgOmUpUHobMHr6yzGWa1tMhKwyqT1mFhduSYOP5_g.txJTFKdgYogxzNIu.JNFZJri0uXtqNe5HnBRDuT5oG5S0JTfhRAL0X7ApZMhCXsYxwsVjKpHyDUbpF76ASZTf9Vqg2XJduHhdb_yapRR3dMy-Zm7ldeI1GPllPIOdYJw_BN0jT5OUx-p9bw3ZAmRsDQtwfOe0hIKyFWtKLjtfFrdLaFzrrzWW1OXKaeE6x5mCsACn",
     "username": "it.egypt@megatrust.net",
-    "password": "Ef40`]6nY/cF",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Amazon"
+    "notes": ""
   },
   {
     "id": "all-accounts-noon-227",
@@ -2742,9 +2740,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Noon.com",
     "username": "mismonsaa@gmail.com",
-    "password": "!JqUZ%M&Sm2T",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Noon"
+    "notes": ""
   },
   {
     "id": "all-accounts-notion-228",
@@ -2754,9 +2752,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://www.notion.so/login",
     "username": "it.egypt@megatrust.net",
-    "password": "x7X7r4\\lSj[S",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "notion"
+    "notes": ""
   },
   {
     "id": "all-accounts-elevenlabs-229",
@@ -2766,9 +2764,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://elevenlabs.io/",
     "username": "it.egypt@megatrust.net",
-    "password": "5w%Z6',6WZ<m",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "elevenlabs"
+    "notes": ""
   },
   {
     "id": "all-accounts-www-truity-230",
@@ -2778,9 +2776,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://www.truity.com/",
     "username": "it.egypt@megatrust.net",
-    "password": "67^9Xxr)O,<*",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "www.truity"
+    "notes": ""
   },
   {
     "id": "all-accounts-rankmath-231",
@@ -2790,9 +2788,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://rankmath.com",
     "username": "mega trust",
-    "password": "mP869;a.%%-4",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "rankmath"
+    "notes": ""
   },
   {
     "id": "all-accounts-bitdefender-232",
@@ -2802,9 +2800,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "App",
     "username": "dr_islamns@hotmail.com",
-    "password": "x3m$DBHtBv",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "Bitdefender"
+    "notes": ""
   },
   {
     "id": "all-accounts-2fa-01063332935-233",
@@ -2814,9 +2812,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://iam.cloud.unifonic.com/auth/realms/unifonic-cloud/protocol/openid-connect/auth?state=784292f296647fa2b99537a24cc7cd95&scope=profile%20email%20openid&response_type=code&approval_prompt=auto&redirect_uri=https://cloud.unifonic.com/keycloak-login&client_id=unifonic-cloud&expiresAfter=1709193701",
     "username": "it.egypt@megatrust.net",
-    "password": "Ji66@E69Y]C.",
+    "password": "",
     "responsible": "islam Mostafa",
-    "notes": "unifonic"
+    "notes": ""
   },
   {
     "id": "all-accounts-glassdoor-234",
@@ -2826,9 +2824,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://www.glassdoor.com/Community/index.htm",
     "username": "it.egypt@megatrust.net",
-    "password": "C0&1)8£@V\"yw",
+    "password": "",
     "responsible": "",
-    "notes": "glassdoor"
+    "notes": ""
   },
   {
     "id": "all-accounts-metricoخم-235",
@@ -2838,9 +2836,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://app.metricool.com",
     "username": "it.egypt@megatrust.net",
-    "password": "iC|y;226lGp?",
+    "password": "",
     "responsible": "",
-    "notes": "metricoخم"
+    "notes": ""
   },
   {
     "id": "all-accounts-tamar-تمار-236",
@@ -2850,9 +2848,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "it.ksa@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "all-accounts-tamar-تمار-237",
@@ -2862,9 +2860,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "app@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "all-accounts-tamar-تمار-238",
@@ -2874,9 +2872,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://tamara.co/ar-SA",
     "username": "hr.ksa@megatrust.net",
-    "password": "Aa@123456",
+    "password": "",
     "responsible": "islam Mustafa",
-    "notes": "Tamar / تمار"
+    "notes": ""
   },
   {
     "id": "all-accounts-iam-cloud-239",
@@ -2886,9 +2884,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "megatrust2500@gmail.com",
     "username": "Islam.youssef2500",
-    "password": "Z6@(LAa!9hEcLvU(",
+    "password": "",
     "responsible": "27810310200615",
-    "notes": "iam cloud | Z6@(LAa!9hEcLvU("
+    "notes": ""
   },
   {
     "id": "all-accounts-google-authy-dr-islam-240",
@@ -2898,9 +2896,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "megatrust2501@gmail.com",
     "username": "nesreen.ramadan2501",
-    "password": "2tqjK$@m%%Q(Sm7L",
+    "password": "",
     "responsible": "27809241800941",
-    "notes": "iam cloud | 2tqjK$@m%%Q(Sm7L"
+    "notes": ""
   },
   {
     "id": "all-accounts-google-authy-dr-islam-241",
@@ -2910,9 +2908,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "megatrust2502@gmail.com",
     "username": "amany.fawzy1052",
-    "password": "3Lr3xI#VpX*NZvvg",
+    "password": "",
     "responsible": "29410150203921",
-    "notes": "iam cloud | 3Lr3xI#VpX*NZvvg"
+    "notes": ""
   },
   {
     "id": "all-accounts-google-authy-dr-islam-242",
@@ -2922,9 +2920,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "megatrust2503@gmail.com",
     "username": "shahd.islam2503",
-    "password": "v&^vL4uIB$^!CGdr",
+    "password": "",
     "responsible": "30307070202541",
-    "notes": "iam cloud | v&^vL4uIB$^!CGdr"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-app-rocketsend-io-dashboard-html-243",
@@ -2934,9 +2932,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "drislamns@hotmail.com",
-    "password": "SqjTQ#gYUx",
+    "password": "",
     "responsible": "",
-    "notes": "app.rocket / Esraa mohamed"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-app-sendgrid-com-244",
@@ -2946,9 +2944,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "info@taskedin.net",
-    "password": "kYyx3A$hRITZ8T*f",
+    "password": "",
     "responsible": "",
-    "notes": "sendgrid"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-app-sendgrid-com-245",
@@ -2958,9 +2956,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "cto@taskedin.net",
-    "password": "kYyx3A$hRITZ8T*f",
+    "password": "",
     "responsible": "",
-    "notes": "sendgrid"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-appstoreconnect-apple-com-login-246",
@@ -2970,9 +2968,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "web@megatrust.net",
-    "password": "r&$gxvu#7L",
+    "password": "",
     "responsible": "",
-    "notes": "Developer account Apple / Google"
+    "notes": ""
   },
   {
     "id": "all-accounts-developer-account-apple-google-247",
@@ -2984,7 +2982,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "web@megatrust.net",
     "password": "",
     "responsible": "",
-    "notes": "Developer account Apple / Google"
+    "notes": ""
   },
   {
     "id": "all-accounts-http-sectionwp-com-248",
@@ -2994,9 +2992,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Ml32#46C]#v}",
+    "password": "",
     "responsible": "",
-    "notes": "Sectionwp / Motaz"
+    "notes": ""
   },
   {
     "id": "all-accounts-bandicam-recorder-app-249",
@@ -3006,9 +3004,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "Serial number: 20230207-PP8443DE-02B68AF3-1503",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "BandiCam / DR Islam"
+    "notes": ""
   },
   {
     "id": "all-accounts-dr-number-2factor-notsupported-250",
@@ -3018,9 +3016,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Et00dj]y6}2n",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "pipiads / Usama"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-appradar-com-251",
@@ -3030,9 +3028,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "VGwR7Ezt9VwUwL8",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "appradar / Motaz"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-calendly-com-252",
@@ -3042,9 +3040,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "NF>288ewE`|5",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "calendly / Motaz"
+    "notes": ""
   },
   {
     "id": "all-accounts-https-insights-hotjar-com-253",
@@ -3053,10 +3051,10 @@ export const itAccessEntries: ITAccessEntry[] = [
     "region": "Global",
     "sourceSheet": "All Accounts",
     "endpoint": "",
-    "username": "8Bv1o]_8C8m+",
-    "password": "8Bv1o]_8C8m+",
+    "username": "",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "hotjar / Motaz"
+    "notes": ""
   },
   {
     "id": "all-accounts-sendpulse-com-254",
@@ -3066,9 +3064,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "p2Sp91@d:-6\\",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "sendpulse / Motaz"
+    "notes": ""
   },
   {
     "id": "all-accounts-user-id-verification-not-supported-2fa-255",
@@ -3078,9 +3076,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "user id Verification - Not supported 2fa",
     "username": "user id Verification - Not supported 2fa",
-    "password": "user id Verification - Not supported 2fa",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "accounts.hsoub.com / Usama Team"
+    "notes": ""
   },
   {
     "id": "all-accounts-accounts-hsoub-com-usama-team-256",
@@ -3090,9 +3088,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Cvs4edvZZzi4Vs7",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "accounts.hsoub.com / Usama Team"
+    "notes": ""
   },
   {
     "id": "all-accounts-wait-for-servay-257",
@@ -3102,9 +3100,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "wait For servay",
     "username": "wait For servay",
-    "password": "wait For servay",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "spiceworks"
+    "notes": ""
   },
   {
     "id": "all-accounts-sanad-and-taskedin-258",
@@ -3114,9 +3112,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Sanad and Taskedin",
     "username": "Sanad and Taskedin",
-    "password": "Sanad and Taskedin",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "WhySMS"
+    "notes": ""
   },
   {
     "id": "all-accounts-whysms-259",
@@ -3126,9 +3124,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "HxY&u#D9",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "WhySMS"
+    "notes": ""
   },
   {
     "id": "all-accounts-wating-for-card-260",
@@ -3138,9 +3136,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Wating For Card",
     "username": "Wating For Card",
-    "password": "Wating For Card",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "Semrush"
+    "notes": ""
   },
   {
     "id": "all-accounts-not-supported-261",
@@ -3150,9 +3148,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Not Supported",
     "username": "Not Supported",
-    "password": "Not Supported",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "axcrypt.net"
+    "notes": ""
   },
   {
     "id": "all-accounts-not-supported-no-result-from-comunty-262",
@@ -3162,21 +3160,21 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "Not supported - no result from comunty",
     "username": "Not supported - no result from comunty",
-    "password": "Not supported - no result from comunty",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "SSL For Free"
+    "notes": ""
   },
   {
     "id": "all-accounts-p-w0rd-263",
-    "title": "P@$$w0rd",
+    "title": "",
     "category": "Egypt Operations",
     "region": "Global",
     "sourceSheet": "All Accounts",
-    "endpoint": "P@$$w0rd",
-    "username": "P@$$w0rd",
-    "password": "P@$$w0rd",
+    "endpoint": "",
+    "username": "",
+    "password": "",
     "responsible": "Islam Mustafa",
-    "notes": "QR Code Generator Pro"
+    "notes": ""
   },
   {
     "id": "all-accounts-2fa-it-egypt-264",
@@ -3186,9 +3184,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "2fa it.egypt",
     "username": "2fa it.egypt",
-    "password": "2fa it.egypt",
+    "password": "",
     "responsible": "Ahmed Morsy / Awad",
-    "notes": "Medjourny / Discord Graphic - abdelrahaman"
+    "notes": ""
   },
   {
     "id": "all-accounts-atlasian-jirra-265",
@@ -3198,9 +3196,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "megatrust.tech@gmail.com",
-    "password": "(g)L^)CkMrCieR#t!Q2HGz)8",
+    "password": "",
     "responsible": "Ahmed Morsy / Awad",
-    "notes": "atlasian / jirra"
+    "notes": ""
   },
   {
     "id": "all-accounts-office365-it-266",
@@ -3210,9 +3208,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "=~Y6mn+X4Qh?_'J",
+    "password": "",
     "responsible": "Ahmed Morsy / Awad",
-    "notes": "office365 / IT"
+    "notes": ""
   },
   {
     "id": "all-accounts-digitalocean-com-it-267",
@@ -3222,9 +3220,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "digitalocean.com / IT",
     "username": "digitalocean.com / IT",
-    "password": "digitalocean.com / IT",
+    "password": "",
     "responsible": "",
-    "notes": "office365 / IT"
+    "notes": ""
   },
   {
     "id": "all-accounts-office365-it-268",
@@ -3234,9 +3232,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "9^8mVbg4%xRq",
+    "password": "",
     "responsible": "Ahmed Morsy / Awad",
-    "notes": "office365 / IT"
+    "notes": ""
   },
   {
     "id": "all-accounts-restram-esraa-emeara-269",
@@ -3246,9 +3244,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "https://network.unifi.ui.com/",
     "username": "It.egypt@megatrust.net",
-    "password": "Unifi_2632008",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "restram / esraa emeara | EGYPT | & | KSA"
+    "notes": ""
   },
   {
     "id": "all-accounts-restram-esraa-emeara-270",
@@ -3258,9 +3256,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "192.168.1.53",
     "username": "admin",
-    "password": "ZTe_7410",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "restram / esraa emeara | KSA"
+    "notes": ""
   },
   {
     "id": "all-accounts-restram-esraa-emeara-271",
@@ -3270,9 +3268,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "All Accounts",
     "endpoint": "ship.smsaexpress.com",
     "username": "RX2018",
-    "password": "Smsa123456",
+    "password": "",
     "responsible": "A Zaki",
-    "notes": "restram / esraa emeara | KSA"
+    "notes": ""
   },
   {
     "id": "cams-egypt-272",
@@ -3282,9 +3280,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "",
     "username": "moez",
-    "password": "SH3tt<=?",
+    "password": "",
     "responsible": "Ahmed awad",
-    "notes": "Egypt | Local Account No playback"
+    "notes": ""
   },
   {
     "id": "cams-egypt-273",
@@ -3294,9 +3292,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "",
     "username": "heba",
-    "password": "x-8qQA9)",
+    "password": "",
     "responsible": "Ahmed awad",
-    "notes": "Egypt | Local Account No playback"
+    "notes": ""
   },
   {
     "id": "cams-it-egypt-megatrust-net-274",
@@ -3306,9 +3304,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "د / اسلام سعيد نصر الله | احمد محمد السعيد مرسي | أحمد ابراهيم اسماعيل عوض",
     "username": "د / اسلام سعيد نصر الله | احمد محمد السعيد مرسي | أحمد ابراهيم اسماعيل عوض",
-    "password": "Camera_191989",
+    "password": "",
     "responsible": "MEGATRUST-Egypt | Cairo | SIDI-BESHR | DR-Farm01 - Caravan | Mazraa gate | MEGATRUST-KSA",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-ticket-megatrust-net-275",
@@ -3318,9 +3316,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "الحج/ سعيد نصر الله",
     "username": "الحج/ سعيد نصر الله",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "SIDI-BESHR",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-admin-megatrust-net-276",
@@ -3330,9 +3328,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "نهى مختار محمد",
     "username": "نهى مختار محمد",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "DR-Farm01 - Alex",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-tech-support-megatrust-net-277",
@@ -3342,9 +3340,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "احمد عبد الوهاب",
     "username": "احمد عبد الوهاب",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "Mazraa gate-DR-Farm01",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-sophoscairo-megatrust-net-278",
@@ -3354,9 +3352,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "عمرو ممدوح - هبه المدنى",
     "username": "عمرو ممدوح - هبه المدنى",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "MEGATRUST-Egypt",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-gr-it-manager-megatrust-net-279",
@@ -3366,9 +3364,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "معز الدين البقشيشى",
     "username": "معز الدين البقشيشى",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "Cairo",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-network-admin-megatrust-net-megatrustksa-280",
@@ -3378,9 +3376,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "د / نسرين الديب",
     "username": "د / نسرين الديب",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "MEGATRUST-KSA",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-mahmoud-e-megatrust-net-281",
@@ -3390,9 +3388,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "د / اسلام",
     "username": "د / اسلام",
-    "password": "Camera_191989",
+    "password": "",
     "responsible": "MEGATRUST-KSA-MEGATRUST-Egypt",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-app-megatrust-net-282",
@@ -3402,9 +3400,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "محمود على",
     "username": "محمود على",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "Cairo",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-gr-finance-manager-megatrust-net-283",
@@ -3414,9 +3412,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "محمد مصطفى",
     "username": "محمد مصطفى",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "KSA - Egypt Finance",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-it-ksa-megatrust-net-284",
@@ -3426,9 +3424,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "احمد ذكى",
     "username": "احمد ذكى",
-    "password": "y6_TvT/2",
+    "password": "",
     "responsible": "MEGATRUST-KSA",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "cams-commercial-lead-megatrust-net-285",
@@ -3438,9 +3436,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cams",
     "endpoint": "اسراء محمد عماره",
     "username": "اسراء محمد عماره",
-    "password": "Hik_31190",
+    "password": "",
     "responsible": "MEGATRUST-KSA",
-    "notes": "Hik-Connect - Data Sheet"
+    "notes": ""
   },
   {
     "id": "access-control-user-name-286",
@@ -3452,7 +3450,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "Access Type",
-    "notes": "Statuse"
+    "notes": ""
   },
   {
     "id": "access-control-dr-amir-ramadan-287",
@@ -3462,9 +3460,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "User",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Disable"
+    "notes": ""
   },
   {
     "id": "access-control-user-name-288",
@@ -3474,9 +3472,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Privilege",
     "username": "Privilege",
-    "password": "Access Type",
+    "password": "",
     "responsible": "Access Type",
-    "notes": "Statuse"
+    "notes": ""
   },
   {
     "id": "access-control-dr-islam-289",
@@ -3486,9 +3484,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "Admin",
-    "password": "Finger & Card ID 0005418262",
+    "password": "",
     "responsible": "Finger & Card ID 0005418262",
-    "notes": "Enable"
+    "notes": ""
   },
   {
     "id": "access-control-rania-essam-290",
@@ -3498,9 +3496,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Enable"
+    "notes": ""
   },
   {
     "id": "access-control-mohamed-morsy-291",
@@ -3510,9 +3508,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ayman-madany-292",
@@ -3522,9 +3520,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Enable"
+    "notes": ""
   },
   {
     "id": "access-control-it-egypt-megatrust-net-293",
@@ -3532,11 +3530,11 @@ export const itAccessEntries: ITAccessEntry[] = [
     "category": "Local Infrastructure",
     "region": "Egypt",
     "sourceSheet": "Access Control",
-    "endpoint": "Zimos_191989",
+    "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "",
-    "notes": "Vanbar Video Door Bill v7"
+    "notes": ""
   },
   {
     "id": "access-control-back-door-294",
@@ -3548,7 +3546,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "Back Door",
     "password": "",
     "responsible": "",
-    "notes": "Vanbar Video Door Bill v7"
+    "notes": ""
   },
   {
     "id": "access-control-user-name-295",
@@ -3558,9 +3556,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Privilege",
     "username": "User Name",
-    "password": "Privilege",
+    "password": "",
     "responsible": "Access Type",
-    "notes": "Vanbar Video Door Bill v7 | Statuse"
+    "notes": ""
   },
   {
     "id": "access-control-dr-islam-296",
@@ -3570,9 +3568,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "Dr-Islam",
-    "password": "Admin",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ahmed-morsy-297",
@@ -3582,9 +3580,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "Ahmed Morsy",
-    "password": "Admin",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-islam-mustafa-298",
@@ -3594,9 +3592,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "Islam Mustafa",
-    "password": "Admin",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ahmed-awad-299",
@@ -3606,9 +3604,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "Ahmed Awad",
-    "password": "Admin",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-huda-mahmoud-300",
@@ -3618,9 +3616,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Huda mahmoud",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-enas-alaa-301",
@@ -3630,9 +3628,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Enas Alaa",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-sara-ibrahim-302",
@@ -3642,9 +3640,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Sara ibrahim",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-mairiam-araby-303",
@@ -3654,9 +3652,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Mairiam Araby",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-omar-ebraa-hassan-304",
@@ -3666,9 +3664,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Omar Ebraa Hassan",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ahmed-ehab-305",
@@ -3678,9 +3676,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "Ahmed Ehab",
-    "password": "User",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Vanbar Video Door Bill v7 | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ahmed-morsy-306",
@@ -3690,9 +3688,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-islam-mostafa-307",
@@ -3702,9 +3700,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "Admin",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-mairiam-fathy-308",
@@ -3714,9 +3712,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-ahmed-ehab-309",
@@ -3726,9 +3724,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-omnia-zain-310",
@@ -3738,9 +3736,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-omar-el-abraa-hassan-311",
@@ -3750,9 +3748,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-mostafa-bakr-312",
@@ -3762,9 +3760,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "access-control-engy-adel-313",
@@ -3774,9 +3772,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Access Control",
     "endpoint": "User",
     "username": "",
-    "password": "Finger",
+    "password": "",
     "responsible": "Finger",
-    "notes": "Sanad Door | Enable"
+    "notes": ""
   },
   {
     "id": "cloud-old-site-admin-314",
@@ -3786,9 +3784,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "Fashion-admin",
-    "password": "X5UnFEP8qTPgnJJ",
+    "password": "",
     "responsible": "israa Emara | Ahmed Morsy",
-    "notes": "Sites Admin(marketing) | Access with israa emara"
+    "notes": ""
   },
   {
     "id": "cloud-old-site-admin-315",
@@ -3798,9 +3796,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "Admin",
-    "password": "Admin",
+    "password": "",
     "responsible": "israa Emara",
-    "notes": "Sites Admin(marketing) | Access with israa emara"
+    "notes": ""
   },
   {
     "id": "cloud-old-site-admin-316",
@@ -3810,9 +3808,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "admin3 | melsya.sa",
-    "password": "admin3 | melsya.sa",
+    "password": "",
     "responsible": "israa Emara",
-    "notes": "Sites Admin(marketing) | Access with israa emara"
+    "notes": ""
   },
   {
     "id": "cloud-old-site-admin-317",
@@ -3822,9 +3820,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "admin@admin.com",
-    "password": "admin@admin",
+    "password": "",
     "responsible": "israa Emara | Ahmed Morsy",
-    "notes": "Sites Admin(marketing) | Access with israa emara"
+    "notes": ""
   },
   {
     "id": "cloud-old-site-admin-318",
@@ -3834,9 +3832,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "http://restart.com.sa/index.php/admin",
-    "password": "admin@admin",
+    "password": "",
     "responsible": "israa Emara | Ahmed Morsy",
-    "notes": "Sites Admin(marketing) | Access with israa emara"
+    "notes": ""
   },
   {
     "id": "cloud-old-saudi-nic-319",
@@ -3846,9 +3844,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "saratec",
-    "password": "Sara2020",
+    "password": "",
     "responsible": "IT.egypt . Ksa",
-    "notes": "Domains and hosting | Sara2020"
+    "notes": ""
   },
   {
     "id": "cloud-old-godaddy-320",
@@ -3858,9 +3856,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "#megatrust#",
-    "password": "g4jRWzHbUeX3iTS",
+    "password": "",
     "responsible": "ahmed morsy",
-    "notes": "Domains and hosting | g4jRWzHbUeX3iTS"
+    "notes": ""
   },
   {
     "id": "cloud-old-ovh-321",
@@ -3870,9 +3868,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "BK7tZ3HNRPkdsci",
+    "password": "",
     "responsible": "ahmed morsy",
-    "notes": "Domains and hosting | BK7tZ3HNRPkdsci"
+    "notes": ""
   },
   {
     "id": "cloud-old-vultr-322",
@@ -3882,9 +3880,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "252PfGSeRgJqLJw",
+    "password": "",
     "responsible": "ahmed morsy",
-    "notes": "Domains and hosting | 252PfGSeRgJqLJw"
+    "notes": ""
   },
   {
     "id": "cloud-old-free-ssl-323",
@@ -3894,9 +3892,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "It.egypt@megatrust.net",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "ZeroSSL | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "cloud-old-zerossl-324",
@@ -3906,9 +3904,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "mahmoud.e@megatrust.net",
-    "password": "Zimos_2832004",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "ZeroSSL | Zimos_2832004"
+    "notes": ""
   },
   {
     "id": "cloud-old-zerossl-325",
@@ -3918,9 +3916,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "ticket@megatrust.net",
-    "password": "Zimos_2832204",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "ZeroSSL | Zimos_2832204"
+    "notes": ""
   },
   {
     "id": "cloud-old-zerossl-326",
@@ -3930,9 +3928,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "Tech.support@megatrust.net",
-    "password": "Zimos_2832204",
+    "password": "",
     "responsible": "Ahmed Morsy",
-    "notes": "ZeroSSL | Zimos_2832204"
+    "notes": ""
   },
   {
     "id": "cloud-old-cloud-fliar-327",
@@ -3942,9 +3940,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "dr_islamns@hotmail.com",
-    "password": "Ba@yZDhHGsFFCeHV9",
+    "password": "",
     "responsible": "Morsy / Awad",
-    "notes": "Cloud Fliar | Ba@yZDhHGsFFCeHV9"
+    "notes": ""
   },
   {
     "id": "cloud-old-whm-328",
@@ -3954,9 +3952,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "sdsavqgn",
-    "password": "9JzgHmour9yd",
+    "password": "",
     "responsible": "Morsy / Awad",
-    "notes": "WHM | authinticator app woth Amr Sobhy"
+    "notes": ""
   },
   {
     "id": "cloud-old-short-io-329",
@@ -3966,9 +3964,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "W$x1D884Axfm",
+    "password": "",
     "responsible": "Morsy / Awad",
-    "notes": "short.io | Markting ksa usama Host"
+    "notes": ""
   },
   {
     "id": "cloud-old-https-cutt-ly-login-330",
@@ -3978,9 +3976,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "it.egypt@megatrust.net",
-    "password": "6yG41*G0ti1I",
+    "password": "",
     "responsible": "Morsy / Awad",
-    "notes": "cutt.ly | Markting ksa usama Host"
+    "notes": ""
   },
   {
     "id": "cloud-old-mega-books-331",
@@ -3990,9 +3988,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Cloud -old",
     "endpoint": "",
     "username": "admin",
-    "password": "P@ssw0rd_010",
+    "password": "",
     "responsible": "Morsy / Awad",
-    "notes": "Mega Books | P@ssw0rd_010"
+    "notes": ""
   },
   {
     "id": "land-line-35867245-332",
@@ -4002,9 +4000,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.45",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL45",
-    "notes": "Land Line - VDSL - Portal | 52031354@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-35867246-333",
@@ -4014,9 +4012,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.46",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL46",
-    "notes": "Land Line - VDSL - Portal | 52028900@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-35867247-334",
@@ -4026,9 +4024,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.47",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL47",
-    "notes": "Land Line - VDSL - Portal | 51468382@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-35867248-335",
@@ -4038,9 +4036,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.48",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL48",
-    "notes": "Land Line - VDSL - Portal | 51466550@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-35869270-336",
@@ -4050,9 +4048,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.70",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL70",
-    "notes": "Land Line - VDSL - Portal | 51466550@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-35869271-337",
@@ -4062,9 +4060,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "10.10.22.71",
     "username": "admin",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "VDSL71",
-    "notes": "Land Line - VDSL - Portal | 51457380@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-33572129-338",
@@ -4074,9 +4072,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "د / اسلام سيدى بشرالارضي",
     "username": "admin",
-    "password": "95007940",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | 4638190@tedata.net.egy"
+    "notes": ""
   },
   {
     "id": "land-line-34690127-339",
@@ -4086,9 +4084,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "سان ستيفانو",
     "username": "admin",
-    "password": "29095460",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | 59742006@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-33572128-340",
@@ -4098,9 +4096,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "د / اسلام سيدى بشر 15",
     "username": "admin",
-    "password": "44874959",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | 5460322@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-233793302-341",
@@ -4110,9 +4108,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "حدائق الاهرام",
     "username": "admin",
-    "password": "56645284",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | 77963794@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-227468787-342",
@@ -4122,9 +4120,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "المعادى",
     "username": "admin",
-    "password": "12909160",
+    "password": "",
     "responsible": "Taskedin",
-    "notes": "Land Line - VDSL - Portal | 93261754@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-233793303-343",
@@ -4134,9 +4132,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "حدائق الاهرام",
     "username": "admin",
-    "password": "74453857",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | 77962902@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-app-tplink-344",
@@ -4146,9 +4144,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "المزرعه 45",
     "username": "admin",
-    "password": "15883391",
+    "password": "",
     "responsible": "",
-    "notes": "Land Line - VDSL - Portal | Farme Gate access point"
+    "notes": ""
   },
   {
     "id": "land-line-452260909-345",
@@ -4158,9 +4156,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Land Line",
     "endpoint": "المزرعه 45",
     "username": "admin",
-    "password": "Dimos_31190",
+    "password": "",
     "responsible": "mazraacaravan",
-    "notes": "Land Line - VDSL - Portal | 78623362@tedata.net.eg"
+    "notes": ""
   },
   {
     "id": "land-line-35867245-346",
@@ -4172,7 +4170,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 255255255.2"
+    "notes": ""
   },
   {
     "id": "land-line-35867246-347",
@@ -4184,7 +4182,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 255255255.2"
+    "notes": ""
   },
   {
     "id": "land-line-35867247-348",
@@ -4196,7 +4194,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 255255255.2"
+    "notes": ""
   },
   {
     "id": "land-line-35867248-349",
@@ -4208,7 +4206,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Options PACK 2 IP's Egypt / Responsible: Ahmed Morsy | 255255255.2"
+    "notes": ""
   },
   {
     "id": "vodaphone-egypt-350",
@@ -4220,7 +4218,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "",
-    "notes": "Egypt"
+    "notes": ""
   },
   {
     "id": "we-حساب-we-شركات-351",
@@ -4228,11 +4226,11 @@ export const itAccessEntries: ITAccessEntry[] = [
     "category": "Local Infrastructure",
     "region": "Egypt",
     "sourceSheet": "We",
-    "endpoint": "cxB5nX+2zr+F)DKg",
+    "endpoint": "",
     "username": "",
-    "password": "https://spoc.te.eg/#/home/groupselection",
+    "password": "",
     "responsible": "حساب التفويض الخاص بـWe",
-    "notes": "Land Line - VDSL - Portal"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-google-drive-352",
@@ -4244,7 +4242,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "megatrust66@gmail.com",
     "password": "",
     "responsible": "megatrust66@gmail.com",
-    "notes": "Markting / Graphic | 100G / 150egp renew 1/9 yearly"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-markting-graphic-353",
@@ -4253,10 +4251,10 @@ export const itAccessEntries: ITAccessEntry[] = [
     "region": "Global",
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
-    "username": "@Lhx9Fsf",
-    "password": "@Lhx9Fsf",
+    "username": "",
+    "password": "",
     "responsible": "Megatrust4@gmail.com",
-    "notes": "Markting / Graphic | Payed 200GB/year"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-markting-graphic-354",
@@ -4265,10 +4263,10 @@ export const itAccessEntries: ITAccessEntry[] = [
     "region": "Global",
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
-    "username": "Megatrust@2021",
-    "password": "Megatrust@2021",
+    "username": "",
+    "password": "",
     "responsible": "comegancy@gmail.com",
-    "notes": "Markting / Graphic | Behance Login Gmail"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-one-drive-355",
@@ -4278,9 +4276,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "megatrust.it@outlook.com",
     "username": "megatrust.it@outlook.com",
-    "password": "Zimos_2832004il@shco_2932005",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | Zimos_2832004il@shco_2932005"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-one-drive-356",
@@ -4290,9 +4288,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "megatrust130@outlook.com",
     "username": "megatrust130@outlook.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-one-drive-357",
@@ -4302,9 +4300,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "islam19698@outlook.com",
     "username": "islam19698@outlook.com",
-    "password": "Hbcc455!",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | Hbcc455!"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-one-drive-358",
@@ -4314,9 +4312,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "Megatrust_it@outlook.com",
     "username": "Megatrust_it@outlook.com",
-    "password": "Zimos_2832004il@shco_2932005",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | Zimos_2832004il@shco_2932005"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-mega-nz-359",
@@ -4326,9 +4324,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "it.egypt@megatrust.net",
     "username": "it.egypt@megatrust.net",
-    "password": "Zimos_2832004il@shco_2932005",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | Zimos_2832004il@shco_2932005"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-multcloud-360",
@@ -4338,9 +4336,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "it.egypt@megatrust.net",
     "username": "it.egypt@megatrust.net",
-    "password": "iLashco191989",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "IT Department | iLashco191989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-dr-islam-pdf-account-glalxy-a90-tasked-in-app-mobile-361",
@@ -4350,9 +4348,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "dr.Islam.nasrallah@gmail.com",
     "username": "dr.Islam.nasrallah@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Awad / Morsy",
-    "notes": "DR Islam | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-dr-islam-office-suite-account-glalxy-a90-tasked-in-app-mobile-362",
@@ -4362,9 +4360,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "dr.Islam.nasrallah@outlook.com",
     "username": "dr.Islam.nasrallah@outlook.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Awad / Morsy",
-    "notes": "DR Islam | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-google-workspace-363",
@@ -4374,9 +4372,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "administrator@megatrust.net",
     "username": "administrator@megatrust.net",
-    "password": "GVrUj<0S",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "Google WorkSpace | GVrUj<0S"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-google-workspace-364",
@@ -4386,9 +4384,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "ceo.off.manager@ilashco.com",
     "username": "ceo.off.manager@ilashco.com",
-    "password": "m>%8HdP>",
+    "password": "",
     "responsible": "IT Egypt",
-    "notes": "Google WorkSpace | m>%8HdP>"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نهي-خميس-محمد-365",
@@ -4398,9 +4396,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائيةMelsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائيةMelsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ديمة-ابراهيم-المختار-366",
@@ -4410,9 +4408,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-تقى-كمال-محمود-367",
@@ -4422,9 +4420,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "Operation",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | Operation"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سلام-أحمد-فؤاد-سبانو-368",
@@ -4434,9 +4432,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-369",
@@ -4446,9 +4444,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "إشراف مليسة Mesya(whatsaap)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | إشراف مليسة Mesya(whatsaap)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-روان-علي-خميس-علي-370",
@@ -4458,9 +4456,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "مسئولة صيانة Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | مسئولة صيانة Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-371",
@@ -4470,9 +4468,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "متابعة المناديب وتسجيل الطلبات على odoo",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | متابعة المناديب وتسجيل الطلبات على odoo"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-372",
@@ -4482,9 +4480,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "يستخدم لمتابعة الشحن مع أراميكس Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | يستخدم لمتابعة الشحن مع أراميكس Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-373",
@@ -4494,9 +4492,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "متابعة طلبات المناديب والاخصائيات Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | متابعة طلبات المناديب والاخصائيات Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مي-إبراهيم-جابر-374",
@@ -4506,9 +4504,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "Megatrust50@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-منة-الله-خميس-375",
@@ -4518,9 +4516,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "markting مندوبة مليسة",
-    "password": "melsyam442@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | markting مندوبة مليسة"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-376",
@@ -4530,9 +4528,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "مندوبة مليسة",
-    "password": "shahdmelsya7@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | مندوبة مليسة"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هبة-الله-عدنان-377",
@@ -4542,9 +4540,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "اh.adnan.mtg@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مريم-طمان-378",
@@ -4554,9 +4552,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حنان-احمد-محمد-القهوجي-379",
@@ -4566,9 +4564,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "اشراف مليسة Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | اشراف مليسة Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-380",
@@ -4578,9 +4576,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "اشراف مس مون Mismon(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | اشراف مس مون Mismon(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-381",
@@ -4590,9 +4588,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "اشراف مليسة القديم(whatsapp) Melsya",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | اشراف مليسة القديم(whatsapp) Melsya"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsyea-382",
@@ -4602,9 +4600,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "اشرف مليسة (offline version)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | اشرف مليسة (offline version)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-شروق-أحمد-383",
@@ -4614,9 +4612,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Mismon(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Mismon(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ايه-نبيل-كامل-384",
@@ -4626,9 +4624,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Mismon(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Mismon(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-زينب-محمد-السيد-385",
@@ -4638,9 +4636,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-فاطمه-جابر-احمد-موسى-386",
@@ -4650,9 +4648,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نورا-منذر-القباني-387",
@@ -4662,9 +4660,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "أخصائية Melsya(whatsapp)",
-    "password": "megatrust545@gmail.com",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | أخصائية Melsya(whatsapp)"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-فاطمة-صقر-388",
@@ -4674,9 +4672,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "Operation",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | Operation"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أمنية-محمد-أحمد-389",
@@ -4686,9 +4684,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "Operation",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "",
-    "notes": "Melsyea | Operation"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-احمد-عبدالدايم-مصطفي-مصطفي-390",
@@ -4698,9 +4696,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026064441",
     "username": "megatrust59@gmail.com",
-    "password": "Emkdk*e33",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Board of Directors | Emkdk*e33"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أميرة-غريب-عطية-عبدالحميد-391",
@@ -4710,9 +4708,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063335813",
     "username": "ataa.megatrust@gmail.com",
-    "password": "P@$$w0rd@ah",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Board of Directors | P@$$w0rd@ah"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-زينب-ابراهيم-سهيلة-محمد-392",
@@ -4722,9 +4720,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1096230113",
     "username": "megatrust61@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-آمنة-الله-محمد-393",
@@ -4734,9 +4732,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1097530865",
     "username": "megatrust309@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-دنيا-فرج-إبراهيم-394",
@@ -4746,9 +4744,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1004@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مارتينا-395",
@@ -4758,9 +4756,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026690072",
     "username": "megatrust1025@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حنان-عبدالحميد-396",
@@ -4770,9 +4768,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026690086",
     "username": "megatrust1029@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-منه-الله-397",
@@ -4782,9 +4780,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1030@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Board of Directors | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-مجدي-عبدالعزيز-aute-398",
@@ -4794,9 +4792,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1050135691",
     "username": "megatrust980@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Legal | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-آسر-أسامة-399",
@@ -4806,9 +4804,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1060545089",
     "username": "megatrust72@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Legal | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ايمن-احمد-عمرو-ممدوح-400",
@@ -4818,9 +4816,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026064442",
     "username": "megatrust586@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أحمد-أنور-401",
@@ -4830,9 +4828,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1027099982",
     "username": "mtrgrcvs@gmail.com",
-    "password": "Mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نها-مختار-محمد-أمين-402",
@@ -4842,9 +4840,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1027102221",
     "username": "megatrust590@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نور-الدين-يحي-حسن-403",
@@ -4854,9 +4852,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1060545089",
     "username": "megatrust53@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-امانى-فوزى-عويس-احمد-404",
@@ -4866,9 +4864,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1004782264",
     "username": "megatrust052@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسراء-حسن-405",
@@ -4878,9 +4876,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1038@gmail.com",
-    "password": "Mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "HR | Mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حسن-الشرنوبي-406",
@@ -4890,9 +4888,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063334894",
     "username": "megatrust17@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-مصطفى-407",
@@ -4902,9 +4900,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1050135691",
     "username": "a.adel.mtg@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-دينا-محمود-احمد-عبد-المتجلى-408",
@@ -4914,9 +4912,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1010063776",
     "username": "megatrust856@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-رانيا-عصام-السعيد-409",
@@ -4926,9 +4924,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388692",
     "username": "megatrust09@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-الالاء-سعيد-محمد-سلامة-على-محمد-410",
@@ -4938,9 +4936,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063332972",
     "username": "megatrust432@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-إيناس-علاء-الدين-411",
@@ -4950,9 +4948,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388634",
     "username": "megatrust850@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-كريم-عز-الدين-412",
@@ -4962,9 +4960,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1020456442",
     "username": "megatrust410@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هانى-احمد-اسماعيل-خاطر-413",
@@ -4974,9 +4972,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388597",
     "username": "megatrust090@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هدى-محمود-أحمد-سعيد-414",
@@ -4986,9 +4984,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026690072",
     "username": "megatrust185@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سارة-ابراهيم-415",
@@ -4998,9 +4996,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1001@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-بسمة-شريف-سارة-ابراهيم-416",
@@ -5010,9 +5008,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1010063776",
     "username": "egy.acc@ilashco.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-احمد-جابر-سمر-علي-417",
@@ -5022,9 +5020,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1010789922",
     "username": "megatrust741@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-مرسي-418",
@@ -5034,9 +5032,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1033@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "Financial | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-فوزى-احمد-ابو-الخير-419",
@@ -5046,9 +5044,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026022292",
     "username": "megatrust500@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "IT | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أحمد-إبراهيم-عوض-420",
@@ -5058,9 +5056,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388454",
     "username": "megatrust131@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "IT | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أحمد-إبراهيم-عوض-421",
@@ -5070,9 +5068,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388454",
     "username": "megatrust130@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "IT | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-احمد-محمد-السعيد-مرسى-422",
@@ -5082,9 +5080,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063332935",
     "username": "megaturst.morsy@gmail.com",
-    "password": "P@$$w0rd@ah",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "IT | P@$$w0rd@ah"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسلام-مصطفى-فكرى-423",
@@ -5094,9 +5092,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "102 602 2292",
     "username": "megatrust406@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "IT | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مدحت-محمود-محمد-جاد-الله-424",
@@ -5106,9 +5104,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026690086",
     "username": "megatrust.sw1@gmail.com",
-    "password": "Mtrust_123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | Mtrust_123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-عبد-الكريم-ابراهيم-موسى-عبد-الكريم-425",
@@ -5118,9 +5116,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063337531",
     "username": "megatrust607@gmail.com",
-    "password": "Ndlfjoi2\\d*dlj",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | Ndlfjoi2\\d*dlj"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-software-426",
@@ -5130,9 +5128,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust86@gmail.com",
-    "password": "mtrust_123456",
+    "password": "",
     "responsible": "",
-    "notes": "Software | mtrust_123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-محمد-عبد-الرؤوف-ابو-عمر-427",
@@ -5142,9 +5140,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1092326525",
     "username": "megatrust151@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هدير-محسن-428",
@@ -5154,9 +5152,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust577@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-البهنسى-429",
@@ -5166,9 +5164,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1000@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-يوسف-شعبان-يوسف-عطا-430",
@@ -5178,9 +5176,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388542",
     "username": "megatrust789@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-كريم-أحمد-عرفة-ياقوت-431",
@@ -5190,9 +5188,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1018596682",
     "username": "megatrust735@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-سعيد-432",
@@ -5202,9 +5200,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1092174125",
     "username": "megatrust606@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-دينا-مصطفى-433",
@@ -5214,9 +5212,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1050135693",
     "username": "megatrust133@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Software | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-احمد-فوزى-434",
@@ -5228,7 +5226,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "Business",
-    "notes": "Software"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-إيميل-أجهزة-الأندرويد-435",
@@ -5238,9 +5236,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "megatrustsoftwaredept@gmail.com",
     "username": "",
-    "password": "S0ftw@r3",
+    "password": "",
     "responsible": "",
-    "notes": "Software | S0ftw@r3"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هايدي-محمد-محمود-محمد-روان-خليل-محمد-436",
@@ -5250,9 +5248,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1554663609",
     "username": "megatrust55555@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Data Entry | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ميرنا-خالد-حسن-شاهين-437",
@@ -5262,9 +5260,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1026061116",
     "username": "megatrust78@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Data Entry | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ميرنا-خالد-حسن-شاهين-438",
@@ -5274,9 +5272,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "553337109",
     "username": "Megatrust50@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Data Entry | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هشام-احمد-حسن-صقر-439",
@@ -5286,9 +5284,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1011644023",
     "username": "megatrust4@gmail.com",
-    "password": "@Lhx9Fsf",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Graphic"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-عبدالرحمن-440",
@@ -5298,9 +5296,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1021741303",
     "username": "megatrust1043@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Graphic | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-عبد-السلام-441",
@@ -5310,9 +5308,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust344@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-عبد-السلام-442",
@@ -5322,9 +5320,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust777@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-يمنى-القصاص-443",
@@ -5334,9 +5332,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1023924543",
     "username": "megatrust212@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سلمى-طارق-السهري-444",
@@ -5346,9 +5344,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388520",
     "username": "megatrust52@gmail.com",
-    "password": "عهده استاذه ريها م",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسراء-فايز-حسين-محمد-445",
@@ -5358,9 +5356,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1011644025",
     "username": "megatrust180@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هاجر-حسني-جاد-446",
@@ -5370,9 +5368,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1027099981",
     "username": "megatrust043@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-منى-احمد-حسن-447",
@@ -5382,9 +5380,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1550910261",
     "username": "megatrust756@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-آلاء-أشرف-النزهي-448",
@@ -5394,9 +5392,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1064781867",
     "username": "megatrust630@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مومن-سيد-449",
@@ -5406,9 +5404,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1003@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-شروق-احمد-450",
@@ -5418,9 +5416,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1007@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-دعاء-محمد-شومان-451",
@@ -5430,9 +5428,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1022259505",
     "username": "megatrust645@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ميار-حجازى-452",
@@ -5442,9 +5440,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust007@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-روان-أحمد-محمد-453",
@@ -5454,9 +5452,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1115587957",
     "username": "megatrust907@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Private",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-روان-ياسر-محمد-auth-454",
@@ -5466,9 +5464,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1557244351",
     "username": "megatrust93@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سارة-رجب-بسيوني-علي-auth-455",
@@ -5478,9 +5476,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1559472248",
     "username": "megatrust92@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ندا-عطية-احمد-حسين-auth-456",
@@ -5490,9 +5488,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1557244378",
     "username": "megatrust111@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-منة-الله-مصطفى-457",
@@ -5502,9 +5500,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust3062@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-مصطفي-محمد-458",
@@ -5514,9 +5512,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1027@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-عبدالعزيز-محمد-جمعه-459",
@@ -5526,9 +5524,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1028@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هاني-امين-460",
@@ -5538,9 +5536,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1027034218",
     "username": "megatrust1032@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حبيبه-مشعل-461",
@@ -5550,9 +5548,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1036@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-سامي-462",
@@ -5562,9 +5560,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1011644023",
     "username": "megatrust1035@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حبيبه-عصام-463",
@@ -5574,9 +5572,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1096115995",
     "username": "megatrust1037@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Marketing | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-منة-الله-خميس-464",
@@ -5586,9 +5584,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "556126813",
     "username": "megatrust925@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-465",
@@ -5598,9 +5596,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "583260404",
     "username": "megatrust123@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نهي-خميس-محمد-466",
@@ -5610,9 +5608,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "533302952",
     "username": "megatrust112@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ديمة-ابراهيم-المختار-467",
@@ -5622,9 +5620,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "581595423",
     "username": "megatrust163@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هبه-فايز-الملقى-امنيه-روان-468",
@@ -5634,9 +5632,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "598542430",
     "username": "megatrust243@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-469",
@@ -5646,9 +5644,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "598121478",
     "username": "megatrust75@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مي-صلاح-470",
@@ -5658,9 +5656,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1022259389",
     "username": "megatrust990@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سارة-طارق-471",
@@ -5670,9 +5668,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust470@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-فاطمة-صقر-472",
@@ -5682,9 +5680,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1094939050",
     "username": "megatrust009@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-روان-علي-خميس-علي-473",
@@ -5694,9 +5692,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "596716725",
     "username": "megateust574@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-474",
@@ -5706,9 +5704,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "554747521",
     "username": "megatrust16@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-475",
@@ -5718,9 +5716,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1040@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-476",
@@ -5730,9 +5728,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1041@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سلام-احمد-فؤاد-سبانو-477",
@@ -5742,9 +5740,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "596716709",
     "username": "megatrust952@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-478",
@@ -5756,7 +5754,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "megatrust545@gmail.com",
     "password": "",
     "responsible": "",
-    "notes": "Melsya"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نورا-محمد-منذر-قبانى-479",
@@ -5766,9 +5764,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "583268181",
     "username": "megatrust18@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ايه-نبيل-كامل-480",
@@ -5778,9 +5776,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "598094035",
     "username": "megatrust56@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-رقيه-محمد-السيد-481",
@@ -5790,9 +5788,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "503334681",
     "username": "megatrust37@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-زينب-محمد-السيد-482",
@@ -5802,9 +5800,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "597979522",
     "username": "megatrust80@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حنان-احمد-محمد-خير-القهوجي-483",
@@ -5814,9 +5812,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "596198676",
     "username": "megatrust100@gmail.com",
-    "password": "Melsya#1989",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Melsya | Melsya#1989"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-melsya-484",
@@ -5826,9 +5824,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1002333970",
     "username": "megatrust703@megatrust.net",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Melsya | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-محمود-سلمان-حسن-485",
@@ -5838,9 +5836,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "534343068/1000388580",
     "username": "mohamed.megatrust@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسراء-محمد-حسن-486",
@@ -5850,9 +5848,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "534343077",
     "username": "megatrust40@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-call-center-487",
@@ -5862,9 +5860,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "557474911",
     "username": "megatrust54@gmail.com",
-    "password": "Mtrust_123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | Mtrust_123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسلام-محمد-سعيد-488",
@@ -5874,9 +5872,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "533317562",
     "username": "megatrust474@gmail.com",
-    "password": "MT99424100",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | MT99424100"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مى-حسين-حسن-حسين-489",
@@ -5886,9 +5884,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "534343733",
     "username": "megatrust65@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-call-center-490",
@@ -5898,9 +5896,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "581594194",
     "username": "megatrust1002@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-شذى-محمد-منذر-قبانى-491",
@@ -5910,9 +5908,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "557474721",
     "username": "megatrust71@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اسماء-عمر-عثمان-عباس-492",
@@ -5922,9 +5920,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "557477494",
     "username": "megatrust516@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-على-محمد-على-منتصر-493",
@@ -5934,9 +5932,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "553335346",
     "username": "megatrust345@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-الغندور-على-منتصر-494",
@@ -5946,9 +5944,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388932",
     "username": "megatrust91@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-على-منتصر-احمد-فتحى-495",
@@ -5958,9 +5956,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "533324594",
     "username": "megatrust62@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-صبا-احمد-محمد-هنو-496",
@@ -5970,9 +5968,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "583249191",
     "username": "megatrust465@gamil.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-call-center-497",
@@ -5982,9 +5980,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "557474551",
     "username": "megatrust68@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-call-center-498",
@@ -5994,9 +5992,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "557474551",
     "username": "megatrust1031@gamil.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-على-محمد-499",
@@ -6006,9 +6004,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1010@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مريم-عاطف-500",
@@ -6018,9 +6016,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1011@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-ندى-501",
@@ -6030,9 +6028,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1012@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-نور-ايهاب-502",
@@ -6042,9 +6040,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1013@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "KSA",
-    "notes": "Call Center | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-عمر-العبرة-حسن-503",
@@ -6054,9 +6052,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1022259383",
     "username": "megatrust60@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-administration-504",
@@ -6066,9 +6064,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1034@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-احمد-عبد-الوهاب-محمد-505",
@@ -6078,9 +6076,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063337583",
     "username": "megatrust675@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مصطفى-بكر-506",
@@ -6090,9 +6088,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1063336835",
     "username": "megatrust0078@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-عبد-الرؤف-507",
@@ -6102,9 +6100,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust808@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-اميره-ممدوح-508",
@@ -6114,9 +6112,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1000388520",
     "username": "megatrust407@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-هشام-عمر-509",
@@ -6126,9 +6124,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1007666812",
     "username": "megatrust1009@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-محمد-عنتر-510",
@@ -6138,9 +6136,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1021741303",
     "username": "megatrust1008@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "Administration | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-مصطفى-عادل-511",
@@ -6150,9 +6148,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1204@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Bussines",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-general-512",
@@ -6162,9 +6160,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust120@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-شهد-اسلام-سعيد-د-اسلام-513",
@@ -6174,9 +6172,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust453@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-free-gmail-unassigned-514",
@@ -6186,9 +6184,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust408@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-رنا-مجدى-515",
@@ -6198,9 +6196,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1005@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-سها-عادل-سعيد-auth-516",
@@ -6210,9 +6208,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1557244376",
     "username": "megatrust95@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-حبيبة-محمود-محمد-رض-auth-517",
@@ -6222,9 +6220,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "1557244358",
     "username": "megatrust94@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-أحمد-سلطان-518",
@@ -6234,9 +6232,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1042@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "",
-    "notes": "General | mtrust123456"
+    "notes": ""
   },
   {
     "id": "drive-and-gmails-free-519",
@@ -6246,9 +6244,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Drive And Gmails",
     "endpoint": "",
     "username": "megatrust1026@gmail.com",
-    "password": "mtrust123456",
+    "password": "",
     "responsible": "Business",
-    "notes": "Free Gmail(Unasigned) | mtrust123456"
+    "notes": ""
   },
   {
     "id": "emails-sophos-ksa-520",
@@ -6258,9 +6256,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "Webmail.megatrust.net",
     "username": "Sophos KSA",
-    "password": "*cC)Re6p2d",
+    "password": "",
     "responsible": "Webmail.megatrust.net",
-    "notes": "Important Emails | *cC)Re6p2d"
+    "notes": ""
   },
   {
     "id": "emails-ticket-system-521",
@@ -6270,9 +6268,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "Webmail.megatrust.net",
     "username": "Ticket system",
-    "password": "P@ssw0rd_Nvr_123",
+    "password": "",
     "responsible": "Webmail.megatrust.net",
-    "notes": "Important Emails | P@ssw0rd_Nvr_123"
+    "notes": ""
   },
   {
     "id": "emails-it-gmail-522",
@@ -6282,9 +6280,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "https://accounts.google.com/signin/",
     "username": "IT Gmail",
-    "password": "NF>288ewE`|5",
+    "password": "",
     "responsible": "https://accounts.google.com/signin/",
-    "notes": "Important Emails | NF>288ewE`|5"
+    "notes": ""
   },
   {
     "id": "emails-it-manager-523",
@@ -6294,9 +6292,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "Gr.it.manager@megatrust.net",
     "username": "IT Manager",
-    "password": "qM1$;Hf9mk",
+    "password": "",
     "responsible": "Gr.it.manager@megatrust.net",
-    "notes": "Important Emails | qM1$;Hf9mk"
+    "notes": ""
   },
   {
     "id": "emails-mahmoud-524",
@@ -6306,9 +6304,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "Network.admin@megatrust.net",
     "username": "Mahmoud",
-    "password": "!Bi0'Mbo4x",
+    "password": "",
     "responsible": "Network.admin@megatrust.net",
-    "notes": "Important Emails | !Bi0'Mbo4x"
+    "notes": ""
   },
   {
     "id": "emails-it-mail-525",
@@ -6318,9 +6316,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "It.egypt@megatrust.net",
     "username": "IT Mail",
-    "password": "6r0US+he[i",
+    "password": "",
     "responsible": "It.egypt@megatrust.net",
-    "notes": "Important Emails | 6r0US+he[i"
+    "notes": ""
   },
   {
     "id": "emails-sophos-egy-526",
@@ -6330,9 +6328,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "sophosegy@megatrust.net",
     "username": "Sophos EGY",
-    "password": "N_8veI2y'c",
+    "password": "",
     "responsible": "sophosegy@megatrust.net",
-    "notes": "Important Emails | N_8veI2y'c"
+    "notes": ""
   },
   {
     "id": "emails-awad-islam-527",
@@ -6342,9 +6340,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "Tech.support@megatrust.net",
     "username": "Awad / Islam",
-    "password": "N_8veI2y'c",
+    "password": "",
     "responsible": "Tech.support@megatrust.net",
-    "notes": "Important Emails | N_8veI2y'c"
+    "notes": ""
   },
   {
     "id": "emails-ahmed-zaki-528",
@@ -6354,9 +6352,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "it.ksa@megatrust.net",
     "username": "Ahmed Zaki",
-    "password": "it.ksa@megatrust.net",
+    "password": "",
     "responsible": "it.ksa@megatrust.net",
-    "notes": "Important Emails"
+    "notes": ""
   },
   {
     "id": "emails-ahmed-morsy-529",
@@ -6366,9 +6364,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "creiden@megatrust.net",
     "username": "Ahmed morsy",
-    "password": "Mzy0+T5_kh",
+    "password": "",
     "responsible": "creiden@megatrust.net",
-    "notes": "Important Emails | Mzy0+T5_kh"
+    "notes": ""
   },
   {
     "id": "emails-dr-islam-530",
@@ -6378,9 +6376,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Emails",
     "endpoint": "dr.islam.nasrallah@gmail.com",
     "username": "DR Islam",
-    "password": "0eB6/6e5c\"=r",
+    "password": "",
     "responsible": "dr.islam.nasrallah@gmail.com",
-    "notes": "Important Emails | 0eB6/6e5c\"=r"
+    "notes": ""
   },
   {
     "id": "mobile-mobile-lock-531",
@@ -6392,7 +6390,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "username": "",
     "password": "",
     "responsible": "0000 | 000000 | 1989 | 191989",
-    "notes": "Mobile Phone setting Lock"
+    "notes": ""
   },
   {
     "id": "mobile-authy-532",
@@ -6402,9 +6400,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Mobile",
     "endpoint": "app",
     "username": "01024140777 | it.egypt@megatrust.net",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Play store",
-    "notes": "Mobile Phone setting Lock | Egypt"
+    "notes": ""
   },
   {
     "id": "dar-elsalam-issabel-533",
@@ -6414,9 +6412,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Dar Elsalam",
     "endpoint": "10.10.10.210",
     "username": "root / admin",
-    "password": "Gate_Admin_159",
+    "password": "",
     "responsible": "Ahme Awad",
-    "notes": "Dar Elsalam Hospital"
+    "notes": ""
   },
   {
     "id": "dar-elsalam-cisco-switch-534",
@@ -6426,9 +6424,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Dar Elsalam",
     "endpoint": "COM3",
     "username": "",
-    "password": "Zimos_191989",
+    "password": "",
     "responsible": "Ahmed Awad",
-    "notes": "Dar Elsalam Hospital"
+    "notes": ""
   },
   {
     "id": "cloudways-cloudways-main-account-535",
@@ -6438,9 +6436,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://platform.cloudways.com/login",
     "username": "it.egypt@megatrust.net",
-    "password": "g5DlcI#vbhr554eK",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-birdieksa-admin-536",
@@ -6450,9 +6448,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://birdieksa.com/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "debYERCDvbBD6Je$Bs9V$6H)",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-mismon-admin-537",
@@ -6462,9 +6460,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://mismonsa.com/wp-admin",
     "username": "it.egypt@megatrust.net",
-    "password": "dECR1!K1knxAF@)cEhwIAFAP",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-melsya-admin-538",
@@ -6474,9 +6472,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "http://melsyasa.com/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "nN5y0Lin9fXq21JIuw^4uL%N",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "No 2FA found"
+    "notes": ""
   },
   {
     "id": "cloudways-megatrust-admin-539",
@@ -6486,9 +6484,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://megatrust.net/wp-admin",
     "username": "it.egypt@megatrust.net",
-    "password": "IefT&xb78&xwefELeU$v(Mj#",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "No 2FA found"
+    "notes": ""
   },
   {
     "id": "cloudways-batoot-admin-540",
@@ -6498,9 +6496,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://batoot.net/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "Gr5Ksyjc9PnUMf%Gw&xXjX%R",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-loloa-admin-541",
@@ -6510,9 +6508,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://loloaa-store.com/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "GPvTvFh%HCXTNk!FdWEabF*5",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-mud-mon-admin-542",
@@ -6522,9 +6520,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://mud-mon.com/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "RW(Dzg*TGcUL1g%@0AFadIlo",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-offers-daily-admin-543",
@@ -6534,9 +6532,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://offers-daily.com/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "wRum*kXVI!t%CbsHWBtGCT86",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-smart-products-admin-544",
@@ -6546,9 +6544,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://smart-products.org/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "Xj8MF@Oj3Bc1EgCI%PTRZ&4(",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "cloudways-trendy-store-admin-545",
@@ -6558,9 +6556,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "CloudWays",
     "endpoint": "https://trendy-store.net/wp-admin/",
     "username": "it.egypt@megatrust.net",
-    "password": "GnowFMQTD4Fz3Vc@zo3I$uG&",
+    "password": "",
     "responsible": "it.egypt@megatrust.net",
-    "notes": "IT Authy"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-num-546",
@@ -6570,9 +6568,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "Payment Date",
     "username": "Mail Holder",
-    "password": "Space",
+    "password": "",
     "responsible": "Price",
-    "notes": "Whats app Back up Number"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-1-547",
@@ -6582,9 +6580,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "5/20/25",
     "username": "Graphic Team",
-    "password": "200 GB",
+    "password": "",
     "responsible": "299.90 $",
-    "notes": "1021741303"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-2-548",
@@ -6594,9 +6592,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "8/17/24",
     "username": "Rania Essam",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1000388692"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-3-549",
@@ -6606,9 +6604,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "5/29/24",
     "username": "HR Team",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1027099982"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-4-550",
@@ -6618,9 +6616,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "8/20/24",
     "username": "Esraa Emara",
-    "password": "2 TB",
+    "password": "",
     "responsible": "749.90 $",
-    "notes": "1011644025"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-5-551",
@@ -6630,9 +6628,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Marwan Ismail",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1010789922"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-6-552",
@@ -6642,9 +6640,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Manar",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1063332972"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-7-553",
@@ -6654,9 +6652,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Enas All",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1000388634"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-8-554",
@@ -6666,9 +6664,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Sara Ibrahim",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1010063776"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-9-555",
@@ -6678,9 +6676,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Huda mhamod",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "1000388597"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-10-556",
@@ -6690,9 +6688,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Rawan Aly Khamis",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "\"966598121478"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-11-557",
@@ -6702,9 +6700,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Salam Sabano",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "\"966556126813"
+    "notes": ""
   },
   {
     "id": "prepaid-drive-12-558",
@@ -6714,9 +6712,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Prepaid Drive",
     "endpoint": "6/18/24",
     "username": "Ahmed Rabeea",
-    "password": "100 GB",
+    "password": "",
     "responsible": "149.90 $",
-    "notes": "\"966583248585"
+    "notes": ""
   },
   {
     "id": "ai-tool-chatgpt-5-559",
@@ -6726,9 +6724,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "Soft.chatgpt@gmail.com",
     "username": "Soft.chatgpt@gmail.com",
-    "password": "2#f6FvQfJ@TF",
+    "password": "",
     "responsible": "20$ / Mounth",
-    "notes": "20$ / Mounth"
+    "notes": ""
   },
   {
     "id": "ai-tool-google-cloud-560",
@@ -6738,9 +6736,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "developer@taskedin.net",
     "username": "developer@taskedin.net",
-    "password": "ITadmin@trust_1010",
+    "password": "",
     "responsible": "According to consumption",
-    "notes": "According to consumption"
+    "notes": ""
   },
   {
     "id": "ai-tool-n8n-automation-561",
@@ -6750,9 +6748,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "it.megatrust@gmail.com",
     "username": "it.megatrust@gmail.com",
-    "password": "N8n@trust123",
+    "password": "",
     "responsible": "Free",
-    "notes": "Free"
+    "notes": ""
   },
   {
     "id": "ai-tool-n8n-server-ssh-562",
@@ -6762,9 +6760,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "megatrustn8n",
     "username": "megatrustn8n",
-    "password": "N8n@trust123",
+    "password": "",
     "responsible": "On Premes Server 10.10.2.7",
-    "notes": "On Premes Server 10.10.2.7"
+    "notes": ""
   },
   {
     "id": "ai-tool-moustafa-esraa-emra-563",
@@ -6774,9 +6772,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "moderator@megatrust.net",
     "username": "moderator@megatrust.net",
-    "password": "dUegTGH%*S%n4aE*",
+    "password": "",
     "responsible": "1/0/00",
-    "notes": "1/0/00"
+    "notes": ""
   },
   {
     "id": "ai-tool-gemini-ai-564",
@@ -6786,9 +6784,9 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "AI Tool",
     "endpoint": "megatrust.veo3@gmail.com",
     "username": "megatrust.veo3@gmail.com",
-    "password": "Mtrust123456",
+    "password": "",
     "responsible": "4500 EGP",
-    "notes": "4500 EGP"
+    "notes": ""
   },
   {
     "id": "developers-developr-test-565",
@@ -6798,7 +6796,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Developers",
     "endpoint": "10.10.2.16",
     "username": "administartor",
-    "password": "ITadmin@trust_1010",
+    "password": "",
     "responsible": "CTO $ His Team",
     "notes": ""
   },
@@ -6810,7 +6808,7 @@ export const itAccessEntries: ITAccessEntry[] = [
     "sourceSheet": "Developers",
     "endpoint": "10.10.2.194",
     "username": "melsyasa",
-    "password": "MelsyasaWPadmin",
+    "password": "",
     "responsible": "IT",
     "notes": ""
   }

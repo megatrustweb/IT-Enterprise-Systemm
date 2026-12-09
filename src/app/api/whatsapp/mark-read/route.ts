@@ -4,9 +4,10 @@ import { readSession, isReadOnlyMonitor } from "@/lib/session";
 import { normalizeCallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone, isWhatsAppLidPhone } from "@/lib/whatsappPhoneUtils";
 import { markInstanceMessagesRead, resolveSendInstance } from "@/lib/whatsapp-evolution";
+import { isUnrestrictedInstance } from "@/lib/whatsapp-evolution-lines";
 import { markCloudRead } from "@/lib/whatsapp-cloud";
 import { getCloudNumberByKey, resolveCloudSendNumber } from "@/lib/whatsapp-cloud-numbers-db";
-import { markWhatsAppConversationReadByPhone } from "@/lib/whatsapp-messages-db";
+import { markWhatsAppConversationReadByPhone, readScopeForReader } from "@/lib/whatsapp-messages-db";
 import { providerForBrand } from "@/lib/whatsapp-send";
 
 export const runtime = "nodejs";
@@ -26,14 +27,17 @@ export async function POST(req: NextRequest) {
   try {
     // A read-only campaign monitor must NOT clear agents' unread badges or send
     // read receipts on their behalf — no-op (not an error, so the app doesn't break).
-    if (isReadOnlyMonitor(readSession(req))) return NextResponse.json({ ok: true, skipped: "read_only" });
+    const session = readSession(req);
+    if (isReadOnlyMonitor(session)) return NextResponse.json({ ok: true, skipped: "read_only" });
     const body = await req.json().catch(() => null);
     const phone = String(body?.phone || "").trim();
     const brand = body?.brand ? normalizeCallCenterBrand(body.brand) : null;
     if (!phone) return NextResponse.json({ ok: false, error: "phone required" }, { status: 400 });
 
     // (1) Clear the unread counter — this is what SYNCS across app + desktop.
-    await markWhatsAppConversationReadByPhone(phone).catch(() => null);
+    // Only on the reader's own line(s): opening the sales chat must not clear the
+    // same customer's support chat, nor the other way round.
+    await markWhatsAppConversationReadByPhone(phone, readScopeForReader(session?.t, session?.r)).catch(() => null);
 
     const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -67,9 +71,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, unreadCleared: true, marked: ok, via: "cloud" });
     }
 
-    const instance = await resolveSendInstance(brand, phone);
+    // Mismon and Iboria customers get their receipt from their own line. The inbox
+    // posts no brand, and the no-brand pool — where these lines used to be found —
+    // no longer contains them. Every other line keeps exactly the old behaviour.
+    const lastLine = String((rows[0].raw_payload as { instance?: string } | null)?.instance || "").toLowerCase();
+    const instance = lastLine && isUnrestrictedInstance(lastLine) ? lastLine : await resolveSendInstance(brand, phone);
     if (!instance) return NextResponse.json({ ok: true, unreadCleared: true, marked: false, reason: "no-instance" });
-    const keys = rows.map((r) => {
+    const lineRows = instance === lastLine
+      ? rows.filter((r) => String((r.raw_payload as { instance?: string } | null)?.instance || "").toLowerCase() === lastLine)
+      : rows;
+    const keys = lineRows.map((r) => {
       const p = String(r.customer_phone || "").replace(/\D/g, "");
       const jid = isWhatsAppLidPhone(String(r.customer_phone || "")) ? `${p}@lid` : `${p}@s.whatsapp.net`;
       return { remoteJid: jid, fromMe: false, id: String(r.wa_message_id) };

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { safeEqual } from "@/lib/safe-compare";
+import { ODOO_PHONE_EXTENSIONS } from "@/lib/birdie-odoo-agents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,10 @@ export async function POST(req: NextRequest) {
   const extToUser = new Map<string, string>();
   for (const a of (agents || []) as Array<{ username: string; sip_extension: string }>) {
     if (a.sip_extension) extToUser.set(String(a.sip_extension), a.username);
+  }
+  // The Birdie agents' Odoo-phone extensions (10001005..13): their calls count for them too.
+  for (const [ext, username] of Object.entries(ODOO_PHONE_EXTENSIONS)) {
+    if (!extToUser.has(ext)) extToUser.set(ext, username);
   }
 
   const clean = (v: unknown) => String(v ?? "").trim();

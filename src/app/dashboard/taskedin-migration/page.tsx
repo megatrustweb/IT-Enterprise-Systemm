@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase";
 
 type SyncTargetId = "employees" | "assets" | "tickets" | "subscriptions";
 type SchemaTab = "employees" | "assets" | "tickets";
@@ -147,20 +146,22 @@ export default function TaskedinMigrationPage() {
   const persistConfig = async (config: IntegrationConfig) => {
     setSavingTarget(config.id);
 
-    const { error } = await supabase.from("taskedin_api_integrations").upsert(
-      {
+    const result = await fetch("/api/taskedin/integrations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
         sync_target: config.id,
         api_key: config.apiKey,
         webhook_url: config.webhookUrl || null,
         is_active: config.isActive,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "sync_target" }
-    );
+      }),
+    })
+      .then((r) => r.json().catch(() => ({ ok: false })))
+      .catch(() => ({ ok: false }));
 
     setSavingTarget(null);
 
-    if (error) {
+    if (!result?.ok) {
       showToast(
         isAr
           ? "تم تحديث الواجهة محلياً. أنشئ جدول taskedin_api_integrations لحفظها في Supabase."

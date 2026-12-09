@@ -2,12 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getOptInStatusBatch } from "@/lib/whatsapp-optin";
 import { createCampaign, listCampaigns } from "@/lib/whatsapp-campaigns-db";
+import { readSession, canManageCallCenter, type SessionPayload } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Who may launch/list campaigns. The middleware floor only proves a caller is
+ * signed in; before this gate ANY agent could launch a mass WhatsApp blast (ban
+ * risk — see the White Friday incident) or spoof the createdBy attribution.
+ * Managers/admins may; plus the SAME named monitor exception the middleware keeps
+ * for the Campaigns page (Toqa, m_44077) so she can run her own campaign. Every
+ * other account — ordinary agents and other monitors — is refused.
+ */
+const CAMPAIGN_LAUNCH_EXCEPTIONS = new Set(["m_44077"]);
+function canLaunchCampaign(session: SessionPayload | null): boolean {
+  if (!session?.u) return false;
+  if (canManageCallCenter(session)) return true;
+  return CAMPAIGN_LAUNCH_EXCEPTIONS.has(String(session.u).toLowerCase());
+}
+function campaignForbidden() {
+  return NextResponse.json(
+    { ok: false, error: "forbidden", message: "الحملات لإدارة الكول سنتر بس." },
+    { status: 403 },
+  );
+}
+
 /** GET /api/whatsapp/campaign — recent campaigns with progress. */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (!canLaunchCampaign(readSession(request))) return campaignForbidden();
   const campaigns = await listCampaigns(30);
   return NextResponse.json({ ok: true, campaigns });
 }
@@ -19,6 +42,8 @@ export async function GET() {
  * skipped. The campaign then sends paced by the cron processor.
  */
 export async function POST(request: NextRequest) {
+  const session = readSession(request);
+  if (!canLaunchCampaign(session)) return campaignForbidden();
   try {
     const body = (await request.json()) as {
       name?: string;
@@ -29,6 +54,9 @@ export async function POST(request: NextRequest) {
       // Official template campaign (business-initiated, ban-safe for new numbers).
       templateName?: string;
       templateLang?: string;
+      // Carousel template: campaign-level BODY vars (after the per-recipient name)
+      // + one card per product (Meta media id or https link + caption).
+      carousel?: { body?: string[]; cards?: Array<{ id?: string; cap?: string }> };
     };
 
     const name = String(body.name || "").trim();
@@ -64,16 +92,26 @@ export async function POST(request: NextRequest) {
     }
 
     // Template campaigns carry a marker in the template field so the processor
-    // sends the approved template instead of rendering free-form spintax.
+    // sends the approved template instead of rendering free-form spintax. A
+    // carousel also stashes its campaign-level body vars + cards in the marker.
+    const carousel =
+      body.carousel && Array.isArray(body.carousel.cards) && body.carousel.cards.length
+        ? {
+            body: (body.carousel.body || []).map((v) => String(v ?? "")),
+            cards: body.carousel.cards.map((c) => ({ id: String(c.id || ""), cap: String(c.cap || "") })),
+          }
+        : null;
     const templateField = isTemplate
-      ? `@@TPL@@${JSON.stringify({ name: templateName, lang: body.templateLang || "ar" })}`
+      ? `@@TPL@@${JSON.stringify({ name: templateName, lang: body.templateLang || "ar", ...(carousel ? { carousel } : {}) })}`
       : template;
 
     const { campaign, error } = await createCampaign({
       name,
       brand: body.brand || null,
       template: templateField,
-      createdBy: body.createdBy || null,
+      // Attribution comes from the verified session, never the client-supplied
+      // body — otherwise a caller could pin a campaign on someone else.
+      createdBy: String(session?.u || body.createdBy || "") || null,
       recipients: allowed,
       skippedCount,
     });

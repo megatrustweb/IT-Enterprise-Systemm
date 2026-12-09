@@ -28,7 +28,6 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { ProviderBillingWorkspace } from "@/components/provider-billing-workspace";
 import { getCoreBillingProvider } from "@/lib/core-billing-providers";
 
@@ -280,24 +279,17 @@ export default function VodafoneBusinessBillPage() {
   };
 
   const fetchBaseRelations = useCallback(async () => {
-    const [employeesResult, linesResult] = await Promise.all([
-      supabase.from("employees").select("id, full_name, job_title").order("full_name"),
-      supabase.from("vodafone_lines").select("*"),
-    ]);
-
-    if (!employeesResult.error) {
-      setEmployees((employeesResult.data as Employee[]) ?? []);
+    try {
+      const res = await fetch("/api/invoices/vodafone?resource=relations", { cache: "no-store" });
+      const json = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !json.ok) return { lines: [] as VodafoneLine[] };
+      setEmployees((json.employees as Employee[]) ?? []);
+      const mappedLines = ((json.lines as Record<string, unknown>[]) ?? []).map(toLine);
+      setLines(mappedLines);
+      return { lines: mappedLines };
+    } catch {
+      return { lines: [] as VodafoneLine[] };
     }
-
-    if (!linesResult.error) {
-      setLines(((linesResult.data as Record<string, unknown>[]) ?? []).map(toLine));
-    }
-
-    return {
-      lines: !linesResult.error
-        ? ((linesResult.data as Record<string, unknown>[]) ?? []).map(toLine)
-        : ([] as VodafoneLine[]),
-    };
   }, []);
 
   const mapLedgerRecords = useCallback(
@@ -347,19 +339,18 @@ export default function VodafoneBusinessBillPage() {
     setIsLoading(true);
     const activeLines = linesSource ?? lines;
 
-    const [ledgerResult, invoiceResult] = await Promise.all([
-      supabase
-        .from("vodafone_monthly_billing")
-        .select("*, vodafone_lines(*)")
-        .eq("billing_year", billingYear)
-        .eq("billing_month", billingMonth),
-      supabase
-        .from("vodafone_monthly_invoices")
-        .select("*")
-        .eq("billing_year", billingYear)
-        .eq("billing_month", billingMonth)
-        .maybeSingle(),
-    ]);
+    const ledgerJson = await fetch(
+      `/api/invoices/vodafone?resource=ledger&year=${billingYear}&month=${billingMonth}`,
+      { cache: "no-store" },
+    )
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, error: "network" }));
+    const ledgerResult = ledgerJson.ok
+      ? { data: (ledgerJson.rows as Record<string, unknown>[]) ?? [], error: null as null | { message: string } }
+      : { data: null, error: { message: ledgerJson.error || "load failed" } };
+    const invoiceResult = ledgerJson.ok
+      ? { data: (ledgerJson.invoice ?? null) as unknown, error: null as null | { message: string } }
+      : { data: null, error: { message: ledgerJson.error || "load failed" } };
 
     if (ledgerResult.error) {
       setMessage(`Ledger load failed: ${ledgerResult.error.message}`);
@@ -372,12 +363,10 @@ export default function VodafoneBusinessBillPage() {
 
       // If selected month is empty, open the latest month that already has saved data.
       if (!nextRows.length) {
-        const { data: latestRows } = await supabase
-          .from("vodafone_monthly_billing")
-          .select("billing_year, billing_month")
-          .order("billing_year", { ascending: false })
-          .order("billing_month", { ascending: false })
-          .limit(1);
+        const latestJson = await fetch("/api/invoices/vodafone?resource=latest", { cache: "no-store" })
+          .then((r) => r.json())
+          .catch(() => ({ ok: false }));
+        const latestRows = latestJson.ok && latestJson.latest ? [latestJson.latest] : [];
 
         const latest = latestRows?.[0] as
           | { billing_year?: number; billing_month?: number }
@@ -401,11 +390,14 @@ export default function VodafoneBusinessBillPage() {
       if (!nextRows.length && !isClosedMonth) {
         const sourceYear = billingMonth === 1 ? billingYear - 1 : billingYear;
         const sourceMonth = billingMonth === 1 ? 12 : billingMonth - 1;
-        const { data: previousRows, error: previousError } = await supabase
-          .from("vodafone_monthly_billing")
-          .select("*, vodafone_lines(*)")
-          .eq("billing_year", sourceYear)
-          .eq("billing_month", sourceMonth);
+        const prevJson = await fetch(
+          `/api/invoices/vodafone?resource=ledger&year=${sourceYear}&month=${sourceMonth}`,
+          { cache: "no-store" },
+        )
+          .then((r) => r.json())
+          .catch(() => ({ ok: false }));
+        const previousRows = prevJson.ok ? (prevJson.rows as Record<string, unknown>[]) : null;
+        const previousError = prevJson.ok ? null : { message: prevJson.error || "load failed" };
 
         if (!previousError && previousRows?.length) {
           const previousMapped = mapLedgerRecords(
@@ -425,12 +417,15 @@ export default function VodafoneBusinessBillPage() {
             }));
 
           if (copyPayload.length) {
-            const { data: copiedRows, error: copyError } = await supabase
-              .from("vodafone_monthly_billing")
-              .upsert(copyPayload, {
-                onConflict: "billing_year,billing_month,employee_id,line_id",
-              })
-              .select("*, vodafone_lines(*)");
+            const copyJson = await fetch("/api/invoices/vodafone", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "upsertBilling", rows: copyPayload }),
+            })
+              .then((r) => r.json())
+              .catch(() => ({ ok: false }));
+            const copiedRows = copyJson.ok ? (copyJson.rows as Record<string, unknown>[]) : null;
+            const copyError = copyJson.ok ? null : { message: copyJson.error || "rollover failed" };
 
             if (copyError) {
               setMessage(`Month rollover failed: ${copyError.message}`);
@@ -482,15 +477,20 @@ export default function VodafoneBusinessBillPage() {
       const phoneNumber = row.phone_number.trim();
 
       if (row.line_id) {
-        await supabase
-          .from("vodafone_lines")
-          .update({
-            employee_id: row.employee_id,
-            phone_number: phoneNumber,
-            package_type: row.package_type,
-            package_price: Number(row.package_price || 0),
-          })
-          .eq("id", row.line_id);
+        await fetch("/api/invoices/vodafone", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "saveLine",
+            id: row.line_id,
+            line: {
+              employee_id: row.employee_id,
+              phone_number: phoneNumber,
+              package_type: row.package_type,
+              package_price: Number(row.package_price || 0),
+            },
+          }),
+        }).catch(() => {});
 
         return row.line_id;
       }
@@ -509,23 +509,28 @@ export default function VodafoneBusinessBillPage() {
         return existingLine.id;
       }
 
-      const { data, error } = await supabase
-        .from("vodafone_lines")
-        .insert({
-          employee_id: row.employee_id,
-          phone_number: phoneNumber,
-          package_type: row.package_type,
-          package_price: Number(row.package_price || 0),
-        })
-        .select("*")
-        .single();
+      const lineJson = await fetch("/api/invoices/vodafone", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "saveLine",
+          line: {
+            employee_id: row.employee_id,
+            phone_number: phoneNumber,
+            package_type: row.package_type,
+            package_price: Number(row.package_price || 0),
+          },
+        }),
+      })
+        .then((r) => r.json())
+        .catch(() => ({ ok: false }));
 
-      if (error) {
-        setMessage(`Phone line creation failed: ${error.message}`);
+      if (!lineJson.ok) {
+        setMessage(`Phone line creation failed: ${lineJson.error || "unknown error"}`);
         return null;
       }
 
-      const createdLine = toLine(data as Record<string, unknown>);
+      const createdLine = toLine(lineJson.line as Record<string, unknown>);
       setLines((current) => [...current, createdLine]);
       return createdLine.id;
     },
@@ -564,13 +569,15 @@ export default function VodafoneBusinessBillPage() {
         extra_recharge_cost: Number(row.extra_recharge_cost || 0),
       };
 
-      const saveQuery = row.id
-        ? supabase.from("vodafone_monthly_billing").update(payload).eq("id", row.id)
-        : supabase.from("vodafone_monthly_billing").upsert(payload, {
-            onConflict: "billing_year,billing_month,employee_id,line_id",
-          });
-
-      const { data, error } = await saveQuery.select("*").single();
+      const saveJson = await fetch("/api/invoices/vodafone", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "saveRow", id: row.id || null, payload }),
+      })
+        .then((r) => r.json())
+        .catch(() => ({ ok: false, error: "network" }));
+      const data = saveJson.ok ? saveJson.row : null;
+      const error = saveJson.ok ? null : { message: saveJson.error || "save failed" };
 
       if (error) {
         setMessage(`Save failed: ${error.message}`);
@@ -796,12 +803,16 @@ export default function VodafoneBusinessBillPage() {
         return;
       }
 
-      const { error } = await supabase
-        .from("vodafone_monthly_billing")
-        .upsert(payload, { onConflict: "billing_year,billing_month,employee_id,line_id" });
+      const bulkJson = await fetch("/api/invoices/vodafone", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "upsertBilling", rows: payload }),
+      })
+        .then((r) => r.json())
+        .catch(() => ({ ok: false, error: "network" }));
 
-      if (error) {
-        setMessage(`Bulk upload failed: ${error.message}`);
+      if (!bulkJson.ok) {
+        setMessage(`Bulk upload failed: ${bulkJson.error || "unknown error"}`);
         return;
       }
 
@@ -823,37 +834,18 @@ export default function VodafoneBusinessBillPage() {
     setIsUploading(true);
     const path = `${billingYear}/${String(billingMonth).padStart(2, "0")}/invoice.pdf`;
 
-    const { error: uploadError } = await supabase.storage
-      .from("vodafone-invoices")
-      .upload(path, file, {
-        contentType: file.type || "application/pdf",
-        upsert: true,
-      });
+    const body = new FormData();
+    body.append("billing_year", String(billingYear));
+    body.append("billing_month", String(billingMonth));
+    body.append("file", file);
+    const invJson = await fetch("/api/invoices/vodafone", { method: "POST", body })
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, error: "network" }));
 
-    if (uploadError) {
-      setMessage(`Upload failed: ${uploadError.message}`);
-      setIsUploading(false);
-      return;
-    }
-
-    const { data: publicUrlData } = supabase.storage.from("vodafone-invoices").getPublicUrl(path);
-    const payload = {
-      billing_year: billingYear,
-      billing_month: billingMonth,
-      file_url: publicUrlData.publicUrl,
-      storage_path: path,
-    };
-
-    const { data, error } = await supabase
-      .from("vodafone_monthly_invoices")
-      .upsert(payload, { onConflict: "billing_year,billing_month" })
-      .select("*")
-      .single();
-
-    if (error) {
-      setMessage(`Invoice reference save failed: ${error.message}`);
+    if (!invJson.ok) {
+      setMessage(`Invoice upload failed: ${invJson.error || "unknown error"}`);
     } else {
-      setOfficialInvoice(data as MonthlyInvoiceRecord);
+      setOfficialInvoice(invJson.invoice as MonthlyInvoiceRecord);
       setMessage("Official invoice uploaded");
     }
 

@@ -112,7 +112,7 @@ export async function POST(req: Request) {
         agent_id: agentId || null,
         brand: evoInstance as ReturnType<typeof normalizeCallCenterBrand>,
       });
-      await autoCatchOwner(normalizedPhone, agentId, agentName);
+      await autoCatchOwner(normalizedPhone, agentId, agentName, evoInstance);
       return NextResponse.json({
         ok: true,
         via: "evolution",

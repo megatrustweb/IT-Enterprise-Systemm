@@ -96,7 +96,10 @@ export async function GET(req: NextRequest) {
 
   let q = supabase
     .from("gateway_calls")
-    .select("started_at,src,dst,direction,port,duration,billsec,disposition,device,extension", { count: "exact" })
+    .select(
+      "started_at,src,dst,direction,port,duration,billsec,disposition,device,extension,rang,answered",
+      { count: "exact" },
+    )
     .order("started_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -109,15 +112,31 @@ export async function GET(req: NextRequest) {
   const port = (p.get("port") || "").trim();
   if (port) q = q.eq("port", port);
 
-  // One or more extensions, comma separated. Outbound carries the extension
-  // that dialled; inbound carries the one that actually answered, which the
-  // gateway cannot know and the PBX is asked for separately.
+  // One or more extensions, comma separated. A call belongs to an extension if
+  // that extension DIALLED it, ANSWERED it, or was RUNG by it — the last one
+  // matters most: over eight days in October thirty-four inbound calls rang
+  // both agents, nobody picked up, and filtering on the answerer alone showed
+  // an empty page. A missed call is the manager's business precisely because
+  // it was missed.
   const ext = (p.get("extension") || "")
     .split(",")
     .map((x) => x.trim())
     .filter((x) => /^\d{2,8}$/.test(x));
-  if (ext.length === 1) q = q.eq("extension", ext[0]);
-  else if (ext.length > 1) q = q.in("extension", ext);
+  if (ext.length) {
+    // `rang` is a comma-joined list, so each extension is matched as a word to
+    // keep 120 from also matching 1203 or 10120.
+    // The patterns themselves contain commas, which is what PostgREST splits an
+    // or() on — unquoted they would each be read as several broken clauses and
+    // the filter would quietly return the wrong set. Quoting keeps them whole.
+    const clauses = ext.flatMap((e) => [
+      `extension.eq.${e}`,
+      `rang.eq.${e}`,
+      `rang.like."${e},%"`,
+      `rang.like."%,${e}"`,
+      `rang.like."%,${e},%"`,
+    ]);
+    q = q.or(clauses.join(","));
+  }
 
   const result = (p.get("result") || "").trim().toUpperCase();
   if (result) q = q.eq("disposition", result);

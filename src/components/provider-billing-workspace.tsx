@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { verifyAdminGate } from "@/lib/admin-gate";
 import {
   ArrowLeft,
   CalendarClock,
@@ -36,7 +37,6 @@ type ProviderBillingWorkspaceProps = {
   showProfileEditor?: boolean;
 };
 
-const ADMIN_DELETE_PASSWORD = "5608300";
 
 export function ProviderBillingWorkspace({
   provider,
@@ -208,7 +208,7 @@ export function ProviderBillingWorkspace({
         ? "أدخل باسورد الأدمن لحذف الفاتورة"
         : "Enter admin password to delete this invoice",
     );
-    if (password !== ADMIN_DELETE_PASSWORD) {
+    if (!(await verifyAdminGate(password))) {
       showMessage(
         "error",
         isArabic ? "باسورد الأدمن غير صحيح." : "Invalid admin password.",

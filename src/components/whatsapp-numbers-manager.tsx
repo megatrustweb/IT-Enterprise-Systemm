@@ -86,6 +86,13 @@ export function WhatsAppNumbersManager() {
   const [form, setForm] = useState<CloudNumber | null>(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  // Adding, stopping and removing a number are the owner's alone (the server says
+  // which one the viewer is); Hoda and Dr. Nessren see the numbers and rename them.
+  const [canManage, setCanManage] = useState(false);
+  const [pageMsg, setPageMsg] = useState("");
+
+  const errorOf = (json: { messageAr?: string; messageEn?: string; error?: string } | null, fallbackAr: string, fallbackEn: string) =>
+    (isAr ? json?.messageAr : json?.messageEn) || json?.error || t(fallbackAr, fallbackEn);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,13 +102,17 @@ export function WhatsAppNumbersManager() {
       if (json.ok) {
         setNumbers(json.numbers || []);
         setConfigured(Boolean(json.configured));
+        setCanManage(json.canManage === true);
+      } else {
+        setPageMsg(errorOf(json, "مش قادر أجيب الأرقام", "Could not load the numbers"));
       }
     } catch {
       /* ignore */
     } finally {
       setLoading(false);
     }
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAr]);
 
   useEffect(() => {
     void load();
@@ -109,7 +120,7 @@ export function WhatsAppNumbersManager() {
 
   async function save() {
     if (!form) return;
-    if (!form.phone_number_id.trim()) {
+    if (canManage && !form.phone_number_id.trim()) {
       setMsg(t("Phone Number ID مطلوب", "Phone Number ID is required"));
       return;
     }
@@ -119,14 +130,15 @@ export function WhatsAppNumbersManager() {
       const res = await fetch("/api/whatsapp/cloud/numbers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        // A rename sends the name only; the server keeps every other field as stored.
+        body: JSON.stringify(canManage ? form : { key: form.key, label: form.label }),
       });
       const json = await res.json();
       if (json.ok) {
         setForm(null);
         await load();
       } else {
-        setMsg(json.error || t("فشل الحفظ", "Save failed"));
+        setMsg(errorOf(json, "فشل الحفظ", "Save failed"));
       }
     } catch {
       setMsg(t("خطأ في الحفظ", "Save error"));
@@ -137,17 +149,24 @@ export function WhatsAppNumbersManager() {
 
   async function remove(key: string) {
     if (!window.confirm(t("حذف الرقم من النظام؟ (مش بيمسحه من Meta)", "Remove this number from the system? (does not delete it from Meta)"))) return;
-    await fetch(`/api/whatsapp/cloud/numbers?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+    const res = await fetch(`/api/whatsapp/cloud/numbers?key=${encodeURIComponent(key)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+    });
+    const json = await res.json().catch(() => null);
     await load();
+    setPageMsg(json?.ok ? "" : errorOf(json, "الحذف ما تمّش", "The number was not removed"));
   }
 
   async function toggle(key: string, active: boolean) {
-    await fetch("/api/whatsapp/cloud/numbers", {
+    const res = await fetch("/api/whatsapp/cloud/numbers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ toggleKey: key, active }),
     });
+    const json = await res.json().catch(() => null);
     await load();
+    setPageMsg(json?.ok ? "" : errorOf(json, "التغيير ما تمّش", "The change was not saved"));
   }
 
   const qualityChip = (q: string | null) => {
@@ -203,19 +222,47 @@ export function WhatsAppNumbersManager() {
 
       {/* Toolbar */}
       <div className="flex items-center justify-between">
-        <button
-          onClick={() => { setForm(emptyForm()); setMsg(""); }}
-          className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-violet-700"
-        >
-          <Plus className="h-4 w-4" />{t("إضافة رقم", "Add number")}
-        </button>
+        {canManage ? (
+          <button
+            onClick={() => { setForm(emptyForm()); setMsg(""); }}
+            className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-violet-700"
+          >
+            <Plus className="h-4 w-4" />{t("إضافة رقم", "Add number")}
+          </button>
+        ) : (
+          <p className="text-xs font-bold text-slate-500">
+            {t("تقدر تشوف الأرقام وتغيّر أساميها. الإضافة والإيقاف والحذف للأدمن بس.", "You can see the numbers and rename them. Adding, stopping and removing are for the admin only.")}
+          </p>
+        )}
         <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50">
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{t("تحديث", "Refresh")}
         </button>
       </div>
 
-      {/* Add / edit form */}
-      {form && (
+      {pageMsg && <p className="rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700">{pageMsg}</p>}
+
+      {/* Rename form (Hoda / Dr. Nessren): the name only */}
+      {form && !canManage && (
+        <div className="rounded-2xl border border-violet-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.08)]">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-black text-slate-900">{t("تغيير اسم الرقم", "Rename number")}</h2>
+            <button onClick={() => setForm(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+          </div>
+          <Field label={t("الاسم/الوصف", "Label")}>
+            <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder={t("مثلاً: بيردي السعودية #1", "e.g. Birdie KSA #1")} className={inputCls} />
+          </Field>
+          {msg && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{msg}</p>}
+          <div className="mt-4 flex gap-2">
+            <button onClick={() => void save()} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-violet-700 disabled:opacity-50">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}{t("حفظ", "Save")}
+            </button>
+            <button onClick={() => setForm(null)} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50">{t("إلغاء", "Cancel")}</button>
+          </div>
+        </div>
+      )}
+
+      {/* Add / edit form (owner) */}
+      {form && canManage && (
         <div className="rounded-2xl border border-violet-200 bg-white p-5 shadow-[0_18px_42px_rgba(15,23,42,0.08)]">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-black text-slate-900">{form.key ? t("تعديل الرقم", "Edit number") : t("رقم جديد", "New number")}</h2>
@@ -298,7 +345,9 @@ export function WhatsAppNumbersManager() {
                 </div>
                 <div className="flex gap-1">
                   <button onClick={() => { setForm({ ...n, access_token: "" }); setMsg(""); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-violet-600"><Pencil className="h-4 w-4" /></button>
-                  <button onClick={() => void remove(n.key)} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                  {canManage && (
+                    <button onClick={() => void remove(n.key)} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                  )}
                 </div>
               </div>
 
@@ -317,13 +366,15 @@ export function WhatsAppNumbersManager() {
 
               <div className="mt-auto flex items-center justify-between pt-4">
                 <span className={`text-xs font-bold ${n.active ? "text-emerald-600" : "text-slate-400"}`}>{n.active ? t("فعّال", "Active") : t("متوقف", "Inactive")}</span>
-                <button
-                  onClick={() => void toggle(n.key, !n.active)}
-                  className={`relative h-6 w-11 rounded-full transition ${n.active ? "bg-emerald-500" : "bg-slate-300"}`}
-                  aria-label="toggle"
-                >
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${n.active ? "left-0.5" : "left-[22px]"}`} />
-                </button>
+                {canManage && (
+                  <button
+                    onClick={() => void toggle(n.key, !n.active)}
+                    className={`relative h-6 w-11 rounded-full transition ${n.active ? "bg-emerald-500" : "bg-slate-300"}`}
+                    aria-label="toggle"
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${n.active ? "left-0.5" : "left-[22px]"}`} />
+                  </button>
+                )}
               </div>
             </div>
           ))}

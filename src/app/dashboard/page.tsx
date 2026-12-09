@@ -23,7 +23,6 @@ import {
   Wallet,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase";
 
 type CounterKey =
   | "employees"
@@ -74,27 +73,6 @@ const initialCounters: CounterState = {
   monitoring: 0,
   integrations: 0,
 };
-
-async function safeCount(tableName: string) {
-  const { count, error } = await supabase
-    .from(tableName)
-    .select("*", { count: "exact", head: true });
-
-  if (error) return 0;
-  return count ?? 0;
-}
-
-async function firstAvailableCount(tableNames: string[]) {
-  for (const tableName of tableNames) {
-    const { count, error } = await supabase
-      .from(tableName)
-      .select("*", { count: "exact", head: true });
-
-    if (!error) return count ?? 0;
-  }
-
-  return 0;
-}
 
 function isCustodyAsset(asset: AssetRow) {
   const status = (asset.status || "").toLowerCase();
@@ -216,31 +194,27 @@ export default function DashboardPage() {
   const fetchMovementCounters = useCallback(async () => {
     setLoading(true);
 
-    const [
-      employees,
-      departments,
-      temporaryCustodies,
-      subscriptions,
-      invoices,
-      budget,
-      tickets,
-      monitoring,
-      integrations,
-      assetsResult,
-    ] = await Promise.all([
-      safeCount("employees"),
-      safeCount("departments"),
-      firstAvailableCount(["temporary_custodies", "temp_custodies"]),
-      firstAvailableCount(["subscriptions", "company_subscriptions"]),
-      firstAvailableCount(["invoices", "billing_invoices", "subscription_invoices"]),
-      firstAvailableCount(["budget", "budgets", "finance_budget"]),
-      firstAvailableCount(["it_tickets", "tickets", "support"]),
-      firstAvailableCount(["monitoring_events", "monitoring_nodes", "systems"]),
-      firstAvailableCount(["taskedin_integrations", "api_integrations", "sync_targets"]),
-      supabase.from("assets").select("id, status, employee_id"),
-    ]);
+    // departments / temporary_custodies / assets / it_tickets are server-only now
+    // (anon revoked) — read them through the authed counters route in one call.
+    const clusterCounters = await fetch("/api/dashboard/counters")
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        return r.ok && j?.ok ? j : null;
+      })
+      .catch(() => null);
 
-    const assets = assetsResult.error ? [] : ((assetsResult.data || []) as AssetRow[]);
+    const departments = clusterCounters?.departments ?? 0;
+    const temporaryCustodies = clusterCounters?.temporaryCustodies ?? 0;
+    const tickets = clusterCounters?.itTickets ?? 0;
+    const employees = clusterCounters?.employees ?? 0;
+    const assets = (clusterCounters?.assets ?? []) as AssetRow[];
+    // Soft counters now come from the authed counters route too (item 10): the page
+    // no longer counts them from the browser with the anon key.
+    const subscriptions = clusterCounters?.subscriptions ?? 0;
+    const invoices = clusterCounters?.invoices ?? 0;
+    const budget = clusterCounters?.budget ?? 0;
+    const monitoring = clusterCounters?.monitoring ?? 0;
+    const integrations = clusterCounters?.integrations ?? 0;
     const nextCounters: CounterState = {
       employees,
       departments,
@@ -267,19 +241,12 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchMovementCounters();
 
-    const channel = supabase
-      .channel("dashboard-live-movement-gauges")
-      .on("postgres_changes", { event: "*", schema: "public", table: "employees" }, fetchMovementCounters)
-      .on("postgres_changes", { event: "*", schema: "public", table: "departments" }, fetchMovementCounters)
-      .on("postgres_changes", { event: "*", schema: "public", table: "assets" }, fetchMovementCounters)
-      .on("postgres_changes", { event: "*", schema: "public", table: "subscriptions" }, fetchMovementCounters)
-      .subscribe();
-
-    const fallbackRefresh = window.setInterval(fetchMovementCounters, 45000);
+    // Cluster tables are server-only now (anon revoked); realtime can't subscribe,
+    // so refresh on an interval instead.
+    const fallbackRefresh = window.setInterval(fetchMovementCounters, 20000);
 
     return () => {
       window.clearInterval(fallbackRefresh);
-      supabase.removeChannel(channel);
     };
   }, [fetchMovementCounters]);
 

@@ -1,5 +1,3 @@
-import { supabase } from "@/lib/supabase";
-
 export type AssetLifecycleEventType = "assigned" | "returned" | "transferred";
 
 export type AssetLifecycleEvent = {
@@ -27,18 +25,21 @@ export type LogAssetLifecycleInput = {
 /** Non-blocking lifecycle log — never throws; must not break custody workflow. */
 export async function logAssetLifecycleEvent(input: LogAssetLifecycleInput) {
   try {
-    const { error } = await supabase.from("asset_lifecycle_events").insert({
-      asset_id: input.assetId,
-      event_type: input.eventType,
-      employee_id: input.employeeId ?? null,
-      employee_name: input.employeeName?.trim() || null,
-      from_employee_id: input.fromEmployeeId ?? null,
-      from_employee_name: input.fromEmployeeName?.trim() || null,
-      note: input.note?.trim() || null,
+    const res = await fetch("/api/asset-lifecycle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        asset_id: input.assetId,
+        event_type: input.eventType,
+        employee_id: input.employeeId ?? null,
+        employee_name: input.employeeName?.trim() || null,
+        from_employee_id: input.fromEmployeeId ?? null,
+        from_employee_name: input.fromEmployeeName?.trim() || null,
+        note: input.note?.trim() || null,
+      }),
     });
-
-    if (error) {
-      console.warn("[AssetLifecycle] insert failed", error.message);
+    if (!res.ok) {
+      console.warn("[AssetLifecycle] insert failed", res.status);
     }
   } catch (error) {
     console.warn("[AssetLifecycle] unexpected error", error);
@@ -46,20 +47,20 @@ export async function logAssetLifecycleEvent(input: LogAssetLifecycleInput) {
 }
 
 export async function fetchAssetLifecycleEvents(assetId: number) {
-  const { data, error } = await supabase
-    .from("asset_lifecycle_events")
-    .select(
-      "id, asset_id, event_type, employee_id, employee_name, from_employee_id, from_employee_name, note, created_at",
-    )
-    .eq("asset_id", assetId)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.warn("[AssetLifecycle] fetch failed", error.message);
+  try {
+    const res = await fetch(
+      `/api/asset-lifecycle?asset_id=${encodeURIComponent(String(assetId))}`,
+    );
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.ok) {
+      console.warn("[AssetLifecycle] fetch failed", res.status);
+      return [] as AssetLifecycleEvent[];
+    }
+    return (payload.events as AssetLifecycleEvent[]) ?? [];
+  } catch (error) {
+    console.warn("[AssetLifecycle] unexpected error", error);
     return [] as AssetLifecycleEvent[];
   }
-
-  return (data as AssetLifecycleEvent[]) ?? [];
 }
 
 export function formatAssetLifecycleDateTime(

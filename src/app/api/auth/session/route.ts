@@ -99,10 +99,12 @@ export async function POST(request: NextRequest) {
     clearRateLimit(LOGIN_IP_KEY + ip);
     clearRateLimit(LOGIN_USER_KEY + normalized);
 
-    // 3) Enrich with the agent record (team drives inbox visibility).
+    // 3) Enrich with the agent record (team drives inbox visibility). The extra
+    // columns (allowed_paths, sip_extension, suitecrm_user_id) are returned to the
+    // login page so it no longer reads call_center_agents with the public anon key.
     const { data: agent } = await supabase
       .from("call_center_agents")
-      .select("team, brand, role, status")
+      .select("team, brand, role, status, allowed_paths, sip_extension, suitecrm_user_id")
       .eq("username", normalized)
       .maybeSingle();
 
@@ -119,6 +121,21 @@ export async function POST(request: NextRequest) {
     const title = String(employee.job_title || "").toLowerCase();
     const role = title.includes("manager") || title.includes("مدير") ? "manager" : "employee";
 
+    // Department name (server-side) so the login page no longer reads the
+    // employees→departments embed with the public anon key.
+    let departmentName: string | null = null;
+    const { data: empRow } = await supabase
+      .from("employees")
+      .select("department_id, departments(id, name)")
+      .eq("username", normalized)
+      .maybeSingle();
+    if (empRow) {
+      const dep = Array.isArray((empRow as { departments?: unknown }).departments)
+        ? (empRow as { departments: Array<{ name?: string }> }).departments[0]
+        : ((empRow as { departments?: { name?: string } }).departments ?? null);
+      departmentName = dep?.name ?? null;
+    }
+
     const token = signSession({
       u: normalized,
       n: String(employee.full_name || username),
@@ -128,10 +145,29 @@ export async function POST(request: NextRequest) {
       ar: agent?.role ? String(agent.role) : undefined,
     });
 
+    const agentRow = agent as {
+      brand?: string | null;
+      role?: string | null;
+      allowed_paths?: unknown;
+      sip_extension?: string | number | null;
+      suitecrm_user_id?: string | number | null;
+    } | null;
+
     return issue(request, token, {
       username: normalized,
       role,
       team: agent?.team ? String(agent.team) : null,
+      employeeId: employee.id,
+      fullName: String(employee.full_name || username),
+      jobTitle: String(employee.job_title || ""),
+      departmentName,
+      allowedPaths: Array.isArray(agentRow?.allowed_paths)
+        ? (agentRow!.allowed_paths as unknown[]).map((p) => String(p))
+        : [],
+      brand: agentRow?.brand ? String(agentRow.brand) : null,
+      agentRole: agentRow?.role ? String(agentRow.role) : null,
+      sipExtension: agentRow?.sip_extension ? String(agentRow.sip_extension) : null,
+      suitecrmUserId: agentRow?.suitecrm_user_id ? String(agentRow.suitecrm_user_id) : null,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "session error";
@@ -161,7 +197,20 @@ function tooMany(retryAfter: number) {
 function issue(
   request: NextRequest,
   token: string | null,
-  info: { username: string; role: string; team: string | null },
+  info: {
+    username: string;
+    role: string;
+    team: string | null;
+    employeeId?: number;
+    fullName?: string;
+    jobTitle?: string;
+    departmentName?: string | null;
+    allowedPaths?: string[];
+    brand?: string | null;
+    agentRole?: string | null;
+    sipExtension?: string | null;
+    suitecrmUserId?: string | null;
+  },
 ) {
   if (!token) {
     return NextResponse.json({ ok: false, error: "Could not sign session" }, { status: 500 });

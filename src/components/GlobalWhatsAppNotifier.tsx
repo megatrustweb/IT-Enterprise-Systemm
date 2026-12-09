@@ -173,6 +173,14 @@ export function GlobalWhatsAppNotifier() {
   const lastSeenAtRef = useRef<string>(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
   const chatHistoryEndRef = useRef<HTMLDivElement | null>(null);
   const activeMessageRef = useRef<InboundMessage | null>(null);
+  // On the chat pages the popup is never drawn, so it must never open either.
+  // Until 2 Dec 2026 it did open there, invisibly, on the last customer who wrote;
+  // nobody could close what nobody could see, so it stayed on him and marked his
+  // NEXT message read within 3 s, before the agent ever saw it as unread (and, by
+  // conversation id, even his support chat when the alert was a sales agent's).
+  // There it now only rings and notifies; reading is the agent opening the chat.
+  const onInboxPageRef = useRef(onInboxPage);
+  onInboxPageRef.current = onInboxPage;
 
   // Admin & the CRM manager (m_518) use MegaChat instead — never show the floating
   // popup/notification for them.
@@ -181,7 +189,7 @@ export function GlobalWhatsAppNotifier() {
   useEffect(() => {
     const role = (localStorage.getItem("user_role") || "").toLowerCase();
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
-    const suppress = role === "admin" || username === "admin" || username === "m_518";
+    const suppress = role === "admin" || username === "admin" || username === "m_518" || username === "dr.nessren" || username === "asmaa.ahmed";
     isAdminRef.current = suppress;
     setIsAdminUser(suppress);
   }, []);
@@ -203,6 +211,15 @@ export function GlobalWhatsAppNotifier() {
   useEffect(() => {
     activeMessageRef.current = activeMessage;
   }, [activeMessage]);
+
+  // Arriving on a chat page with a popup still open (opened on the Calls page, say)
+  // closes it WITHOUT marking anything read: the chat list there shows it as unread.
+  useEffect(() => {
+    if (!onInboxPage) return;
+    activeMessageRef.current = null;
+    setActiveMessage(null);
+    setIsCenterOpen(false);
+  }, [onInboxPage]);
 
   useEffect(() => {
     if (activeMessage?.customer_phone) {
@@ -250,9 +267,12 @@ export function GlobalWhatsAppNotifier() {
         return [message, ...prev].slice(0, 50);
       });
 
-      setActiveMessage(message);
-      setReplyText("");
-      setReplyError(null);
+      // Never on a chat page (see onInboxPageRef): there it only rings.
+      if (!onInboxPageRef.current) {
+        setActiveMessage(message);
+        setReplyText("");
+        setReplyError(null);
+      }
 
       void playNotificationSound();
       void showBrowserNotification(message);
@@ -363,12 +383,21 @@ export function GlobalWhatsAppNotifier() {
             lastSeenAtRef.current = msg.created_at;
           }
 
-          if (isSameWhatsAppThread(customerPhone)) {
+          // A message in the chat the agent is looking at needs no ring. On a chat
+          // page that is the chat open in the inbox, and only while this window is in
+          // front: a minimised or covered window still rings for it.
+          const onChatPage = onInboxPageRef.current;
+          const lookingAtIt =
+            isSameWhatsAppThread(customerPhone) &&
+            (!onChatPage || (document.visibilityState === "visible" && document.hasFocus()));
+          if (lookingAtIt) {
             shownMessageIdsRef.current[msg.id] = true;
             saveShownIds(brand, shownMessageIdsRef.current);
             notifyWhatsAppThreadInbound(customerPhone);
 
-            const openPopup = activeMessageRef.current;
+            // Marks read only from the popup the agent can SEE (never on a chat page,
+            // where the inbox's own open chat keeps itself read).
+            const openPopup = onChatPage ? null : activeMessageRef.current;
             if (openPopup && isSameWhatsAppThread(openPopup.customer_phone)) {
               void loadChatHistoryRef.current(openPopup.customer_phone, { silent: true });
               void markConversationRead(msg.conversation_id);

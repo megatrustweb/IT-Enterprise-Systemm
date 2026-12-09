@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Clock3, ExternalLink, Pencil, RadioTower, Save, Signal, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { verifyAdminGate } from "@/lib/admin-gate";
 
 type SimRegion = "egypt" | "ksa";
 
@@ -104,23 +105,23 @@ export function CallCenterSimControl() {
     window.setTimeout(() => setToast(null), 3000);
   };
 
-  const requireAdminPassword = () => {
+  const requireAdminPassword = async () => {
     if (!isAdminUser) {
       showToast(isAr ? "التعديل والمسح متاحان للأدمن فقط." : "Edit and delete are admin-only.");
       return false;
     }
     const password = window.prompt(isAr ? "أدخل باسورد الأدمن للمتابعة" : "Enter admin password to continue");
-    if (password !== "5608300") {
+    if (!(await verifyAdminGate(password))) {
       showToast(isAr ? "باسورد الأدمن غير صحيح." : "Invalid admin password.");
       return false;
     }
     return true;
   };
 
-  const openEditModal = (sim: CallCenterSim) => { if (!requireAdminPassword()) return; setEditingSim({ ...sim }); };
+  const openEditModal = async (sim: CallCenterSim) => { if (!(await requireAdminPassword())) return; setEditingSim({ ...sim }); };
 
-  const deleteSim = (sim: CallCenterSim) => {
-    if (!requireAdminPassword()) return;
+  const deleteSim = async (sim: CallCenterSim) => {
+    if (!(await requireAdminPassword())) return;
     if (!window.confirm(isAr ? `هل تريد حذف الخط ${sim.phoneNumber}؟` : `Delete line ${sim.phoneNumber}?`)) return;
     setSims((current) => current.filter((item) => item.id !== sim.id));
     showToast(isAr ? "تم حذف الخط." : "SIM line deleted.");

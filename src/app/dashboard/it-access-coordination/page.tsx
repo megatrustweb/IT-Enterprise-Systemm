@@ -22,9 +22,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase";
 import {
-  IT_ACCESS_ADMIN_PASSWORD,
   IT_ACCESS_ASSIGNMENTS_KEY,
   itAccessCategories,
   itAccessEntries,
@@ -32,6 +30,7 @@ import {
   type ITAccessAssignment,
   type ITAccessEntry,
 } from "@/data/itAccessData";
+import { verifyAdminGate } from "@/lib/admin-gate";
 
 type EmployeeOption = {
   id: number;
@@ -115,12 +114,15 @@ export default function ITAccessCoordinationPage() {
     setAssignments(readAssignments());
 
     const fetchEmployees = async () => {
-      const { data } = await supabase
-        .from("employees")
-        .select("id, full_name, job_title")
-        .order("full_name", { ascending: true });
-
-      setEmployees((data as EmployeeOption[]) ?? []);
+      try {
+        const res = await fetch("/api/employees");
+        const payload = await res.json().catch(() => null);
+        setEmployees(
+          res.ok && payload?.ok ? ((payload.employees as EmployeeOption[]) ?? []) : [],
+        );
+      } catch {
+        setEmployees([]);
+      }
     };
 
     fetchEmployees();
@@ -175,8 +177,8 @@ export default function ITAccessCoordinationPage() {
     setTimeout(() => setToast(null), 2600);
   };
 
-  const handleGateAccess = () => {
-    if (gatePassword !== IT_ACCESS_ADMIN_PASSWORD) {
+  const handleGateAccess = async () => {
+    if (!(await verifyAdminGate(gatePassword))) {
       showToast(isArabic ? "كلمة مرور الأدمن غير صحيحة" : "Invalid admin password");
       return;
     }
@@ -192,8 +194,8 @@ export default function ITAccessCoordinationPage() {
     setIsRevealed(false);
   };
 
-  const handleReveal = () => {
-    if (adminPassword !== IT_ACCESS_ADMIN_PASSWORD) {
+  const handleReveal = async () => {
+    if (!(await verifyAdminGate(adminPassword))) {
       showToast(isArabic ? "كلمة مرور الأدمن غير صحيحة" : "Invalid admin password");
       return;
     }

@@ -154,6 +154,14 @@ function getCurrentUsername() {
   return window.localStorage.getItem("ops_matrix_username")?.toLowerCase().trim() || "";
 }
 
+/**
+ * Accounts that have no phone at all (Asmaa Ahmed's archive-only account, 2026-11-24): the
+ * receiver never registers for them. Without this, an account with no extension of its own
+ * falls back to the shared "102" and its browser would knock that extension's real device
+ * off the PBX.
+ */
+const NO_PHONE_USERNAMES: ReadonlySet<string> = new Set(["asmaa.ahmed"]);
+
 function getCurrentCallCenterBrand() {
   if (typeof window === "undefined") return null;
   return (
@@ -1073,6 +1081,7 @@ export function InboundCallReceiver({
   };
 
   const registerAgent = async (nextExtension = extension, options?: { force?: boolean }) => {
+    if (NO_PHONE_USERNAMES.has(getCurrentUsername())) return;
     const forcedMappedExtension = getMappedExtensionFromUsername();
     const effectiveExtension = (forcedMappedExtension || nextExtension || "102").replace(/[^\d]/g, "");
     const authorizationPassword = getAuthorizationPassword(effectiveExtension);

@@ -1,9 +1,67 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ensureOdooModeratorUser } from "@/lib/odoo";
 import { fetchModerators } from "@/lib/moderation";
+import { normalizeAgentUsername } from "@/lib/agent-username";
+import { readSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+/** This route's error shape ({ ok: false, error }), with each language on its own too. */
+function refuse(status: number, reason: string, messageAr: string, messageEn: string) {
+  return NextResponse.json(
+    { ok: false, error: `${messageAr} / ${messageEn}`, reason, messageAr, messageEn },
+    { status },
+  );
+}
+
+/**
+ * The same rule as POST /api/call-center/agents, which this route calls with the
+ * caller's own cookie (and which checks it again there): the env owner, or someone
+ * whose LIVE call_center_agents row is active and manager or supervisor. Checked
+ * here first, so a refused caller reaches neither the agent create nor Odoo.
+ * Returns the refusal, or null when the caller may go on. Keep the two in step.
+ */
+async function refuseUnlessAllowed(request: NextRequest): Promise<NextResponse | null> {
+  const session = readSession(request);
+  if (!session) return refuse(401, "not_signed_in", "لازم تسجّل دخول الأول.", "Please sign in first.");
+  if (session.r === "admin") return null;
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return refuse(500, "not_configured", "قاعدة البيانات مش متظبطة على السيرفر.", "Supabase is not configured on the server.");
+  }
+  const { data, error } = await supabase
+    .from("call_center_agents")
+    .select("role, status")
+    .eq("username", normalizeAgentUsername(session.u))
+    .maybeSingle();
+  if (error) {
+    return refuse(
+      502,
+      "permission_check_failed",
+      "تعذّر التأكد من صلاحيتك دلوقتي. حاول تاني بعد شوية.",
+      "Could not check your permission right now. Please try again shortly.",
+    );
+  }
+  const row = data as { role?: string | null; status?: string | null } | null;
+  const role = String(row?.role || "").toLowerCase();
+  const status = String(row?.status || "").toLowerCase();
+  if (!row || status !== "active" || (role !== "manager" && role !== "supervisor")) {
+    return refuse(403, "not_allowed", "الصلاحية دي للمدير أو المشرف بحساب مفعّل بس.", "Only an active manager or supervisor can do this.");
+  }
+  return null;
+}
 
 /** GET → the current moderation agents (dynamic roster). */
 export async function GET() {
@@ -24,6 +82,9 @@ export async function GET() {
  */
 export async function POST(request: NextRequest) {
   try {
+    const refused = await refuseUnlessAllowed(request);
+    if (refused) return refused;
+
     const body = (await request.json()) as { full_name?: string; email?: string; brand?: string };
     const fullName = String(body.full_name || "").trim();
     const email = String(body.email || "").trim();

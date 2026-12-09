@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readSession } from "@/lib/session";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { ensureOdooUserForEmail } from "@/lib/odoo";
-import { buildOdooSsoUrl } from "@/lib/odoo-sso";
+import { buildOdooSsoUrl, odooLangFor } from "@/lib/odoo-sso";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
   try {
     const path = req.nextUrl.searchParams.get("path") || "/web";
     const safePath = path.startsWith("/") ? path : "/web";
+    // The page's language (?lang=ar|en): Odoo opens in the same one.
+    const lang = odooLangFor(req.nextUrl.searchParams.get("lang"));
 
     const session = readSession(req);
     if (!session?.u) {
@@ -39,7 +41,7 @@ export async function GET(req: NextRequest) {
     // Make sure they have an Odoo user (create on first use), then sign the SSO.
     await ensureOdooUserForEmail({ name: session.n || email, email }).catch(() => null);
 
-    return NextResponse.json({ ok: true, url: buildOdooSsoUrl(email, safePath) });
+    return NextResponse.json({ ok: true, url: buildOdooSsoUrl(email, safePath, undefined, lang) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "embed-url failed";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

@@ -65,13 +65,24 @@ export function clearRateLimit(key: string) {
 }
 
 /**
- * The caller's IP as the proxy reports it. nginx-proxy-manager sets
- * x-real-ip/x-forwarded-for; the left-most forwarded entry is the client. It is
- * spoofable in principle, which is why this is used for throttling only and never
- * for an access decision.
+ * The caller's IP as the TRUSTED proxy reports it — used for throttling, never for
+ * an access decision.
+ *
+ * Finding 18: this used to take the LEFT-most x-forwarded-for entry, which is
+ * whatever the client sent ("client, proxy…"). An attacker could rotate that header
+ * on every request and never meet the per-IP login throttle. nginx-proxy-manager
+ * OVERWRITES x-real-ip with the real connecting address on each request, so it is
+ * not forgeable — prefer it. Only if it is absent do we fall back to x-forwarded-for,
+ * and then to its RIGHT-most entry (the hop the trusted proxy appended), not the
+ * client-supplied left-most one.
  */
 export function clientIp(request: Request): string {
+  const real = request.headers.get("x-real-ip")?.trim();
+  if (real) return real;
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  if (forwarded) {
+    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return "unknown";
 }

@@ -30,6 +30,7 @@ import {
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { InboundCallReceiver } from "@/components/inbound-call-receiver";
+import { BuildWatcher } from "@/components/build-watcher";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/context/LanguageContext";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
@@ -106,8 +107,9 @@ const m2031AllowedPaths = [
 const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk", "/dashboard/agent-crm", "/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk", "/dashboard/agent-crm"];
-const callCenterCrmManagerUsernames = ["m_518", "m_7003"];
-// m_518 (CRM manager): CRM section only — full admin powers there, but deletes
+const callCenterCrmManagerUsernames = ["m_518", "dr.nessren", "m_7003"];
+// m_518 (CRM manager) and dr.nessren (Dr. Nessren, given exactly Hoda's pages on
+// 2026-11-19): CRM section only — full admin powers there, but deletes
 // require the admin delete password (enforced on the delete APIs).
 const callCenterCrmManagerAllowedPaths = [
   // The manager's home is the consolidated Call Center Manager dashboard; the CRM
@@ -119,9 +121,14 @@ const callCenterCrmManagerAllowedPaths = [
   "/dashboard/crm/call-center-egy-users",
   "/dashboard/crm/call-center-ksa-users",
   "/dashboard/crm/omnichannel-inbox",
-  "/dashboard/crm/call-center-agents",
+  // The old agents page (/dashboard/crm/call-center-agents) is gone from this list
+  // since 2026-11-19: agents are managed from the new Agents pane on the manager page.
   "/dashboard/crm/whatsapp-numbers",
   "/dashboard/crm/campaigns",
+  // The landline log. A call-centre manager is the person who asks what went
+  // out on the line and who answered it, and the page is read-only, so it sits
+  // with the rest of their supervision pages rather than behind IT.
+  "/dashboard/calls/gateway",
 ];
 
 const adminAllowedPaths = [
@@ -799,6 +806,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [displayName, setDisplayName] = useState("MegaMatrix User");
   const [displayTitle, setDisplayTitle] = useState("Ops Session");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  // Connected/offline read of the support line's own WhatsApp instance
+  // (birdie_support_2) — polled only on its own page, null while unknown.
+  const [supportLineConnected, setSupportLineConnected] = useState<boolean | null>(null);
   const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
   const [unreadNotificationIds, setUnreadNotificationIds] = useState<Set<string>>(
     () => new Set(),
@@ -808,6 +818,10 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   // Collapsible left sidebar — reclaims the horizontal space it eats on wide screens.
   // Applies to every account that uses the shell; the choice is remembered per browser.
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  // The two personal MegaChat pages (see isPersonalMegaChatPage) start with this
+  // sidebar hidden so the redesign gets the whole screen; the arrow still opens
+  // it, for this visit only, and the remembered choice above is left alone.
+  const [isPersonalSidebarOpen, setIsPersonalSidebarOpen] = useState(false);
   const hasLoadedNotificationsRef = useRef(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const isAdminUser = userRole === "admin";
@@ -1010,11 +1024,16 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     let isMounted = true;
 
     const fetchEmployeeIdentity = async () => {
-      const { data, error } = await supabase
-        .from("employees")
-        .select("full_name, job_title, username, avatar_url")
-        .eq("id", employeeId)
-        .maybeSingle();
+      let data: { full_name?: string | null; job_title?: string | null; username?: string | null; avatar_url?: string | null } | null = null;
+      let error: { message?: string } | null = null;
+      try {
+        const res = await fetch(`/api/employees?resource=profile&id=${encodeURIComponent(String(employeeId))}`);
+        const payload = await res.json().catch(() => null);
+        if (res.ok && payload?.ok) data = payload.employee;
+        else error = { message: payload?.error || "load failed" };
+      } catch (e) {
+        error = { message: e instanceof Error ? e.message : "load failed" };
+      }
 
       if (!isMounted) return;
 
@@ -1111,12 +1130,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
             return (payload.notifications ?? []) as ActivityRow[];
           })
           .catch(() => [] as ActivityRow[]),
-        supabase
-          .from("disbursement_requests")
-          .select("id, applicant_name, amount_number, created_at")
-          .eq("status", "Approved")
-          .order("created_at", { ascending: false })
-          .limit(20),
+        fetch("/api/disbursements?resource=approved&limit=20", { cache: "no-store" })
+          .then(async (response) => {
+            const payload = await response.json().catch(() => null);
+            return response.ok && payload?.ok
+              ? { data: payload.requests as ApprovedDisbursement[], error: null }
+              : { data: null, error: { message: payload?.error || "load failed" } };
+          })
+          .catch((error) => ({ data: null, error })),
       ]);
 
       if (disbursementResult.error) {
@@ -1178,40 +1199,16 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
     void refreshNotifications(false);
 
-    const channel = supabase
-      .channel(`dashboard-admin-activity-${employeeId || "admin"}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "admin_activity_notifications",
-        },
-        () => {
-          void refreshNotifications(true);
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "disbursement_requests",
-          filter: "status=eq.Approved",
-        },
-        () => {
-          void refreshNotifications(true);
-        },
-      )
-      .subscribe();
-
+    // admin_activity_notifications and disbursement_requests are locked (no anon
+    // grants), so a browser realtime subscription can no longer read them. The 15s
+    // poll against the authenticated /api/admin/activity + /api/disbursements routes
+    // is the source of truth now.
     const pollTimer = window.setInterval(() => {
       void refreshNotifications(true);
     }, 15000);
 
     return () => {
       window.clearInterval(pollTimer);
-      void supabase.removeChannel(channel);
     };
   }, [employeeId, isAdminUser, isAuthorized, language]);
 
@@ -1230,6 +1227,31 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       /* ignore storage errors */
     }
   }, []);
+
+  // Support agents asked to see whether the new support line (birdie_support_2)
+  // is actually linked — reuses the same Evolution status read the WhatsApp
+  // Numbers admin page uses, scoped to this one page so no other agent pays for it.
+  useEffect(() => {
+    if (!pathname.startsWith("/dashboard/birdie-support")) return;
+    let cancelled = false;
+    const checkSupportLine = () => {
+      fetch("/api/whatsapp/evolution/qr?instance=birdie_support_2", { cache: "no-store" })
+        .then((response) => response.json().catch(() => null))
+        .then((payload) => {
+          if (cancelled) return;
+          setSupportLineConnected(typeof payload?.connected === "boolean" ? payload.connected : null);
+        })
+        .catch(() => {
+          if (!cancelled) setSupportLineConnected(null);
+        });
+    };
+    checkSupportLine();
+    const timer = window.setInterval(checkSupportLine, 45000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pathname]);
 
   const toggleSidebar = () => {
     setIsSidebarCollapsed((prev) => {
@@ -1328,6 +1350,35 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     pathname.startsWith("/dashboard/call-center-melsya") ||
     pathname.startsWith("/dashboard/agent");
   const isLightWorkspacePage = isCallCenterEgyPage || isBirdieAgentPage;
+  // The redesigned MegaChat workspace (Birdie/Melsya agents + Technical
+  // Support) wants the full viewport, not the dashboard's usual padded,
+  // width-capped content column — every other page keeps that untouched.
+  // 2026-11-19: the call-center manager (m_518) and the campaign monitor
+  // (m_44077) moved to the same redesigned MegaChat workspace on their own pages,
+  // so those two pages take the same chrome: full-bleed content and the MegaChat
+  // header. Keyed to the username AND the page (the manager list also holds
+  // m_7003, and their other pages keep the usual look).
+  const isHudaMegaChatPage =
+    ((sessionUsername === "m_518" || sessionUsername === "dr.nessren") &&
+      pathname.startsWith("/dashboard/call-center/manager")) ||
+    // Asmaa Ahmed (operations & specialists manager, 2026-11-24): her one page, the
+    // customer archive, on the same MegaChat chrome.
+    (sessionUsername === "asmaa.ahmed" && pathname.startsWith("/dashboard/customer-archive"));
+  const isToqaMegaChatPage =
+    sessionUsername === "m_44077" && pathname.startsWith("/dashboard/crm/omnichannel-inbox");
+  const isPersonalMegaChatPage = isHudaMegaChatPage || isToqaMegaChatPage;
+  const isMegaChatFullBleedPage =
+    pathname.startsWith("/dashboard/agent-desk") ||
+    pathname.startsWith("/dashboard/birdie-support") ||
+    isPersonalMegaChatPage;
+  // The header's white card (the agents' look) on those two pages as well, without
+  // turning on isLightWorkspacePage itself: that one also brings the Sanad teal
+  // background and renames the internal directory.
+  const isLightHeader = isLightWorkspacePage || isPersonalMegaChatPage;
+  const isShellSidebarHidden = isPersonalMegaChatPage ? !isPersonalSidebarOpen : isSidebarCollapsed;
+  const onToggleShellSidebar = isPersonalMegaChatPage
+    ? () => setIsPersonalSidebarOpen((open) => !open)
+    : toggleSidebar;
 
   const workspaceMainClass = isCallCenterEgyPage
     ? "overflow-x-hidden bg-gradient-to-br from-sky-50 via-white to-orange-50 text-slate-800"
@@ -1398,10 +1449,14 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           )}
         </>
       )}
-      <div className="relative z-10 mx-auto flex min-h-screen w-full min-w-0 max-w-[1600px] flex-col gap-3 overflow-x-hidden p-2 pb-safe sm:gap-5 sm:p-3 lg:flex-row lg:p-6">
+      <div
+        className={`relative z-10 mx-auto flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden pb-safe lg:flex-row ${
+          isMegaChatFullBleedPage ? "max-w-full gap-0 p-2 sm:p-2 lg:p-2" : "max-w-[1600px] gap-3 p-2 sm:gap-5 sm:p-3 lg:p-6"
+        }`}
+      >
         <aside
           className={`hidden w-80 shrink-0 rounded-3xl border border-slate-400/70 bg-[#e7eff5] p-6 text-slate-950 shadow-[0_22px_55px_rgba(15,23,42,0.12)] ${
-            isSidebarCollapsed ? "" : "lg:block"
+            isShellSidebarHidden ? "" : "lg:block"
           }`}
         >
           <Link
@@ -1674,12 +1729,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         <div className="hidden shrink-0 items-center lg:flex">
           <button
             type="button"
-            onClick={toggleSidebar}
-            aria-label={isSidebarCollapsed ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
-            title={isSidebarCollapsed ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
+            onClick={onToggleShellSidebar}
+            aria-label={isShellSidebarHidden ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
+            title={isShellSidebarHidden ? "إظهار القائمة الجانبية" : "إخفاء القائمة الجانبية"}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-md transition hover:bg-slate-100 hover:text-slate-900"
           >
-            {isSidebarCollapsed ? (
+            {isShellSidebarHidden ? (
               <ChevronRight className="h-5 w-5" />
             ) : (
               <ChevronLeft className="h-5 w-5" />
@@ -1693,31 +1748,47 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           transition={{ duration: 0.3 }}
           className="min-w-0 w-full max-w-full flex-1 overflow-x-hidden"
         >
-          <div className={`${isLightWorkspacePage ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-3 grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2 sm:mb-5 sm:flex sm:flex-wrap sm:gap-3 sm:rounded-2xl sm:px-3 sm:py-3 lg:rounded-3xl lg:px-5`}>
+          <div className={`${isLightHeader ? "border border-slate-200/80 bg-white/90 text-slate-800 shadow-[0_16px_40px_rgba(15,23,42,0.08)]" : "glass-panel"} relative z-[120] mb-3 grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2 sm:mb-5 sm:flex sm:flex-wrap sm:gap-3 sm:rounded-2xl sm:px-3 sm:py-3 lg:rounded-3xl lg:px-5`}>
             <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:gap-3">
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg p-1 sm:h-10 sm:w-10 sm:rounded-xl sm:p-1.5 lg:h-11 lg:w-11 lg:rounded-2xl lg:p-2 ${isBirdieAgentPage ? "border border-blue-200/70 bg-gradient-to-br from-blue-50 to-white shadow-sm" : isLightWorkspacePage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
-                <Image
-                  src="/mega-trust-logo.png"
-                  alt="MegaTrust Group logo"
-                  width={36}
-                  height={36}
-                  className="h-9 w-9 object-contain"
-                  priority
-                />
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg p-1 sm:h-10 sm:w-10 sm:rounded-xl sm:p-1.5 lg:h-11 lg:w-11 lg:rounded-2xl lg:p-2 ${isMegaChatFullBleedPage ? "border border-amber-200/70 bg-amber-50" : isBirdieAgentPage ? "border border-blue-200/70 bg-gradient-to-br from-blue-50 to-white shadow-sm" : isLightWorkspacePage ? "border border-teal-200/70 bg-gradient-to-br from-teal-50 to-orange-50 shadow-sm" : "border border-cyan-300/25 bg-slate-950/60 shadow-[0_0_18px_rgba(34,211,238,0.14)]"}`}>
+                {isMegaChatFullBleedPage ? (
+                  <MessagesSquare className="h-5 w-5 text-amber-700 sm:h-6 sm:w-6" />
+                ) : (
+                  <Image
+                    src="/mega-trust-logo.png"
+                    alt="MegaTrust Group logo"
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 object-contain"
+                    priority
+                  />
+                )}
               </div>
               <div className="min-w-0">
-                <p className={`truncate text-sm font-black tracking-tight sm:text-base lg:text-lg ${isBirdieAgentPage ? "text-blue-800" : isCallCenterEgyPage ? "text-teal-800" : "text-slate-950"}`}>
-                  {isCallCenterEgyPage
-                    ? (language === "ar" ? "سند — مركز الاتصال" : "Sanad Call Center")
-                    : isBirdieAgentPage
-                      ? (language === "ar" ? "بيردي — مركز الاتصال" : "Birdie Call Center")
-                      : "MegaMatrix"}
+                <p className={`truncate text-sm font-black tracking-tight sm:text-base lg:text-lg ${isMegaChatFullBleedPage ? "text-amber-800" : isBirdieAgentPage ? "text-blue-800" : isCallCenterEgyPage ? "text-teal-800" : "text-slate-950"}`}>
+                  {isMegaChatFullBleedPage
+                    ? "MegaChat"
+                    : isCallCenterEgyPage
+                      ? (language === "ar" ? "سند — مركز الاتصال" : "Sanad Call Center")
+                      : isBirdieAgentPage
+                        ? (language === "ar" ? "بيردي — مركز الاتصال" : "Birdie Call Center")
+                        : "MegaMatrix"}
                 </p>
-                <p className={`truncate text-[10px] font-semibold text-slate-500 sm:hidden ${isLightWorkspacePage ? "" : "hidden"}`}>
+                <p className={`truncate text-[10px] font-semibold text-slate-500 sm:hidden ${isLightHeader ? "" : "hidden"}`}>
                   {displayName}
                 </p>
-                <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isBirdieAgentPage ? "text-blue-600/80" : isLightWorkspacePage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
-                  {isBirdieAgentPage ? "birdie KSA" : "Ops Center"}
+                <p className={`hidden font-mono text-[10px] uppercase tracking-[0.2em] sm:block ${isMegaChatFullBleedPage ? "text-amber-600/80" : isBirdieAgentPage ? "text-blue-600/80" : isLightWorkspacePage ? "text-teal-600/80" : "text-cyan-300/80"}`}>
+                  {isMegaChatFullBleedPage
+                    ? (pathname.startsWith("/dashboard/birdie-support")
+                      ? "SUPPORT"
+                      : isHudaMegaChatPage
+                        ? "CALL CENTER"
+                        : isToqaMegaChatPage
+                          ? "CAMPAIGN MONITOR"
+                          : "BIRDIE SALES")
+                    : isBirdieAgentPage
+                      ? "birdie KSA"
+                      : "Ops Center"}
                 </p>
               </div>
             </div>
@@ -1728,9 +1799,12 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               <Link
                 href="/dashboard/account"
                 title={language === "en" ? "My account" : "حسابى"}
-                className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 transition hover:-translate-y-0.5 md:flex ${isLightWorkspacePage ? "border border-slate-200/80 bg-slate-50/90 shadow-sm hover:border-teal-300" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md hover:border-cyan-300/50"}`}
+                className={`hidden min-w-0 items-center gap-2 rounded-2xl px-3 py-2 transition hover:-translate-y-0.5 md:flex ${isLightHeader ? "border border-slate-200/80 bg-slate-50/90 shadow-sm hover:border-teal-300" : "border border-cyan-300/20 bg-slate-950/45 shadow-[0_0_18px_rgba(34,211,238,0.1)] backdrop-blur-md hover:border-cyan-300/50"}`}
               >
-                {avatarUrl ? (
+                {/* The icon renders mis-themed (dark-glass styling) on the MegaChat
+                    full-bleed pages, which are always light — invisible against
+                    their white header. Name + title alone read fine without it. */}
+                {isMegaChatFullBleedPage ? null : avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={avatarUrl}
@@ -1741,25 +1815,26 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   <UserCircle2 className={`h-5 w-5 shrink-0 ${isBirdieAgentPage ? "text-blue-600" : isLightWorkspacePage ? "text-teal-600" : "text-cyan-300"}`} />
                 )}
                 <div className="min-w-0">
-                  <p className={`max-w-48 truncate text-sm font-bold ${isLightWorkspacePage ? "text-slate-800" : "text-slate-100"}`}>
+                  <p className={`max-w-48 truncate text-sm font-bold ${isLightHeader ? "text-slate-800" : "text-slate-100"}`}>
                     {displayName}
                   </p>
-                  <p className={`max-w-48 truncate text-[10px] uppercase tracking-[0.14em] ${isLightWorkspacePage ? "text-slate-500" : "text-slate-400"}`}>
+                  <p className={`max-w-48 truncate text-[10px] uppercase tracking-[0.14em] ${isLightHeader ? "text-slate-500" : "text-slate-400"}`}>
                     {displayTitle}
                   </p>
                 </div>
               </Link>
 
+              {/* Hidden outright on the technical-support pages by request — support
+                  agents do not use the internal directory from here. */}
+              {!isBirdieAgentPage && !pathname.startsWith("/dashboard/birdie-support") && sessionUsername !== "asmaa.ahmed" && (
               <button
                 type="button"
                 onClick={() => setIsOutboundDirectoryOpen(true)}
                 title={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
                 className={`group inline-flex mobile-touch items-center justify-center gap-2 rounded-xl px-3 transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
-                  isBirdieAgentPage
-                    ? "border border-blue-200/80 bg-blue-50 text-blue-800 shadow-sm hover:border-blue-300 hover:bg-blue-100"
-                    : isLightWorkspacePage
-                      ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
-                      : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
+                  isLightHeader
+                    ? "border border-teal-200/80 bg-teal-50 text-teal-800 shadow-sm hover:border-teal-300 hover:bg-teal-100"
+                    : "border border-emerald-300/45 bg-emerald-500/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.22)] backdrop-blur-md hover:border-emerald-300/75 hover:bg-emerald-500/25"
                 }`}
                 aria-label={language === "en" ? "Internal Call Directory" : "دليل الاتصال الداخلي"}
               >
@@ -1768,6 +1843,39 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                   {language === "en" ? "Internal Calls" : "الاتصال الداخلي"}
                 </span>
               </button>
+              )}
+
+              {/* Connected/offline read of the new support line's own WhatsApp
+                  session — support agents asked to see this at a glance. */}
+              {pathname.startsWith("/dashboard/birdie-support") && (
+                <span
+                  title={language === "en" ? "New support line's WhatsApp connection" : "حالة اتصال خط الدعم الفني الجديد بالواتساب"}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black ${
+                    supportLineConnected === true
+                      ? "border-emerald-300/70 bg-emerald-50 text-emerald-700"
+                      : supportLineConnected === false
+                        ? "border-rose-300/70 bg-rose-50 text-rose-700"
+                        : "border-slate-200 bg-slate-50 text-slate-400"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      supportLineConnected === true
+                        ? "bg-emerald-500"
+                        : supportLineConnected === false
+                          ? "animate-pulse bg-rose-500"
+                          : "bg-slate-300"
+                    }`}
+                  />
+                  <span className="hidden text-xs font-black lg:inline">
+                    {supportLineConnected === true
+                      ? (language === "en" ? "Support line online" : "خط الدعم متصل")
+                      : supportLineConnected === false
+                        ? (language === "en" ? "Support line offline" : "خط الدعم غير متصل")
+                        : (language === "en" ? "Checking…" : "جارِ التحقق…")}
+                  </span>
+                </span>
+              )}
 
               {isAdminUser && (
               <div ref={notificationsRef} className="relative">
@@ -1859,7 +1967,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 title={language === "en" ? "My account" : "حسابى"}
                 aria-label={language === "en" ? "My account" : "حسابى"}
                 className={`group inline-flex mobile-touch items-center justify-center rounded-xl px-2.5 transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 md:hidden ${
-                  isLightWorkspacePage
+                  isLightHeader
                     ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-teal-200 hover:bg-teal-50"
                     : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-cyan-400/30"
                 }`}
@@ -1882,7 +1990,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 onClick={handleLogout}
                 title={language === "en" ? "Logout" : "تسجيل الخروج"}
                 className={`group inline-flex mobile-touch items-center gap-2 rounded-xl px-3 text-sm font-medium transition-all duration-200 active:scale-[0.98] sm:hover:-translate-y-0.5 ${
-                  isLightWorkspacePage
+                  isLightHeader
                     ? "border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     : "border border-slate-800/85 bg-slate-900/50 text-slate-300 shadow-[0_0_15px_rgba(15,23,42,0.25)] backdrop-blur-md hover:border-rose-500/30 hover:bg-rose-950/20 hover:text-rose-100"
                 }`}
@@ -2139,6 +2247,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               </div>
             </div>
           )}
+          <BuildWatcher />
           <InboundCallReceiver
             showPanel={false}
             incomingEnabled={!isCallCenterEgyOnlyUser || isLightWorkspacePage}

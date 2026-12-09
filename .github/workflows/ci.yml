@@ -1,0 +1,37 @@
+name: CI (build check)
+
+# فحص بناء فقط — لا ينشر أي حاجة على السيرفر.
+# يشتغل على كل push لبرانش development، وعلى كل Pull Request رايح لـ main.
+# الهدف: نكتشف أخطاء الـTypeScript/الـimports/البناء قبل ما الكود يتدمج في main
+# ويتنشر على البرودكشن.
+on:
+  push:
+    branches: [development]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build (compile check)
+        # ملاحظة: متغيّرات NEXT_PUBLIC_* مش موجودة هنا (موجودة في .env على السيرفر فقط)،
+        # فده فحص تجميع للكود بيمسك أخطاء الـTypeScript والـimports، مش بناء إنتاجي كامل.
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: npm run build

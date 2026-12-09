@@ -95,6 +95,10 @@ export async function ensureOdooLeadForWhatsApp(opts: {
   phone: string;
   name?: string | null;
   brand?: string | null;
+  /** The actual product line for the lead's name tag, when it differs from
+   *  `brand` (Mismon/Iboria ride Melsya's team/routing but must not be
+   *  mislabeled "ميلسيا"). Defaults to `brand`. */
+  productLine?: string | null;
   message?: string | null;
   agentEmail?: string | null;
   agentName?: string | null;
@@ -139,7 +143,7 @@ export async function ensureOdooLeadForWhatsApp(opts: {
     const partnerId = await ensureOdooPartner(phone, name).catch(() => null);
     const channel = opts.channelLabel === undefined ? " واتساب" : opts.channelLabel ? ` ${opts.channelLabel}` : "";
     const values: Record<string, unknown> = {
-      name: `${brandLeadPrefix(opts.brand)}${channel} — ${name || phone}`,
+      name: `${brandLeadPrefix(opts.productLine || opts.brand)}${channel} — ${name || phone}`,
       contact_name: name || undefined,
       phone,
       type: "lead",
@@ -857,6 +861,8 @@ function brandLeadPrefix(brand?: string | null): string {
   const b = String(brand || "").toLowerCase();
   if (b === "birdie") return "بيردي";
   if (b === "melsya") return "ميلسيا";
+  if (b === "mismon") return "مس مون";
+  if (b === "iboria") return "إيبوريا";
   if (b === "sanad") return "سند";
   return "عميل";
 }

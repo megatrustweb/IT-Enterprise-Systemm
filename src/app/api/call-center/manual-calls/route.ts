@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   countCallCenterLogsForDay,
   EGYPT_CALLS_TABLE,
@@ -8,6 +8,7 @@ import {
 } from "@/lib/call-center-db";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { ensureOdooLeadForCall } from "@/lib/odoo";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,10 +20,18 @@ function getDateRange(dateValue: string) {
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
+    const session = readSession(req);
+    if (!session?.u) {
+      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+    }
     const url = new URL(req.url);
-    const agentUsername = url.searchParams.get("agent_username")?.trim();
+    let agentUsername = url.searchParams.get("agent_username")?.trim();
+    // A plain agent may read ONLY their own call log; a manager/admin may read
+    // any agent's. Before this, agent_username came from the query so any agent
+    // could read a colleague's calls (BOLA).
+    if (!canManageCallCenter(session)) agentUsername = String(session.u);
     const date = url.searchParams.get("date")?.trim();
     const search = url.searchParams.get("search")?.replace(/\D/g, "") || "";
     const table = getCallCenterTable(url.searchParams.get("table") || EGYPT_CALLS_TABLE);
@@ -86,12 +95,23 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const session = readSession(req);
+    if (!session?.u) {
+      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+    }
     const body = await req.json();
     const table = getCallCenterTable(body?.table || EGYPT_CALLS_TABLE);
 
-    if (!body?.agent_username || !body?.phone_number || !body?.routed_number) {
+    // A plain agent may log ONLY under their own name; a manager/admin may log
+    // for any agent. Before this, agent_username came from the body so any agent
+    // could forge a call log attributed to a colleague (KPI/commission tampering).
+    const actorUsername = canManageCallCenter(session)
+      ? String(body?.agent_username || "")
+      : String(session.u);
+
+    if (!actorUsername || !body?.phone_number || !body?.routed_number) {
       return NextResponse.json(
         { ok: false, error: "agent_username, phone_number, and routed_number are required" },
         { status: 400 },
@@ -100,7 +120,7 @@ export async function POST(req: Request) {
 
     const { data, error } = await insertCallCenterLog(
       {
-        agent_username: String(body.agent_username),
+        agent_username: actorUsername,
         agent_display_name: body.agent_display_name ?? null,
         agent_extension: body.agent_extension ?? null,
         phone_number: String(body.phone_number),
@@ -129,7 +149,7 @@ export async function POST(req: Request) {
     // the agent's logging and can never break it.
     void (async () => {
       try {
-        const { data: agent } = await getAgentByUsername(String(body.agent_username));
+        const { data: agent } = await getAgentByUsername(actorUsername);
         if (!agent) return;
         const status = String(body.status ?? "Dialed");
         await ensureOdooLeadForCall({

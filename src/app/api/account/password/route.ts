@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { readSession } from "@/lib/session";
+import { readSession, signSession, sessionCookieOptions } from "@/lib/session";
 import { hitRateLimit, isRateLimited, clearRateLimit, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -109,8 +109,37 @@ export async function POST(req: NextRequest) {
 
   clearRateLimit(KEY + me);
 
-  // The session cookie stays valid on purpose: the person at the keyboard just
-  // proved they know the old password, and signing them out of the device they
-  // are holding only sends them back to the login screen to type the new one.
-  return NextResponse.json({ ok: true, message: "تم تغيير الباسورد بنجاح." });
+  // Immediately retire this account's OTHER sessions (owner's decision, 6 Dec). A
+  // self-service password change now stamps sessions_valid_after = now() — the same
+  // column the manager flow and middleware already use — so every cookie issued
+  // before this instant stops working within the middleware's 60s cache. A forgotten
+  // or shared login therefore dies the moment its password changes, instead of
+  // lingering until the manager next opens their team page. Best-effort: this must
+  // never fail a password change that already succeeded, and only agents carry the
+  // column (a pure-employee admin simply keeps their other sessions until expiry).
+  const { error: signoutErr } = await supabase
+    .from("call_center_agents")
+    .update({ sessions_valid_after: new Date().toISOString() })
+    .eq("username", me);
+  if (signoutErr) {
+    console.warn(`[account/password] other sessions of ${me} not retired: ${signoutErr.message}`);
+  }
+
+  // The device at this keyboard keeps working: the person just proved they know the
+  // old password, so signing THEM out would only bounce them to /login to type the
+  // new one. Re-issue this one cookie with a fresh issued-at (just past the stamp
+  // above), carrying the same identity — so only the OTHER sessions fall.
+  const res = NextResponse.json({ ok: true, message: "تم تغيير الباسورد بنجاح." });
+  const fresh = signSession({
+    u: session.u,
+    n: session.n,
+    r: session.r,
+    t: session.t,
+    b: session.b,
+    ar: session.ar,
+  });
+  if (fresh) {
+    res.cookies.set({ ...sessionCookieOptions(req.nextUrl.protocol === "https:"), value: fresh });
+  }
+  return res;
 }

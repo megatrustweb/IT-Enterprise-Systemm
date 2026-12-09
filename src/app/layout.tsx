@@ -4,7 +4,7 @@ import { LanguageProvider } from "../components/language-provider";
 import { VersionWatcher } from "../components/version-watcher";
 
 export const metadata: Metadata = {
-  title: "IT Enterprise ERP",
+  title: "Mega Chat",
 };
 
 export const viewport: Viewport = {

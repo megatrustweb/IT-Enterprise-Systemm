@@ -4,15 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock, BadgeDollarSign,
   TrendingUp, Users, RefreshCw, Loader2, ExternalLink, Package,
-  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, BarChart3,
+  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, BarChart3, Smartphone, Radar,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { ManagerRecordings } from "@/components/manager-recordings";
 import { CampaignsWorkspace } from "@/components/campaigns-workspace";
 import { CampaignDashboard } from "@/components/campaign-dashboard";
+import { CampaignDashboardRedesign } from "@/components/campaign-dashboard-redesign";
 import { OdooEmbed } from "@/components/odoo-embed";
 import { CallCenterAgentsManager } from "@/components/call-center-agents-manager";
+import { TeamAgentsManager } from "@/components/team-agents-manager";
+import { WhatsAppLinesBoard } from "@/components/whatsapp-lines-board";
+import { LiveDashboard } from "@/components/live-dashboard";
 import { OmnichannelInboxWorkspace } from "@/components/omnichannel-inbox-workspace";
+import GatewayCallLog from "@/app/dashboard/calls/gateway/page";
 
 type CallTotals = {
   total: number; inbound: number; outbound: number;
@@ -85,7 +90,17 @@ export function CallCenterManagerDashboard() {
   const isAr = language === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
-  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo">("overview");
+  // Huda (m_518) — a lighter page: fewer tabs to render/fetch (Overview is calls
+  // -focused, not her concern), the header's export/refresh controls dropped since
+  // they belong to the Overview tab she no longer has, and her own tab order
+  // (MegaChat dashboard, Chat, Campaigns, Agents). Read straight from localStorage
+  // (same source every other per-user check in this app already uses), so this
+  // costs no extra request.
+  const [isHuda, setIsHuda] = useState(false);
+  // Hoda herself (m_518): also Overview, Call recordings and the Odoo dashboard (2026-12-02).
+  const [isHodaOnly, setIsHodaOnly] = useState(false);
+
+  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo" | "landline" | "lines" | "live">("overview");
   const [scope, setScope] = useState<Scope>("all");
   const [period, setPeriod] = useState<Period>("month");
   const [customFrom, setCustomFrom] = useState("");
@@ -93,6 +108,40 @@ export function CallCenterManagerDashboard() {
   const [data, setData] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>("");
+
+  // 2026-11-19: her page uses the MegaChat redesign (the agents' warm look), with
+  // her other workspaces in its sidebar instead of the tab row. Light/dark is the
+  // same per-browser choice the agents' pages keep in localStorage "mc_theme".
+  const [theme, setTheme] = useState<"dark" | "light">("light");
+
+  useEffect(() => {
+    // Dr. Nessren (dr.nessren) has exactly Hoda's page since 2026-11-19.
+    const signedInAs = (localStorage.getItem("ops_matrix_username") || "").toLowerCase().trim();
+    const huda = signedInAs === "m_518" || signedInAs === "dr.nessren";
+    setIsHuda(huda);
+    setIsHodaOnly(signedInAs === "m_518");
+    // She has no Overview tab at all, so land her on her own first tab instead of a
+    // view with nothing to show for it.
+    if (huda) setView("megachat");
+    try {
+      const saved = localStorage.getItem("mc_theme");
+      if (saved === "light" || saved === "dark") setTheme(saved);
+    } catch {
+      /* localStorage unavailable: keep the light theme */
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: "dark" | "light" = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("mc_theme", next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   const usingCustomRange = Boolean(customFrom && customTo);
 
@@ -114,7 +163,10 @@ export function CallCenterManagerDashboard() {
     } finally { setLoading(false); }
   }, [scope, period, customFrom, customTo, isAr]);
 
-  useEffect(() => { void load(); }, [load]);
+  // Huda has no Overview tab to ever show this data, so skip fetching it for her.
+  // Huda/Nessren see Overview only when Hoda opens it from her sidebar (2026-12-02).
+  const needOverview = !isHuda || view === "overview";
+  useEffect(() => { if (needOverview) void load(); }, [load, needOverview]);
 
   // ---- LIVE board: poll active calls every 3s + a 1s tick for the timers ----
   const [live, setLive] = useState<LiveCall[]>([]);
@@ -243,90 +295,12 @@ export function CallCenterManagerDashboard() {
   const currency = scope === "egypt" ? "EGP" : (sales?.totals.currency || "SAR");
   const money = (n: number) => `${Math.round(n).toLocaleString("en-US")} ${currency}`;
 
-  return (
-    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
-      {/* Header + filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Users className="h-6 w-6 text-indigo-600" />
-            {t("لوحة مدير الكول سنتر", "Call Center Manager")}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {t("كل الوكلاء والمناطق والمنتجات في مكان واحد", "All agents, regions and products in one place")}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {view === "overview" && (
-            <button
-              onClick={exportCsv}
-              disabled={!data?.calls.byAgent?.length}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Download className="h-4 w-4" /> {t("تصدير CSV", "Export CSV")}
-            </button>
-          )}
-          <button
-            onClick={() => void load()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            {t("تحديث", "Refresh")}
-          </button>
-        </div>
-      </div>
-
-      {/* View tabs */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 pb-2">
-        {([["overview", t("نظرة عامة", "Overview")], ["recordings", t("تسجيلات المكالمات", "Call recordings")], ["whatsapp", t("الشات (واتساب)", "Chat (WhatsApp)")], ["campaigns", t("حملات واتساب", "WhatsApp Campaigns")], ["agents", t("الوكلاء", "Agents")], ["megachat", t("داشبورد ميجا شات", "MegaChat dashboard")], ["odoo", t("داشبورد أودو", "Odoo dashboard")]] as ["overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo", string][]).map(([v, label]) => (
-          <button key={v} onClick={() => setView(v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${view === v ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
-            {v === "recordings" && <FileAudio className="h-4 w-4" />}
-            {v === "whatsapp" && <MessageCircle className="h-4 w-4" />}
-            {v === "campaigns" && <Megaphone className="h-4 w-4" />}
-            {v === "agents" && <Users className="h-4 w-4" />}
-            {v === "megachat" && <BarChart3 className="h-4 w-4" />}
-            {v === "odoo" && <ExternalLink className="h-4 w-4" />}
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {/* Recordings tab */}
-      {view === "recordings" && <ManagerRecordings />}
-
-      {/* WhatsApp/chat control — the call-center team's conversations (Sanad +
-          sales), assign/reassign any number to any agent. Moderation + support
-          are excluded (they have their own managers). */}
-      {view === "whatsapp" && (
-        <OmnichannelInboxWorkspace teamScope="call_center" embedded enableCalling={false} />
-      )}
-
-      {/* WhatsApp Campaigns — the manager owns campaigns for the sales lines. */}
-      {view === "campaigns" && <CampaignsWorkspace />}
-
-      {/* Agents tab — onboard / manage call-center agents */}
-      {view === "agents" && <CallCenterAgentsManager />}
-
-      {/* SIM / lines control (moved here from the old Call Center landing). */}
-      {/* The MegaChat campaign dashboard — the same analytics the read-only campaign
-          monitor watches, in place of the SIM-lines panel the manager never used. It
-          needs no props, and /api/campaign/analytics already answers a call-center
-          manager (canManageCallCenter), so there is nothing to widen. The SIM panel
-          itself still lives at /dashboard/crm/call-center-sim. */}
-      {view === "megachat" && (
-        <div className="h-[78vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <CampaignDashboard />
-        </div>
-      )}
-
-      {/* Odoo dashboard tab (SSO auto-login as the manager) */}
-      {view === "odoo" && (
-        <OdooEmbed path="/web#action=crm.crm_lead_action_pipeline" title="Odoo" note={t("داشبورد أودو — يفتح بحسابك كمدير", "Odoo dashboard — opens as you (manager)")} height="78vh" />
-      )}
-
-      {view === "overview" && (
+  // Huda (m_518): the whole page is the redesigned MegaChat workspace. Her four
+  // workspaces stay exactly the same components with the same permissions; only
+  // where she picks them changed (the sidebar's "Management" section instead of
+  // the tab row). "Chat" is simply the inbox itself.
+  // The Overview tab's body: shared by the classic page and Hoda's redesigned one (2026-12-02).
+  const renderOverview = () => (
       <>
       {/* Filter chips */}
 
@@ -702,7 +676,210 @@ export function CallCenterManagerDashboard() {
         </div>
       </div>
       </>
+  );
+
+  if (isHuda) {
+    return (
+      <OmnichannelInboxWorkspace
+        enableCalling={false}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        forceRedesign
+        sideNavExtras={[
+          ...(isHodaOnly
+            ? [
+                { key: "overview", label: t("نظرة عامة", "Overview"), icon: TrendingUp },
+                { key: "recordings", label: t("تسجيلات المكالمات", "Call recordings"), icon: FileAudio },
+                { key: "odoo", label: t("داشبورد أودو", "Odoo dashboard"), icon: ExternalLink },
+              ]
+            : []),
+          { key: "megachat", label: t("داشبورد ميجا شات", "MegaChat dashboard"), icon: BarChart3 },
+          { key: "campaigns", label: t("حملات واتساب", "WhatsApp Campaigns"), icon: Megaphone },
+          { key: "agents", label: t("الإيجنتس", "Agents"), icon: Users },
+          { key: "lines", label: t("الخطوط", "Lines"), icon: Smartphone },
+          { key: "live", label: t("لايف داشبورد", "Live dashboard"), icon: Radar },
+        ]}
+        activeExtra={view === "megachat" || view === "campaigns" || view === "agents" || view === "lines" || view === "live" || (isHodaOnly && (view === "overview" || view === "recordings" || view === "odoo")) ? view : null}
+        onSelectExtra={(key) => setView(key === "megachat" || key === "campaigns" || key === "agents" || key === "lines" || key === "live" || (isHodaOnly && (key === "overview" || key === "recordings" || key === "odoo")) ? key : "whatsapp")}
+        extraContent={
+          isHodaOnly && view === "overview" ? (
+            // The classic Overview (calls, live board, product lines, leaderboard), light look.
+            <div className="mc-redesign min-h-full space-y-6 p-4" data-mc-theme="light" dir={isAr ? "rtl" : "ltr"}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-xl font-bold text-slate-800">
+                  <TrendingUp className="h-5 w-5 text-indigo-600" />
+                  {t("نظرة عامة", "Overview")}
+                </h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={exportCsv}
+                    disabled={!data?.calls.byAgent?.length}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" /> {t("تصدير CSV", "Export CSV")}
+                  </button>
+                  <button
+                    onClick={() => void load()}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    {t("تحديث", "Refresh")}
+                  </button>
+                </div>
+              </div>
+              {renderOverview()}
+            </div>
+          ) : isHodaOnly && view === "recordings" ? (
+            <div className="mc-redesign min-h-full p-4" data-mc-theme="light" dir={isAr ? "rtl" : "ltr"}>
+              <ManagerRecordings />
+            </div>
+          ) : isHodaOnly && view === "odoo" ? (
+            // Opens as her own Odoo user (SSO), in her page's language.
+            <div className="min-h-full p-3">
+              <OdooEmbed path="/web#action=crm.crm_lead_action_pipeline" title="Odoo" height="calc(100vh - 110px)" />
+            </div>
+          ) : view === "megachat" ? (
+            <CampaignDashboardRedesign inheritTheme />
+          ) : view === "campaigns" ? (
+            // Built for the light look only (indigo/emerald accents, unset text
+            // colors), so it keeps the light palette even when she switches the
+            // page to dark: readable either way.
+            <div className="mc-redesign min-h-full p-4" data-mc-theme="light">
+              <CampaignsWorkspace />
+            </div>
+          ) : view === "agents" ? (
+            // The new Agents page: follows the page theme and fills the pane.
+            <TeamAgentsManager />
+          ) : view === "lines" ? (
+            // Every WhatsApp line: state, connected-for counter, re-link (same theme rules).
+            <WhatsAppLinesBoard />
+          ) : view === "live" ? (
+            // Every message as it happens, in 3D. Its own night look in either page theme.
+            <LiveDashboard />
+          ) : null
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
+      {/* Header + filters — dropped for Huda (m_518), see isHuda above. */}
+      {!isHuda && (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <Users className="h-6 w-6 text-indigo-600" />
+            {t("لوحة مدير الكول سنتر", "Call Center Manager")}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {t("كل الوكلاء والمناطق والمنتجات في مكان واحد", "All agents, regions and products in one place")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {view === "overview" && (
+            <button
+              onClick={exportCsv}
+              disabled={!data?.calls.byAgent?.length}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" /> {t("تصدير CSV", "Export CSV")}
+            </button>
+          )}
+          <button
+            onClick={() => void load()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {t("تحديث", "Refresh")}
+          </button>
+        </div>
+      </div>
       )}
+
+      {/* View tabs — Overview/recordings/odoo/landline dropped for Huda (m_518):
+          fewer tabs to render, and she never navigates into those heavier embeds.
+          Her remaining four keep her own requested order (MegaChat, Chat, Campaigns,
+          Agents) instead of this array's default order. */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 pb-2">
+        {([["overview", t("نظرة عامة", "Overview")], ["recordings", t("تسجيلات المكالمات", "Call recordings")], ["whatsapp", t("الشات (واتساب)", "Chat (WhatsApp)")], ["campaigns", t("حملات واتساب", "WhatsApp Campaigns")], ["agents", t("الوكلاء", "Agents")], ["megachat", t("داشبورد ميجا شات", "MegaChat dashboard")], ["odoo", t("داشبورد أودو", "Odoo dashboard")], ["landline", t("سجل الخطوط الأرضية", "Landline call log")], ["lines", t("خطوط الواتساب", "WhatsApp lines")], ["live", t("لايف داشبورد", "Live dashboard")]] as ["overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo" | "landline" | "lines" | "live", string][])
+          .filter(([v]) => !isHuda || !["recordings", "odoo", "landline", "overview"].includes(v))
+          .sort((a, b) => {
+            if (!isHuda) return 0;
+            const hudaOrder = ["megachat", "whatsapp", "campaigns", "agents"];
+            return hudaOrder.indexOf(a[0]) - hudaOrder.indexOf(b[0]);
+          })
+          .map(([v, label]) => (
+          <button key={v} onClick={() => setView(v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${view === v ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
+            {v === "recordings" && <FileAudio className="h-4 w-4" />}
+            {v === "whatsapp" && <MessageCircle className="h-4 w-4" />}
+            {v === "campaigns" && <Megaphone className="h-4 w-4" />}
+            {v === "agents" && <Users className="h-4 w-4" />}
+            {v === "megachat" && <BarChart3 className="h-4 w-4" />}
+            {v === "odoo" && <ExternalLink className="h-4 w-4" />}
+            {v === "lines" && <Smartphone className="h-4 w-4" />}
+            {v === "live" && <Radar className="h-4 w-4" />}
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Recordings tab */}
+      {view === "recordings" && <ManagerRecordings />}
+
+      {/* WhatsApp/chat control. This manager now oversees every team, not just
+          call-center, so this is the exact same MegaChat view (header, channel
+          switcher, and its own Dashboard/Campaigns tabs included) rather than
+          the call-center-only, chrome-stripped embed it used to be. */}
+      {view === "whatsapp" && <OmnichannelInboxWorkspace enableCalling={false} />}
+
+      {/* WhatsApp Campaigns — the manager owns campaigns for the sales lines. */}
+      {view === "campaigns" && <CampaignsWorkspace />}
+
+      {/* Agents tab — onboard / manage call-center agents */}
+      {view === "agents" && <CallCenterAgentsManager />}
+
+      {/* SIM / lines control (moved here from the old Call Center landing). */}
+      {/* The MegaChat campaign dashboard — the same analytics the read-only campaign
+          monitor watches, in place of the SIM-lines panel the manager never used. It
+          needs no props, and /api/campaign/analytics already answers a call-center
+          manager (canManageCallCenter), so there is nothing to widen. The SIM panel
+          itself still lives at /dashboard/crm/call-center-sim. */}
+      {view === "megachat" && (
+        <div className="h-[78vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+          <CampaignDashboard />
+        </div>
+      )}
+
+      {/* The gateway's own call log, reusing the IT page rather than a second
+          copy of it — one query, one export, one place to fix. It opens
+          filtered to the two extensions that carry the line. */}
+      {view === "landline" && <GatewayCallLog />}
+
+      {/* Every WhatsApp line (state, connected-for counter, re-link). The API answers only the
+          owner and the call-center managers; anyone else sees the page's own refusal. */}
+      {view === "lines" && (
+        <div className="mc-redesign overflow-hidden rounded-3xl border border-slate-200" data-mc-theme="light">
+          <WhatsAppLinesBoard />
+        </div>
+      )}
+
+      {/* The Live Dashboard: every message in MegaChat as it happens. Same gate as Lines. */}
+      {view === "live" && (
+        <div className="h-[80vh] min-h-[640px] overflow-hidden rounded-3xl border border-slate-800">
+          <LiveDashboard />
+        </div>
+      )}
+
+      {/* Odoo dashboard tab (SSO auto-login as the manager) */}
+      {view === "odoo" && (
+        <OdooEmbed path="/web#action=crm.crm_lead_action_pipeline" title="Odoo" note={t("داشبورد أودو — يفتح بحسابك كمدير", "Odoo dashboard — opens as you (manager)")} height="78vh" />
+      )}
+
+      {view === "overview" && renderOverview()}
     </div>
   );
 }

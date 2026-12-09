@@ -167,6 +167,31 @@ export async function getRecordingStreamByFile(file: string): Promise<NodeJS.Rea
   if (!m) return null;
   const dateDir = `${m[1]}/${m[2]}/${m[3]}`;
   if (!DATE_DIR_RE.test(dateDir)) return null;
+  // 2026-12-02: the PBX's own recordings bridge (recordings.php on 10.10.2.11, the
+  // same one the support page uses). The ssh path below needs /root/.ssh/pbx_prov_key
+  // on this server, which is gone, so every manager playback had been failing.
+  const viaBridge = await streamFromBridge(file, `${m[1]}-${m[2]}-${m[3]}`);
+  if (viaBridge) return viaBridge;
   const child = spawn("ssh", [...sshBase(), `cat ${MONITOR_ROOT}/${dateDir}/${file}`], { stdio: ["ignore", "pipe", "ignore"] });
   return child.stdout;
+}
+
+/** The recording through the PBX bridge (token in the Authorization header, never in the URL). */
+async function streamFromBridge(file: string, day: string): Promise<NodeJS.ReadableStream | null> {
+  const base = process.env.PBX_RECORDINGS_API_URL?.replace(/\/+$/, "");
+  const token = process.env.PBX_RECORDINGS_API_TOKEN;
+  if (!base || !token) return null;
+  try {
+    const qs = new URLSearchParams({ file, d: day });
+    const res = await fetch(`${base}?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok || !res.body) return null;
+    const { Readable } = await import("node:stream");
+    return Readable.fromWeb(res.body as unknown as import("node:stream/web").ReadableStream<Uint8Array>);
+  } catch {
+    return null;
+  }
 }

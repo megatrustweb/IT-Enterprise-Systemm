@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ALL_INSTANCES } from "@/lib/whatsapp-evolution";
+import { readSession, isAdmin } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,11 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    // Re-routing a number's traffic through a proxy is an owner-only action.
+    if (!isAdmin(readSession(request))) {
+      return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+    }
+
     const body = (await request.json()) as {
       instance?: string;
       enabled?: boolean;

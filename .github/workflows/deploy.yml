@@ -1,15 +1,18 @@
-name: Node.js CI/CD Deployment
+name: Deploy to Production
 
-# MANUAL ONLY — run it from the Actions tab ("Run workflow").
-#
-# This used to fire on every push to main. That was unsafe: the script below
-# replaces the live checkout with whatever main points at, so a push to main
-# deployed it, whether or not anyone meant to. For a long stretch main was two
-# months behind the running code, and any push would have rolled production back.
-#
-# It is manual now so deploying is always a deliberate act.
+# يشتغل تلقائيًا لما يتعمل merge/push على main (بعد المراجعة على development).
+# الأمان دلوقتي في بوابة المراجعة: الشغل يروح development → PR → main، وأول baseline
+# على main == الكود اللي بيخدم فعلًا، فمفيش رجوع للخلف زي ما حصل قبل كده.
+# ينفع برضه تشغيله يدويًا من تبويب Actions.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+# منع نشرتين في نفس الوقت يكتبوا فوق بعض.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -24,30 +27,25 @@ jobs:
       with:
         host: ${{ secrets.SERVER_HOST }}
         username: ${{ secrets.SERVER_USER }}
-        password: ${{ secrets.SERVER_PASSWORD }}
+        key: ${{ secrets.SERVER_SSH_KEY }}
         port: ${{ secrets.SERVER_PORT || 22 }}
         command_timeout: 30m
         script: |
           set -e
           cd /var/www/html/IT-Enterprise-System
 
-          # ── 1. الكود الجديد ─────────────────────────────────────────────────
+          # ── 1. الكود الجديد من الريبو الخاص الجديد ──────────────────────────
           # Only tracked files are touched: .env, .data/*.json and the installers
-          # under public/downloads are untracked and survive this untouched.
-          git fetch --all
-          git reset --hard origin/main
+          # under public/downloads are untracked (gitignored) and survive untouched.
+          git fetch github main
+          git reset --hard github/main
 
           npm install
 
-          # ── 2. البناء في مجلد جانبي ─────────────────────────────────────────
-          # The old build KEEPS SERVING while this runs. The previous script did
-          # `rm -rf .next` first, which left the live site broken for the whole
-          # ~4 minutes the build took.
-          # .next/types holds generated route types from the LAST build. Keeping .next
-          # in place means they survive, and any route deleted since then still has a
-          # type file pointing at a source file that is gone — tsconfig includes them,
-          # so the build fails type-checking code that no longer exists. `rm -rf .next`
-          # used to take them with it. They are build-time only; `next start` never
+          # ── 2. البناء في مجلد جانبي (الموقع يفضل شغّال أثناء البناء) ─────────
+          # .next/types holds generated route types from the LAST build; keeping .next
+          # in place means stale type files for deleted routes would fail type-checking,
+          # so we clear just .next/types. They are build-time only; `next start` never
           # reads them, so clearing them costs the running server nothing.
           rm -rf .next-build .next-old .next-failed .next/types
 
@@ -58,15 +56,13 @@ jobs:
           node -e "const f='.next-build/required-server-files.json',fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));j.config.distDir='.next';fs.writeFileSync(f,JSON.stringify(j));"
 
           # ── 3. التبديل — عمليتا rename، أجزاء من الثانية ────────────────────
-          # The running process holds its files open, so it serves the old build
-          # correctly right up to the reload on the next line.
           mv .next .next-old
           mv .next-build .next
 
           pm2 reload it-enterprise-app
           pm2 save
 
-          # ── 4. التأكد إن النسخة الجديدة بتخدم فعلاً ─────────────────────────
+          # ── 4. التأكد إن النسخة الجديدة بتخدم فعلاً، وإلا رجوع تلقائي ────────
           code=""
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/login || true)

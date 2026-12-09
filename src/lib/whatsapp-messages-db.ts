@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { CallCenterBrand } from "@/lib/call-center-workspaces";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { isSupportTeam, SUPPORT_INSTANCE } from "@/lib/whatsapp-support";
 
 export type WhatsAppMessageInsert = {
   customer_phone: string;
@@ -13,6 +14,33 @@ export type WhatsAppMessageInsert = {
   raw_payload?: Record<string, unknown> | null;
   brand?: CallCenterBrand | null;
 };
+
+/**
+ * WhatsApp sometimes addresses a contact by an opaque numeric id (a @lid)
+ * instead of a real phone number — mainly leftovers from an imported/legacy
+ * channel (Evolution stamps the inbound payload with a `lid` field when this
+ * happens). Re-sending a campaign to one of those still "succeeds" (WhatsApp
+ * accepts the id), but it creates a conversation with no name, no number
+ * anyone can call, and nobody to assign it to: pure noise in the working
+ * inbox.
+ *
+ * The id itself can't be told apart from a real phone number by its shape —
+ * one of these happened to read as a plausible Indonesian mobile number by
+ * pure coincidence (62 + 11 digits) — so this checks history instead: has
+ * WhatsApp ever actually flagged this exact number as a @lid for us before.
+ */
+async function wasEverFlaggedAsWhatsAppLid(
+  supabase: SupabaseClient,
+  phone: string,
+): Promise<boolean> {
+  const { data } = await supabase
+    .from("whatsapp_messages")
+    .select("id")
+    .eq("customer_phone", phone)
+    .not("raw_payload->>lid", "is", null)
+    .limit(1);
+  return Boolean(data?.length);
+}
 
 function getSupabaseAdmin(): SupabaseClient | null {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -170,7 +198,41 @@ export type WhatsAppConversationRow = {
   last_message_at: string | null;
   unread_count: number | null;
   updated_at: string;
+  /** The line the chat is on; lets each reader see only their own line(s). */
+  instance?: string | null;
 };
+
+function unreadConversationsQuery(supabase: SupabaseClient, limit: number) {
+  return supabase
+    .from("whatsapp_conversations")
+    .select("id, customer_phone, last_message, last_message_at, unread_count, updated_at, instance")
+    .gt("unread_count", 0)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(limit);
+}
+
+/**
+ * The unread list is the same for every caller, and every open dashboard asks
+ * for it every few seconds to drive the inbound popups: about half of all
+ * requests to the app on 2026-11-19. So it is shared for 3 s. It is forgotten
+ * the moment a conversation is marked read (below), so a chat the agent just
+ * opened never pops up again from a stale copy. Errors are never cached.
+ * Per process: with several workers another worker's copy can lag by up to 3 s.
+ */
+const UNREAD_TTL_MS = 3_000;
+let unreadCache: {
+  at: number;
+  limit: number;
+  result: Awaited<ReturnType<typeof unreadConversationsQuery>>;
+} | null = null;
+
+// Bumped on every forget, so a query that was already running when a chat was
+// marked read cannot put the pre-read list back into the cache.
+let unreadGen = 0;
+function forgetUnreadCache() {
+  unreadCache = null;
+  unreadGen += 1;
+}
 
 /** Gateway saves inbound replies here (not call_whatsapp_notifications). */
 export async function listUnreadWhatsAppConversations(params?: { limit?: number }) {
@@ -182,15 +244,23 @@ export async function listUnreadWhatsAppConversations(params?: { limit?: number 
     };
   }
 
-  return supabase
-    .from("whatsapp_conversations")
-    .select("id, customer_phone, last_message, last_message_at, unread_count, updated_at")
-    .gt("unread_count", 0)
-    .order("last_message_at", { ascending: false })
-    .limit(params?.limit ?? 50);
+  const limit = params?.limit ?? 50;
+  if (unreadCache && unreadCache.limit === limit && Date.now() - unreadCache.at < UNREAD_TTL_MS) {
+    return unreadCache.result;
+  }
+  const gen = unreadGen;
+  const result = await unreadConversationsQuery(supabase, limit);
+  if (!result.error && gen === unreadGen) unreadCache = { at: Date.now(), limit, result };
+  return result;
 }
 
-export async function markWhatsAppConversationRead(conversationId: string) {
+/**
+ * Mark one conversation read by its id. `scope` (see readScopeForReader) keeps a
+ * reader to their own line(s): on 2 Dec 2026 a sales agent's inbound alert, which
+ * reads by id, cleared a customer's SUPPORT chat 3 s after he wrote, so support
+ * never saw it as unread. Out of scope = nothing changes (data null, no error).
+ */
+export async function markWhatsAppConversationRead(conversationId: string, scope?: ReadScope) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return {
@@ -199,20 +269,56 @@ export async function markWhatsAppConversationRead(conversationId: string) {
     };
   }
 
-  return supabase
+  let query = supabase
     .from("whatsapp_conversations")
     .update({ unread_count: 0 })
-    .eq("id", conversationId)
-    .select("id, unread_count")
-    .maybeSingle();
+    .eq("id", conversationId);
+  const only = String(scope?.onlyInstance || "").trim().toLowerCase();
+  const except = String(scope?.exceptInstance || "").trim().toLowerCase();
+  if (only) query = query.eq("instance", only);
+  else if (except) query = query.or(`instance.is.null,instance.neq.${except}`);
+  const result = await query.select("id, unread_count").maybeSingle();
+  forgetUnreadCache();
+  return result;
+}
+
+/** Which of a phone's conversations a "mark read" may clear. */
+export type ReadScope = { onlyInstance?: string | null; exceptInstance?: string | null };
+
+/** Is a chat on this line inside the reader's scope (same rule as the queries)? */
+export function lineInReadScope(instance: string | null | undefined, scope?: ReadScope): boolean {
+  if (!scope) return true;
+  const line = String(instance || "").trim().toLowerCase();
+  const only = String(scope.onlyInstance || "").trim().toLowerCase();
+  const except = String(scope.exceptInstance || "").trim().toLowerCase();
+  if (only) return line === only;
+  if (except) return line !== except;
+  return true;
+}
+
+/**
+ * The rows a reader's "mark read" may reach, decided by WHO is reading.
+ *
+ * One customer can hold a support conversation and a sales one under the same
+ * phone (117 of 215 support customers did in the week to 24 Nov 2026). Clearing
+ * by phone alone let a sales agent with the sales chat open (it re-marks itself
+ * every 12 s) silently clear the support team's badge, and the other way round.
+ * So the support team clears only the support row, everyone else clears every
+ * row except it, and the system admin, who reads both, keeps the old reach.
+ */
+export function readScopeForReader(team: unknown, loginRole: unknown): ReadScope | undefined {
+  if (isSupportTeam(team)) return { onlyInstance: SUPPORT_INSTANCE };
+  if (String(loginRole || "").trim().toLowerCase() === "admin") return undefined;
+  return { exceptInstance: SUPPORT_INSTANCE };
 }
 
 /**
  * Mark a conversation read by phone (agents open a thread by phone, not id). This
  * is what stops the inbound popup from re-appearing for a conversation the agent
  * already opened — once read, unread_count is 0 and it no longer surfaces.
+ * `scope` limits it to the reader's own line(s) — see readScopeForReader.
  */
-export async function markWhatsAppConversationReadByPhone(phoneInput: string) {
+export async function markWhatsAppConversationReadByPhone(phoneInput: string, scope?: ReadScope) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" } };
@@ -223,11 +329,22 @@ export async function markWhatsAppConversationReadByPhone(phoneInput: string) {
   if (!candidates.length) {
     return { data: null, error: { message: "phone is required" } };
   }
-  return supabase
+  // Only rows that are actually unread. An open chat calls this every 12 s, and an
+  // update that sets 0 over 0 still writes a new row version every time.
+  let query = supabase
     .from("whatsapp_conversations")
     .update({ unread_count: 0 })
     .in("customer_phone", candidates)
-    .select("id, unread_count");
+    .gt("unread_count", 0);
+  const only = String(scope?.onlyInstance || "").trim().toLowerCase();
+  const except = String(scope?.exceptInstance || "").trim().toLowerCase();
+  if (only) query = query.eq("instance", only);
+  // A row with no instance (legacy) is "not the excluded line" too; a bare neq
+  // would skip it, because NULL <> 'x' is not true in SQL.
+  else if (except) query = query.or(`instance.is.null,instance.neq.${except}`);
+  const result = await query.select("id, unread_count");
+  if (result.data?.length) forgetUnreadCache();
+  return result;
 }
 
 export async function updateWhatsAppConversationById(params: {
@@ -269,9 +386,17 @@ export async function updateWhatsAppConversationById(params: {
     });
   }
 
-  const unreadCount = params.incrementUnread
-    ? Number(existing.unread_count || 0) + 1
-    : Number(existing.unread_count || 0);
+  // We just answered, so whatever was pending from the customer is addressed —
+  // an outbound message always clears the badge, never merely "doesn't add to
+  // it". Without this, a reply sent while a fresh inbound had bumped the count
+  // back up (typed a reply while the customer sent one more line) left the
+  // conversation looking unanswered forever: nothing after the reply ever
+  // zeroes it again except re-opening a thread that is already open.
+  const unreadCount = params.direction === "outbound"
+    ? 0
+    : params.incrementUnread
+      ? Number(existing.unread_count || 0) + 1
+      : Number(existing.unread_count || 0);
 
   return supabase
     .from("whatsapp_conversations")
@@ -333,6 +458,134 @@ export async function setMessageReaction(waMessageId: string, emoji: string) {
 
   await supabase.from("whatsapp_messages").update({ raw_payload: next }).eq("id", existing.id);
   return { ok: true };
+}
+
+/**
+ * OUR reaction on a message — kept apart from the customer's (`reaction`), so the
+ * bubble can show both, the way WhatsApp does. `by` is the agent who chose it
+ * from the system; a reaction made on the line's own phone arrives with none.
+ * An empty emoji takes it back.
+ */
+export async function setAgentReaction(waMessageId: string, emoji: string, by?: string | null) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !waMessageId) return { ok: false };
+
+  const { data: existing } = await supabase
+    .from("whatsapp_messages")
+    .select("id, raw_payload")
+    .eq("wa_message_id", waMessageId)
+    .maybeSingle();
+  if (!existing?.id) return { ok: false };
+
+  const next = { ...((existing.raw_payload || {}) as Record<string, unknown>) };
+  const clean = String(emoji || "").trim();
+  if (clean) {
+    // The echo of a reaction the system just sent carries no agent: keep the
+    // name the system recorded instead of wiping it.
+    if (by) next.agent_reaction_by = by;
+    else if (next.agent_reaction !== clean) delete next.agent_reaction_by;
+    next.agent_reaction = clean;
+    next.agent_reaction_at = new Date().toISOString();
+  } else {
+    delete next.agent_reaction;
+    delete next.agent_reaction_by;
+    delete next.agent_reaction_at;
+  }
+
+  await supabase.from("whatsapp_messages").update({ raw_payload: next }).eq("id", existing.id);
+  return { ok: true };
+}
+
+/**
+ * Record an edit of a message: the new text becomes the body, and the message
+ * keeps when it was edited, by whom, and the text it was first sent with (so a
+ * changed price or promise can still be read later). The conversation's preview
+ * follows when this was its last message.
+ */
+export async function applyMessageEdit(
+  waMessageId: string,
+  text: string,
+  meta?: { by?: string | null },
+) {
+  const supabase = getSupabaseAdmin();
+  const clean = String(text || "").trim();
+  if (!supabase || !waMessageId || !clean) return { ok: false as const, data: null };
+
+  const { data: existing } = await supabase
+    .from("whatsapp_messages")
+    .select("id, body, customer_phone, raw_payload")
+    .eq("wa_message_id", waMessageId)
+    .maybeSingle();
+  if (!existing?.id) return { ok: false as const, data: null };
+  if (String(existing.body || "") === clean) return { ok: true as const, data: existing };
+
+  const rp = { ...((existing.raw_payload || {}) as Record<string, unknown>) };
+  const next = {
+    ...rp,
+    edited_at: new Date().toISOString(),
+    ...(meta?.by ? { edited_by: meta.by } : {}),
+    edit_count: Number(rp.edit_count || 0) + 1,
+    original_body: typeof rp.original_body === "string" ? rp.original_body : String(existing.body || ""),
+  };
+
+  const result = await supabase
+    .from("whatsapp_messages")
+    .update({ body: clean, raw_payload: next })
+    .eq("id", existing.id)
+    .select("id, customer_phone, body, created_at, direction, status, wa_message_id, raw_payload")
+    .maybeSingle();
+
+  // The list's two-line preview, only where it still shows the old text.
+  const instance = typeof rp.instance === "string" ? rp.instance : null;
+  if (existing.customer_phone && existing.body) {
+    let q = supabase
+      .from("whatsapp_conversations")
+      .update({ last_message: clean })
+      .eq("customer_phone", existing.customer_phone)
+      .eq("last_message", existing.body);
+    if (instance) q = q.eq("instance", instance);
+    await q.then(() => null, () => null);
+  }
+
+  return { ok: !result.error, data: result.data };
+}
+
+/**
+ * "Mark as unread", inside the system only: WhatsApp is not told (the customer's
+ * ticks stay as they are). The row the support inbox lists — one per line — goes
+ * back to unread; opening the chat clears it the normal way. A row that is already
+ * unread keeps its count.
+ */
+export async function markWhatsAppConversationUnread(phoneInput: string, instance: string) {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return { data: null, error: { message: "SUPABASE_SERVICE_ROLE_KEY is not configured on the server" } };
+  }
+  const normalized = normalizeWhatsAppPhone(phoneInput) || String(phoneInput || "").replace(/\D/g, "");
+  const digits = normalized.replace(/\D/g, "");
+  const candidates = Array.from(new Set([normalized, digits].filter(Boolean)));
+  if (!candidates.length || !instance) return { data: null, error: { message: "phone is required" } };
+
+  const { data: rows, error } = await supabase
+    .from("whatsapp_conversations")
+    .select("id, unread_count")
+    .in("customer_phone", candidates)
+    .eq("instance", instance)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(1);
+  if (error) return { data: null, error };
+  const row = (rows || [])[0] as { id: string; unread_count: number | null } | undefined;
+  if (!row) return { data: null, error: { message: "conversation not found" } };
+  if (Number(row.unread_count || 0) > 0) return { data: row, error: null };
+
+  const result = await supabase
+    .from("whatsapp_conversations")
+    .update({ unread_count: 1 })
+    .eq("id", row.id)
+    .select("id, unread_count")
+    .maybeSingle();
+  forgetUnreadCache();
+  return result;
 }
 
 export async function updateMessageStatusByWaId(
@@ -401,6 +654,65 @@ export async function updateMessageStatusByWaId(
   }
 }
 
+/**
+ * The address to send to for a conversation that WhatsApp identifies by a @lid.
+ *
+ * We store the lid's digits in customer_phone so every existing join keeps
+ * working, and the full jid on the message. Sending needs the full jid back:
+ * the digits alone are rejected by WhatsApp, and are not a phone number no
+ * matter how much they look like one.
+ *
+ * Returns null for an ordinary conversation, which is the common case.
+ */
+/**
+ * Which of our numbers this customer last wrote to.
+ *
+ * A reply has to leave from the line the customer is actually on. The clients
+ * were trusted to say which — and the web inbox does — but the phone app and the
+ * lead-page reply box do not, so the server fell back to the brand's default
+ * line and answered a customer on a number they had never seen. On the official
+ * API that fails outright: error 131047, "re-engagement message", because no
+ * conversation window exists on that number. Two live replies were lost that way
+ * before this existed.
+ *
+ * So the question is answered here instead of being asked of the caller: the
+ * newest INBOUND message wins, because that is where the customer is waiting.
+ */
+export async function lastInboundLineFor(customerPhone: string): Promise<string | null> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("whatsapp_messages")
+    .select("raw_payload")
+    .eq("customer_phone", customerPhone)
+    .in("direction", ["inbound", "Inbound", "INBOUND", "incoming", "Incoming"])
+    .not("raw_payload->>instance", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const line = (data as { raw_payload?: { instance?: string } } | null)?.raw_payload?.instance;
+  return line ? String(line).trim().toLowerCase() : null;
+}
+
+export async function lidAddressForConversation(
+  customerPhone: string,
+  instance: string,
+): Promise<string | null> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("whatsapp_messages")
+    .select("raw_payload")
+    .eq("customer_phone", customerPhone)
+    .eq("raw_payload->>instance", instance)
+    .not("raw_payload->>lid", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const lid = (data as { raw_payload?: { lid?: string } } | null)?.raw_payload?.lid;
+  return lid ? String(lid) : null;
+}
+
 export async function upsertWhatsAppConversation(params: {
   customer_phone: string;
   last_message: string;
@@ -421,6 +733,12 @@ export async function upsertWhatsAppConversation(params: {
    */
   direction?: string | null;
   status?: string | null;
+  /**
+   * Leave the unread badge exactly as it is. For an outbound message that is not
+   * an answer — the line's automatic greeting — which must not make a customer
+   * nobody has read yet look read.
+   */
+  keepUnread?: boolean;
 }) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -441,7 +759,7 @@ export async function upsertWhatsAppConversation(params: {
 
   let lookup = supabase
     .from("whatsapp_conversations")
-    .select("id, unread_count")
+    .select("id, unread_count, status")
     .eq("customer_phone", customerPhone);
 
   // Scope the match to this number so a support thread never lands on (or
@@ -456,9 +774,23 @@ export async function upsertWhatsAppConversation(params: {
   }
 
   if (existing?.id) {
-    const unreadCount = params.incrementUnread
-      ? Number(existing.unread_count || 0) + 1
-      : Number(existing.unread_count || 0);
+    // Same rule as updateWhatsAppConversationById: our own outbound message
+    // always zeroes the badge, since there is nothing left unanswered by the
+    // time it went out. An automatic greeting (keepUnread) is not an answer.
+    const unreadCount = params.keepUnread
+      ? Number(existing.unread_count || 0)
+      : params.direction === "outbound"
+        ? 0
+        : params.incrementUnread
+          ? Number(existing.unread_count || 0) + 1
+          : Number(existing.unread_count || 0);
+
+    // A real reply (inbound) always reopens the conversation. Another outbound
+    // touch on a conversation we already archived as an opaque id (a repeat
+    // campaign hitting the same @lid) should not quietly undo that — only a
+    // genuine customer message earns a place back in the working inbox.
+    const nextStatus =
+      params.direction === "outbound" && existing.status === "archived" ? "archived" : "open";
 
     return supabase
       .from("whatsapp_conversations")
@@ -469,12 +801,19 @@ export async function upsertWhatsAppConversation(params: {
         last_message_status: params.status ?? null,
         unread_count: unreadCount,
         updated_at: params.last_message_at,
-        status: "open",
+        status: nextStatus,
       })
       .eq("id", existing.id)
       .select("*")
       .single();
   }
+
+  const initialStatus =
+    params.direction === "outbound" &&
+    !params.isGroup &&
+    (await wasEverFlaggedAsWhatsAppLid(supabase, customerPhone))
+      ? "archived"
+      : "open";
 
   return supabase
     .from("whatsapp_conversations")
@@ -485,7 +824,7 @@ export async function upsertWhatsAppConversation(params: {
       last_message_direction: params.direction ?? null,
       last_message_status: params.status ?? null,
       unread_count: params.incrementUnread ? 1 : 0,
-      status: "open",
+      status: initialStatus,
       updated_at: params.last_message_at,
       instance,
       ...(params.isGroup ? { is_group: true } : {}),

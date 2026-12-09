@@ -1,5 +1,6 @@
 import net from "node:net";
 import { NextRequest, NextResponse } from "next/server";
+import { readSession, isReadOnlyMonitor } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -164,6 +165,16 @@ async function sendAmiAction(
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   let socket: net.Socket | null = null;
+
+  // Internal click-to-call (rings ext 102, dials an internal extension). Any staff
+  // may use it, but a read-only monitor may not originate calls. App-layer authz only.
+  const session = readSession(request);
+  if (!session?.u) {
+    return NextResponse.json({ success: false, message: "unauthorized" }, { status: 401 });
+  }
+  if (isReadOnlyMonitor(session)) {
+    return NextResponse.json({ success: false, message: "forbidden" }, { status: 403 });
+  }
 
   try {
     if (!amiConfig.password) {

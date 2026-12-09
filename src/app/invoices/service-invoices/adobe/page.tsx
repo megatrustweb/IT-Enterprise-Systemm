@@ -18,7 +18,6 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { supabase } from "@/lib/supabase";
 
 type AdobeAccount = {
   id: string;
@@ -51,7 +50,6 @@ type AdobeInvoice = {
   created_at?: string;
 };
 
-const storageBucket = "adobe-invoices";
 
 const adobeAccounts: AdobeAccount[] = [
   {
@@ -220,20 +218,26 @@ export default function AdobeInvoicesPage() {
 
   const fetchInvoices = async () => {
     setIsLoading(true);
-    const { data, error } = await supabase
-      .from("adobe_invoices")
-      .select("*")
-      .order("paid_at", { ascending: false });
-
-    if (error) {
-      setMessage(`Database load failed: ${error.message}. Create table adobe_invoices to enable persistence.`);
+    try {
+      const res = await fetch("/api/invoices/adobe", { cache: "no-store" });
+      const json = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !json.ok) {
+        setMessage(
+          res.status === 401
+            ? "Please sign in to view Adobe invoices."
+            : json.error || "Database load failed.",
+        );
+        setInvoices([]);
+      } else {
+        setInvoices((json.invoices as AdobeInvoice[]) ?? []);
+        setMessage(null);
+      }
+    } catch {
+      setMessage("Database load failed.");
       setInvoices([]);
-    } else {
-      setInvoices((data as AdobeInvoice[]) ?? []);
-      setMessage(null);
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -276,52 +280,36 @@ export default function AdobeInvoicesPage() {
     setIsSaving(true);
     setMessage(null);
 
-    const storagePath = `${selectedAccount.id}/${selectedProgram.id}/${form.paid_at}-${invoiceFile.name}`;
-    const { error: uploadError } = await supabase.storage
-      .from(storageBucket)
-      .upload(storagePath, invoiceFile, {
-        contentType: "application/pdf",
-        upsert: true,
-      });
+    try {
+      const body = new FormData();
+      body.append("account_id", String(selectedAccount.id));
+      body.append("account_name", String(selectedAccount.name));
+      body.append("package_name", String(selectedAccount.packageName));
+      body.append("program_id", String(selectedProgram.id));
+      body.append("program_name", String(selectedProgram.name));
+      body.append("billing_cycle", form.billing_cycle);
+      body.append("paid_at", form.paid_at);
+      body.append("next_due_at", form.next_due_at);
+      body.append("amount_usd", String(Number(form.amount_usd)));
+      body.append("file", invoiceFile);
 
-    if (uploadError) {
-      setMessage(`PDF upload failed: ${uploadError.message}. Check Supabase bucket ${storageBucket}.`);
+      const res = await fetch("/api/invoices/adobe", { method: "POST", body });
+      const json = await res.json().catch(() => ({ ok: false, error: "Bad response" }));
+      if (!res.ok || !json.ok) {
+        setMessage(json.error || "Invoice save failed.");
+        setIsSaving(false);
+        return;
+      }
+
+      setInvoices((current) => [json.invoice as AdobeInvoice, ...current]);
+      setSelectedProgram(null);
+      setInvoiceFile(null);
       setIsSaving(false);
-      return;
-    }
-
-    const { data: publicUrlData } = supabase.storage.from(storageBucket).getPublicUrl(storagePath);
-    const payload = {
-      account_id: selectedAccount.id,
-      account_name: selectedAccount.name,
-      package_name: selectedAccount.packageName,
-      program_id: selectedProgram.id,
-      program_name: selectedProgram.name,
-      billing_cycle: form.billing_cycle,
-      paid_at: form.paid_at,
-      next_due_at: form.next_due_at,
-      amount_usd: Number(form.amount_usd),
-      file_url: publicUrlData.publicUrl,
-      storage_path: storagePath,
-    };
-
-    const { data, error } = await supabase
-      .from("adobe_invoices")
-      .insert(payload)
-      .select("*")
-      .single();
-
-    if (error) {
-      setMessage(`Invoice save failed: ${error.message}.`);
+      setMessage("Adobe invoice saved successfully.");
+    } catch {
+      setMessage("Invoice save failed.");
       setIsSaving(false);
-      return;
     }
-
-    setInvoices((current) => [data as AdobeInvoice, ...current]);
-    setSelectedProgram(null);
-    setInvoiceFile(null);
-    setIsSaving(false);
-    setMessage("Adobe invoice saved successfully.");
   };
 
   return (

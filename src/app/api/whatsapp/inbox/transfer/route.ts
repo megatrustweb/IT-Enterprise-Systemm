@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,10 +20,19 @@ function admin(): SupabaseClient | null {
  * manager (all=1) sees everything.
  */
 export async function GET(request: NextRequest) {
+  const session = readSession(request);
+  if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized", transfers: [] }, { status: 401 });
+
   const params = request.nextUrl.searchParams;
   const status = params.get("status") || "pending";
-  const owner = String(params.get("owner") || "").trim().toLowerCase();
-  const all = params.get("all") === "1";
+  // Only a manager/admin may see the whole queue (all=1) or another agent's
+  // requests. A normal agent is pinned to their own username, whatever the
+  // query string asks for.
+  const isManager = canManageCallCenter(session);
+  const all = isManager && params.get("all") === "1";
+  const owner = isManager
+    ? String(params.get("owner") || "").trim().toLowerCase()
+    : String(session.u).toLowerCase();
 
   const supabase = admin();
   if (!supabase) return NextResponse.json({ ok: false, error: "not configured", transfers: [] }, { status: 500 });
@@ -48,18 +58,25 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    const session = readSession(request);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+
     const body = (await request.json()) as {
       phone?: string;
       toUsername?: string;
-      requestedBy?: string;
       reason?: string;
       customerName?: string;
     };
 
     const phone = normalizeWhatsAppPhone(String(body.phone || ""));
-    const toUsername = String(body.toUsername || "").trim().toLowerCase();
+    // The recipient is the caller themselves — an agent may only pull a customer
+    // to their OWN inbox. Only a manager/admin may route it to another agent.
+    const requester = String(session.u).toLowerCase();
+    const toUsername = canManageCallCenter(session)
+      ? String(body.toUsername || requester).trim().toLowerCase()
+      : requester;
     if (!phone || !toUsername) {
-      return NextResponse.json({ ok: false, error: "phone and toUsername are required" }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
     }
 
     const { data: toAgent } = await getAgentByUsername(toUsername);
@@ -106,7 +123,7 @@ export async function POST(request: NextRequest) {
         customer_name: body.customerName ?? null,
         from_username: current.owner_username,
         to_username: toAgent.username,
-        requested_by: body.requestedBy ?? toAgent.username,
+        requested_by: requester,
         reason: body.reason ?? null,
         status: "pending",
       })

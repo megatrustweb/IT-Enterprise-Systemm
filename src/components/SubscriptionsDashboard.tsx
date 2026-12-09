@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { verifyAdminGate } from "@/lib/admin-gate";
 import { Archive, BarChart3, FileText, ReceiptText, Trash2 } from "lucide-react";
 import { serviceInvoicesData, type SubscriptionItem } from "@/data/subscriptionsData";
-import { supabase } from "@/lib/supabase";
 
 type HeaderCard = {
   title: string;
@@ -278,7 +278,6 @@ const defaultRates: FxRates = {
 };
 
 const archivedSubscriptionsStorageKey = "megamatrix_archived_subscriptions_v1";
-const adminDeletePassword = "5608300";
 
 function getServiceHref(id: string) {
   return id === "hetzner"
@@ -356,10 +355,10 @@ export function SubscriptionsDashboard() {
     setArchiveError("");
   };
 
-  const confirmArchiveService = () => {
+  const confirmArchiveService = async () => {
     if (!pendingArchiveService) return;
 
-    if (archivePassword !== adminDeletePassword) {
+    if (!(await verifyAdminGate(archivePassword))) {
       setArchiveError("Admin password is incorrect. This subscription was not archived.");
       return;
     }
@@ -428,51 +427,26 @@ export function SubscriptionsDashboard() {
       const nextTotals: Record<string, LiveTotal> = {};
 
       try {
-        const { data: adobeInvoices } = await supabase
-          .from("adobe_invoices")
-          .select("amount_usd, paid_at")
-          .gte("paid_at", startOfMonth)
-          .lt("paid_at", startOfNextMonth);
-
-        const adobeTotal = (adobeInvoices || []).reduce(
-          (sum, invoice: any) => sum + Number(invoice.amount_usd || 0),
-          0,
-        );
-
-        if (adobeTotal > 0) {
-          nextTotals.adobe = {
-            amount: adobeTotal,
-            currency: "USD",
-            source: "Live from Adobe page",
-          };
+        const res = await fetch("/api/subscriptions/live-totals", { cache: "no-store" });
+        const json = await res.json().catch(() => ({ ok: false }));
+        if (res.ok && json.ok) {
+          if (Number(json.adobeTotalUsd) > 0) {
+            nextTotals.adobe = {
+              amount: Number(json.adobeTotalUsd),
+              currency: "USD",
+              source: "Live from Adobe page",
+            };
+          }
+          if (Number(json.vodafoneTotalEgp) > 0) {
+            nextTotals["vodafone-business-bill"] = {
+              amount: Number(json.vodafoneTotalEgp),
+              currency: "EGP",
+              source: "Live from Vodafone page",
+            };
+          }
         }
       } catch (error) {
-        console.warn("Adobe live total unavailable.", error);
-      }
-
-      try {
-        const { data: vodafoneRows } = await supabase
-          .from("vodafone_monthly_billing")
-          .select("package_price, extra_recharges, extra_recharge_cost")
-          .eq("billing_year", billingYear)
-          .eq("billing_month", billingMonth);
-
-        const vodafoneTotal = (vodafoneRows || []).reduce((sum, row: any) => {
-          const packagePrice = Number(row.package_price || 0);
-          const extraCount = Number(row.extra_recharges || 0);
-          const extraCost = Number(row.extra_recharge_cost || 0);
-          return sum + packagePrice + extraCount * extraCost;
-        }, 0);
-
-        if (vodafoneTotal > 0) {
-          nextTotals["vodafone-business-bill"] = {
-            amount: vodafoneTotal,
-            currency: "EGP",
-            source: "Live from Vodafone page",
-          };
-        }
-      } catch (error) {
-        console.warn("Vodafone live total unavailable.", error);
+        console.warn("Live subscription totals unavailable.", error);
       }
 
       try {

@@ -50,9 +50,14 @@ function sanitizePhone(value: string) {
 }
 
 function serializeAmiAction(action: Record<string, string | number | boolean | undefined>) {
+  // AMI frames are CRLF-delimited key:value lines; a CR/LF inside ANY value would
+  // inject extra AMI headers or whole actions (e.g. a crafted CallerID smuggling an
+  // Originate/Command). Strip CR/LF/control chars from every value here, at the
+  // serialization boundary, so no field — sanitized upstream or not — can break out.
+  const clean = (v: string | number | boolean) => String(v).replace(/[\r\n\x00-\x1f]/g, " ");
   return `${Object.entries(action)
     .filter(([, value]) => value !== undefined && value !== "")
-    .map(([key, value]) => `${key}: ${value}`)
+    .map(([key, value]) => `${key}: ${clean(value as string | number | boolean)}`)
     .join("\r\n")}\r\n\r\n`;
 }
 

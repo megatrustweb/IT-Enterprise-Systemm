@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
 import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 import { isOdooConfigured, odooLeadsForTeam, createOdooLead, teamForBrand } from "@/lib/odoo";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,10 +20,17 @@ async function teamIdForAgent(username: string): Promise<number | null> {
  */
 export async function GET(request: NextRequest) {
   const startedAt = Date.now();
+  // Identity is the signed session, never the client-sent x-ops-username header.
+  const session = readSession(request);
+  if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized", leads: [], records: [] }, { status: 401 });
+
   const sp = request.nextUrl.searchParams;
   const limit = Math.min(Math.max(Number(sp.get("limit") ?? 50), 1), 2000);
-  const showAll = sp.get("all") === "true";
-  const agentUsername = request.headers.get("x-ops-username") || sp.get("agent") || "";
+  // Only a manager/admin may pull the whole leads pool or view another agent's
+  // team; a normal agent is pinned to their own username.
+  const isManager = canManageCallCenter(session);
+  const showAll = isManager && sp.get("all") === "true";
+  const agentUsername = isManager ? sp.get("agent") || String(session.u) : String(session.u);
 
   try {
     if (!isOdooConfigured()) {
@@ -52,7 +60,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   try {
-    const opsUsername = request.headers.get("x-ops-username") || "";
+    const session = readSession(request);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+    const opsUsername = String(session.u);
     const body = (await request.json()) as { attributes?: Record<string, unknown> };
     const attrs = body.attributes || {};
     const name = String(attrs.name || `${attrs.first_name || ""} ${attrs.last_name || ""}`.trim() || "Lead");

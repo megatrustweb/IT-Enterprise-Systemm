@@ -1,14 +1,17 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { readSession, canManageCallCenter } from "@/lib/session";
 import { EGYPT_CALLS_TABLE, getCallCenterTable, updateCallCenterLog } from "@/lib/call-center-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function PATCH(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    const session = readSession(req);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     const { id } = await params;
     const body = await req.json();
     const table = getCallCenterTable(body?.table || EGYPT_CALLS_TABLE);
@@ -24,7 +27,9 @@ export async function PATCH(
     if (body.duration_seconds !== undefined) patch.duration_seconds = body.duration_seconds;
     if (body.ended_at !== undefined) patch.ended_at = body.ended_at;
 
-    const { data, error } = await updateCallCenterLog(id, patch, table);
+    // A manager may edit any agent's log; an agent only their own rows (BOLA).
+    const ownerScope = canManageCallCenter(session) ? undefined : String(session.u);
+    const { data, error } = await updateCallCenterLog(id, patch, table, ownerScope);
 
     if (error) {
       return NextResponse.json(
@@ -35,6 +40,9 @@ export async function PATCH(
         },
         { status: 500 },
       );
+    }
+    if (!data) {
+      return NextResponse.json({ ok: false, error: "forbidden", message: "السجل ده مش بتاعك." }, { status: 403 });
     }
 
     return NextResponse.json({ ok: true, log: data });

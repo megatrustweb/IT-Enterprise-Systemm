@@ -23,7 +23,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import { itUserProfiles } from "@/lib/it-user-pages";
-import { supabase } from "@/lib/supabase";
 
 type Employee = {
   id: number;
@@ -287,11 +286,18 @@ export default function SupportPage() {
     setIsLoading(true);
 
     const [ticketsResult, employeesResult] = await Promise.all([
-      supabase
-        .from("it_tickets")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase.from("employees").select("id, full_name, job_title"),
+      fetch("/api/it-tickets").then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        return r.ok && j.ok
+          ? { data: j.tickets as Ticket[], error: null }
+          : { data: null, error: { message: j.error || "load failed" } };
+      }),
+      fetch("/api/employees").then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        return r.ok && j.ok
+          ? { data: j.employees as Employee[], error: null }
+          : { data: null, error: { message: j.error || "load failed" } };
+      }),
     ]);
 
     if (ticketsResult.error) {
@@ -329,36 +335,38 @@ export default function SupportPage() {
 
     const [employeeResult, assetsResult, tempResult, ticketsResult] =
       await Promise.all([
-        supabase
-          .from("employees")
-          .select("id, full_name, job_title")
-          .eq("id", currentEmployeeId)
-          .single(),
-        supabase
-          .from("assets")
-          .select("id, name, asset_tag, serial_number, category, manufacturer, model, specs")
-          .eq("employee_id", currentEmployeeId),
-        supabase
-          .from("temporary_custodies")
-          .select(
-            `
-            id,
-            employee_id,
-            asset_id,
-            status,
-            end_date,
-            end_time,
-            duration_hours,
-            assets(id, name, asset_tag, serial_number, category, manufacturer, model, specs)
-          `
-          )
-          .eq("employee_id", currentEmployeeId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("it_tickets")
-          .select("*")
-          .eq("employee_id", currentEmployeeId)
-          .order("created_at", { ascending: false }),
+        fetch(`/api/employees?resource=profile&id=${encodeURIComponent(currentEmployeeId)}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.employee, error: j.employee ? null : { message: "not found" } }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
+        fetch(`/api/assets?employee_id=${encodeURIComponent(currentEmployeeId)}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.assets as Asset[], error: null }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
+        fetch(`/api/custodies?employee_id=${encodeURIComponent(currentEmployeeId)}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.custodies as TemporaryCustody[], error: null }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
+        fetch(`/api/it-tickets?employee_id=${encodeURIComponent(currentEmployeeId)}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.tickets as Ticket[], error: null }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
       ]);
 
     if (!employeeResult.error) setEmployee(employeeResult.data as Employee);
@@ -403,10 +411,13 @@ export default function SupportPage() {
       >
     >
   ) => {
-    const { error } = await supabase
-      .from("it_tickets")
-      .update(payload)
-      .eq("id", ticketId);
+    const res = await fetch("/api/it-tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "update", id: ticketId, payload }),
+    });
+    const j = await res.json().catch(() => ({}));
+    const error = res.ok && j.ok ? null : { message: j.error || "update failed" };
 
     if (error) {
       showToast("error", `ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« Ø§Ù„ØªØ°ÙƒØ±Ø©: ${error.message}`);
@@ -501,21 +512,11 @@ export default function SupportPage() {
     if (resolvedRole === "admin" || resolvedRole === "it_staff") {
       void fetchAgentTickets();
 
-      const channel = supabase
-        .channel("it-tickets-agent-operations")
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "it_tickets",
-          },
-          () => void fetchAgentTickets()
-        )
-        .subscribe();
+      // it_tickets is server-only now (anon revoked); poll instead of realtime.
+      const interval = window.setInterval(() => void fetchAgentTickets(), 15000);
 
       return () => {
-        void supabase.removeChannel(channel);
+        window.clearInterval(interval);
       };
     }
 
@@ -527,22 +528,14 @@ export default function SupportPage() {
 
     void fetchSupportData(storedEmployeeId);
 
-    const channel = supabase
-      .channel(`it-tickets-employee-${storedEmployeeId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "it_tickets",
-          filter: `employee_id=eq.${storedEmployeeId}`,
-        },
-        () => void fetchSupportData(storedEmployeeId)
-      )
-      .subscribe();
+    // it_tickets is server-only now (anon revoked); poll instead of realtime.
+    const interval = window.setInterval(
+      () => void fetchSupportData(storedEmployeeId),
+      15000,
+    );
 
     return () => {
-      void supabase.removeChannel(channel);
+      window.clearInterval(interval);
     };
   }, [fetchAgentTickets, fetchSupportData]);
 
@@ -573,14 +566,23 @@ export default function SupportPage() {
 
     setIsSubmitting(true);
 
-    const { error } = await supabase.from("it_tickets").insert({
-      employee_id: Number(employeeId),
-      device_type: deviceType,
-      issue_type: issueType,
-      issue_detail: issueDetail,
-      notes: notes.trim() || null,
-      status: "open",
+    const res = await fetch("/api/it-tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create",
+        payload: {
+          employee_id: Number(employeeId),
+          device_type: deviceType,
+          issue_type: issueType,
+          issue_detail: issueDetail,
+          notes: notes.trim() || null,
+          status: "open",
+        },
+      }),
     });
+    const j = await res.json().catch(() => ({}));
+    const error = res.ok && j.ok ? null : { message: j.error || "create failed" };
 
     setIsSubmitting(false);
 

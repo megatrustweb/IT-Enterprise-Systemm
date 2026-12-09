@@ -8,8 +8,9 @@
  * right number for a brand.
  */
 
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { setListMembership, withFileLock } from "@/lib/data-list-writer";
 
 export type CloudNumberBrand = "sanad" | "birdie" | "melsya" | "uae";
 export type CloudNumberCountry = "EG" | "SA" | "AE";
@@ -68,6 +69,38 @@ export type CloudNumber = {
 const DATA_DIR = path.join(process.cwd(), ".data");
 const FILE = path.join(DATA_DIR, "cloud-numbers.json");
 
+/**
+ * Is there an ACTIVE cloud number for this brand? Synchronous, on purpose.
+ *
+ * providerForBrand() decides which backend a send uses and is called from
+ * everywhere, synchronously. Making it async to answer this one question would
+ * ripple through every caller, so the file is read with the sync API and cached
+ * against its mtime — it is a few hundred bytes and changes when someone edits
+ * a number, which is roughly never.
+ */
+let brandCache: { mtime: number; at: number; brands: Set<string> } | null = null;
+
+export function hasCloudNumberForBrand(brand: string): boolean {
+  const want = String(brand || "").trim().toLowerCase();
+  if (!want) return false;
+  try {
+    const stat = statSync(FILE);
+    if (!brandCache || brandCache.mtime !== stat.mtimeMs || Date.now() - brandCache.at > 10_000) {
+      const raw = JSON.parse(readFileSync(FILE, "utf8"));
+      const brands = new Set<string>(
+        (Array.isArray(raw) ? raw : [])
+          .filter((n: CloudNumber) => n && n.active !== false && n.phone_number_id)
+          .map((n: CloudNumber) => String(n.brand || "").trim().toLowerCase()),
+      );
+      brandCache = { mtime: stat.mtimeMs, at: Date.now(), brands };
+    }
+    return brandCache.brands.has(want);
+  } catch {
+    // No file, unreadable, or malformed: behave exactly as before this existed.
+    return false;
+  }
+}
+
 async function readAll(): Promise<CloudNumber[]> {
   try {
     const raw = JSON.parse(await fs.readFile(FILE, "utf8"));
@@ -99,6 +132,12 @@ export async function getCloudNumberByKey(key: string): Promise<CloudNumber | nu
 /** Insert or update a number, keyed by `key` (or phone_number_id if key is new). */
 export async function upsertCloudNumber(input: CloudNumber): Promise<{ ok: boolean; error?: string }> {
   if (!input.phone_number_id?.trim()) return { ok: false, error: "phone_number_id required" };
+  // The same lock as the Agents page's list writer (setCloudLineAgent below), so the
+  // two read-modify-writes of this file can never interleave and undo each other.
+  return withFileLock(FILE, () => upsertCloudNumberLocked(input));
+}
+
+async function upsertCloudNumberLocked(input: CloudNumber): Promise<{ ok: boolean; error?: string }> {
   const list = await readAll();
   const key = input.key?.trim() || `${input.country.toLowerCase()}_${input.phone_number_id.slice(-4)}`;
   const clean: CloudNumber = {
@@ -131,17 +170,35 @@ export async function upsertCloudNumber(input: CloudNumber): Promise<{ ok: boole
 }
 
 export async function deleteCloudNumber(key: string): Promise<void> {
-  const list = await readAll();
-  await writeAll(list.filter((n) => n.key !== key));
+  await withFileLock(FILE, async () => {
+    const list = await readAll();
+    await writeAll(list.filter((n) => n.key !== key));
+  });
 }
 
 export async function setCloudNumberActive(key: string, active: boolean): Promise<void> {
-  const list = await readAll();
-  const idx = list.findIndex((n) => n.key === key);
-  if (idx >= 0) {
-    list[idx].active = active;
-    await writeAll(list);
-  }
+  await withFileLock(FILE, async () => {
+    const list = await readAll();
+    const idx = list.findIndex((n) => n.key === key);
+    if (idx >= 0) {
+      list[idx].active = active;
+      await writeAll(list);
+    }
+  });
+}
+
+/**
+ * Put one agent on, or take them off, ONE number's distribute_to list (the
+ * manager's Agents page). Unlike writeAll above this is atomic and backed up,
+ * touches nothing but that list, and refuses a number with no list (brand-wide)
+ * or removing its last agent — see lib/data-list-writer.ts. It takes the same file
+ * lock as upsert/delete/setActive above, so neither can undo the other. Never logs
+ * the file: it holds the per-number access tokens.
+ */
+export async function setCloudLineAgent(key: string, username: string, on: boolean) {
+  const result = await setListMembership({ file: FILE, backupName: "cloud-numbers", key, username, on });
+  if (result.ok && result.changed) brandCache = null;
+  return result;
 }
 
 /**

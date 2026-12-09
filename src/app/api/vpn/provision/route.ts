@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { readSession, isReadOnlyMonitor } from "@/lib/session";
+import { readSession, isReadOnlyMonitor, isAdmin } from "@/lib/session";
 
 const run = promisify(execFile);
 
@@ -59,6 +59,14 @@ export async function POST(req: NextRequest) {
   if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   if (isReadOnlyMonitor(session)) {
     return NextResponse.json({ ok: false, error: "read-only" }, { status: 403 });
+  }
+  // The tunnel reaches the office/PBX subnet, so a VPN peer is not for every
+  // signed-in employee — only staff who actually need office access: the admin,
+  // IT staff, or anyone with a call-center identity (softphone users). A plain
+  // employee with no team/role is refused.
+  const hasCallCenterIdentity = Boolean(session.t) || Boolean(session.ar);
+  if (!(isAdmin(session) || String(session.r || "").toLowerCase() === "it_staff" || hasCallCenterIdentity)) {
+    return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
 
   const body = (await req.json().catch(() => null)) as { publicKey?: string } | null;

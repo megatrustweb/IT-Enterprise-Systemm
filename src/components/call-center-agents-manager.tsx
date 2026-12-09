@@ -17,7 +17,6 @@ import {
   Users2,
   X,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { deriveUsernameFromEmail } from "@/lib/agent-username";
 import { SUPPORT_DEPARTMENT_PATTERN } from "@/lib/whatsapp-support";
 import { useLanguage } from "@/context/LanguageContext";
@@ -49,6 +48,13 @@ type EmployeeMatch = {
   full_name: string;
   username: string;
   email: string;
+};
+
+type EmployeeRow = {
+  id: number | string;
+  full_name?: string | null;
+  username?: string | null;
+  emails?: unknown;
 };
 
 type Credentials = { username: string; password: string; sip_extension: string | null };
@@ -128,7 +134,7 @@ export function CallCenterAgentsManager() {
     setProducts((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
   const mapEmployeeRow = useCallback(
-    (row: { id: number | string; full_name?: string | null; username?: string | null; emails?: unknown }): EmployeeMatch => ({
+    (row: EmployeeRow): EmployeeMatch => ({
       id: row.id,
       full_name: String(row.full_name || "").trim(),
       username: String(row.username || "").trim(),
@@ -146,11 +152,14 @@ export function CallCenterAgentsManager() {
       return;
     }
     const timer = window.setTimeout(async () => {
-      const { data } = await supabase
-        .from("employees")
-        .select("id, full_name, username, emails")
-        .or(`full_name.ilike.%${q}%,username.ilike.%${q}%`)
-        .limit(6);
+      let data: EmployeeRow[] = [];
+      try {
+        const res = await fetch(`/api/employees?resource=search&q=${encodeURIComponent(q)}`);
+        const payload = await res.json().catch(() => null);
+        if (res.ok && payload?.ok) data = (payload.employees as EmployeeRow[]) || [];
+      } catch {
+        data = [];
+      }
       setNameMatches((data || []).map(mapEmployeeRow));
       setShowNameMatches(true);
     }, 300);
@@ -166,11 +175,14 @@ export function CallCenterAgentsManager() {
       return;
     }
     const timer = window.setTimeout(async () => {
-      const { data } = await supabase
-        .from("employees")
-        .select("id, full_name, username, emails")
-        .contains("emails", [{ value }])
-        .maybeSingle();
+      let data: EmployeeRow | null = null;
+      try {
+        const res = await fetch(`/api/employees?resource=email-match&email=${encodeURIComponent(value)}`);
+        const payload = await res.json().catch(() => null);
+        if (res.ok && payload?.ok) data = (payload.employee as EmployeeRow) || null;
+      } catch {
+        data = null;
+      }
       setEmailMatch(data ? mapEmployeeRow(data) : null);
     }, 350);
     return () => window.clearTimeout(timer);
@@ -259,13 +271,14 @@ export function CallCenterAgentsManager() {
 
   useEffect(() => {
     loadAgents();
-    supabase
-      .from("departments")
-      .select("id, name")
-      .order("name")
-      .then(({ data }) => {
-        if (data) setDepartments(data as DepartmentRow[]);
-      });
+    fetch("/api/departments")
+      .then((r) => r.json())
+      .then((payload) => {
+        if (payload?.ok && payload.departments) {
+          setDepartments(payload.departments as DepartmentRow[]);
+        }
+      })
+      .catch(() => {});
   }, [loadAgents]);
 
   async function handleSubmit(e: React.FormEvent) {

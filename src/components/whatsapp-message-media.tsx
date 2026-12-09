@@ -44,9 +44,14 @@ export function WhatsAppMessageMedia({ waMessageId, media, caption, outbound, is
 
   if (!waMessageId) return null;
 
-  const src = `/api/whatsapp/media/${encodeURIComponent(waMessageId)}`;
   const kind = (media.kind || "").toLowerCase();
   const mime = (media.mimetype || "").toLowerCase();
+  const base = `/api/whatsapp/media/${encodeURIComponent(waMessageId)}`;
+  // On the night of 2026-11-19 SVGs were briefly answered as downloads, and media answers are
+  // cached for a year: SVGs get a new URL so every browser fetches the answer that shows them.
+  const isSvg = mime.startsWith("image/svg");
+  const src = isSvg ? `${base}?v=2` : base;
+  const downloadHref = isSvg ? `${base}?v=2&download=1` : `${base}?download=1`;
 
   const isImage = kind === "image" || kind === "sticker" || mime.startsWith("image/");
   const isVideo = kind === "video" || mime.startsWith("video/");
@@ -101,7 +106,7 @@ export function WhatsAppMessageMedia({ waMessageId, media, caption, outbound, is
               onClick={(e) => e.stopPropagation()}
             />
             <a
-              href={`${src}?download=1`}
+              href={downloadHref}
               download
               onClick={(e) => e.stopPropagation()}
               className="absolute bottom-5 start-1/2 -translate-x-1/2 rounded-full bg-white/90 px-4 py-2 text-xs font-black text-slate-900 hover:bg-white"
@@ -152,7 +157,7 @@ export function WhatsAppMessageMedia({ waMessageId, media, caption, outbound, is
   return (
     <>
       <a
-        href={`${src}?download=1`}
+        href={downloadHref}
         download
         className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition ${
           outbound ? "bg-violet-500/40 hover:bg-violet-500/60" : "bg-slate-100 hover:bg-slate-200"

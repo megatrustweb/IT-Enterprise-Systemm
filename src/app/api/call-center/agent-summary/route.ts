@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { readSession, canManageCallCenter } from "@/lib/session";
 import { EGYPT_CALLS_TABLE, BIRDIE_CALLS_TABLE, type CallCenterLogRow } from "@/lib/call-center-db";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { selectInChunks } from "@/lib/supabase-chunk";
@@ -125,10 +126,16 @@ function summarizeWhatsApp(messages: WhatsAppMessageRow[]) {
   );
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
+    const session = readSession(req);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     const url = new URL(req.url);
-    const agentUsername = url.searchParams.get("agent_username")?.trim().toLowerCase();
+    // A manager may summarise any agent; a plain agent is pinned to their OWN
+    // summary — never another colleague's by passing ?agent_username= (BOLA).
+    const agentUsername = canManageCallCenter(session)
+      ? url.searchParams.get("agent_username")?.trim().toLowerCase()
+      : String(session.u).toLowerCase();
     const date = url.searchParams.get("date")?.trim() || new Date().toISOString().slice(0, 10);
     const region = url.searchParams.get("region") === "ksa" ? "ksa" : "egypt";
     const table = region === "ksa" ? BIRDIE_CALLS_TABLE : EGYPT_CALLS_TABLE;

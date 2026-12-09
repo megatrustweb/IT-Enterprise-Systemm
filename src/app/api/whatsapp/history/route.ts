@@ -124,7 +124,7 @@ export async function GET(req: NextRequest) {
       let convQuery = supabase
         .from("whatsapp_conversations")
         .select("customer_phone, last_message, last_message_at, unread_count, updated_at")
-        .order("last_message_at", { ascending: false })
+        .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(200);
 
       if (search) {

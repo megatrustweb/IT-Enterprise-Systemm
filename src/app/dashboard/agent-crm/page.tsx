@@ -28,7 +28,11 @@ export default function AgentCrmPage() {
 
   return (
     <div className="space-y-3">
-      <AgentViewSwitcher current="odoo" callsPath={callsPathForBrand(brand)} />
+      <AgentViewSwitcher
+        current="odoo"
+        callsPath={callsPathForBrand(brand)}
+        whatsappOnly={brand === "birdie" || brand === "melsya"}
+      />
       <OdooEmbed
         path="/web#action=crm.crm_lead_all_leads"
         title="My CRM"

@@ -7,6 +7,7 @@ import {
   setInstanceWebhook,
 } from "@/lib/whatsapp-evolution";
 import { resetWarmup } from "@/lib/whatsapp-warmup";
+import { readSession, isAdmin } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,12 @@ function webhookUrl(): string | null {
  */
 export async function POST(request: NextRequest) {
   try {
+    // Disconnecting a live WhatsApp number is an owner-only action — a signed-in
+    // agent must not be able to tear down a brand's line.
+    if (!isAdmin(readSession(request))) {
+      return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+    }
+
     const body = (await request.json().catch(() => ({}))) as { instance?: string; brand?: string };
     const instance = String(body.instance || body.brand || "").trim().toLowerCase();
     if (!ALLOWED.has(instance)) {

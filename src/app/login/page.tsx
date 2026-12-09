@@ -3,13 +3,12 @@
 import Image from "next/image";
 import { FormEvent, useMemo, useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Server, Database, Cpu, Network, Shield, Activity } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Server, Database, Cpu, Network, Shield, Activity, Sun, Moon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
 import { itUserProfiles, type ItUsername } from "@/lib/it-user-pages";
-import { supabase } from "@/lib/supabase";
 
 // Admin credentials live ONLY on the server (env) now — verified by /api/auth/session.
 
@@ -46,7 +45,7 @@ const floatingIcons = [
 
 // Mega Trust Products - Floating Logos
 const floatingProducts = [
-  { 
+  {
     name: 'Taskan',
     image: '/Logos/taskedin.jpg',
     delay: 0,
@@ -54,7 +53,7 @@ const floatingProducts = [
     y: '17%',
     color: 'from-blue-500/20 to-cyan-500/20'
   },
-  { 
+  {
     name: 'Sanad',
     image: '/Logos/Sanad.jpg',
     delay: 1.2,
@@ -62,7 +61,7 @@ const floatingProducts = [
     y: '18%',
     color: 'from-green-500/20 to-emerald-500/20'
   },
-  { 
+  {
     name: 'Mega ERP',
     image: '/Logos/mega erp.png',
     delay: 2.4,
@@ -70,7 +69,7 @@ const floatingProducts = [
     y: '58%',
     color: 'from-violet-500/20 to-purple-500/20'
   },
-  { 
+  {
     name: 'Birdy Dash Cam',
     image: '/Logos/Birdie.jpg',
     delay: 1.8,
@@ -78,7 +77,7 @@ const floatingProducts = [
     y: '68%',
     color: 'from-orange-500/20 to-red-500/20'
   },
-  { 
+  {
     name: 'Milicia',
     image: '/Logos/Melsya.jpg',
     delay: 0.8,
@@ -89,6 +88,66 @@ const floatingProducts = [
 ];
 
 const ENABLE_LOGIN_AMBIENCE = false;
+
+// New brand palette — warm ink/amber/terracotta/sage, replacing the old cyan/violet
+// "tech neon" look. Kept as plain JS values (not Tailwind arbitrary-value classes)
+// so switching themes can never depend on Tailwind's build-time class scanner.
+const LOGIN_THEME = {
+  dark: {
+    bg: "#1B1620",
+    bgWash:
+      "radial-gradient(circle at 20% 25%, rgba(227,169,76,0.16), transparent 40%), radial-gradient(circle at 82% 20%, rgba(204,122,92,0.14), transparent 38%), radial-gradient(circle at 50% 85%, rgba(147,172,121,0.12), transparent 45%)",
+    dotPattern: "rgba(227,169,76,0.14)",
+    cardBg: "rgba(42,34,47,0.62)",
+    cardBorder: "rgba(227,169,76,0.2)",
+    cardShadow:
+      "0 35px 100px rgba(5,3,8,0.6), 0 0 70px rgba(204,122,92,0.14), inset 0 1px 0 rgba(255,255,255,0.07)",
+    glowAmber: "rgba(227,169,76,0.22)",
+    glowTerracotta: "rgba(204,122,92,0.22)",
+    textPrimary: "#F3ECE6",
+    textSecondary: "#B8A9AF",
+    textMuted: "#8C7C82",
+    amber: "#E3A94C",
+    amberFill: "#E3A94C",
+    terracotta: "#CC7A5C",
+    terracottaFill: "#CC7A5C",
+    sage: "#93AC79",
+    ink: "#1E1822",
+    inputBg: "rgba(255,255,255,0.05)",
+    inputBorder: "rgba(255,255,255,0.1)",
+    inputFocusBorder: "rgba(227,169,76,0.6)",
+    inputFocusShadow: "0 0 0 3px rgba(227,169,76,0.18), 0 0 26px rgba(227,169,76,0.16)",
+    chipBg: "rgba(255,255,255,0.06)",
+    chipBorder: "rgba(255,255,255,0.13)",
+  },
+  light: {
+    bg: "#FBF4E9",
+    bgWash:
+      "radial-gradient(circle at 20% 25%, rgba(156,100,37,0.12), transparent 40%), radial-gradient(circle at 82% 20%, rgba(139,83,64,0.1), transparent 38%), radial-gradient(circle at 50% 85%, rgba(79,107,58,0.09), transparent 45%)",
+    dotPattern: "rgba(156,100,37,0.14)",
+    cardBg: "rgba(255,255,255,0.66)",
+    cardBorder: "rgba(43,32,23,0.1)",
+    cardShadow:
+      "0 35px 90px rgba(80,58,30,0.18), 0 0 60px rgba(139,83,64,0.08), inset 0 1px 0 rgba(255,255,255,0.6)",
+    glowAmber: "rgba(156,100,37,0.14)",
+    glowTerracotta: "rgba(139,83,64,0.14)",
+    textPrimary: "#2B2017",
+    textSecondary: "#6B5945",
+    textMuted: "#99886F",
+    amber: "#9C6425",
+    amberFill: "#D99A3D",
+    terracotta: "#8B5340",
+    terracottaFill: "#C97C5E",
+    sage: "#4F6B3A",
+    ink: "#1E1822",
+    inputBg: "rgba(43,32,23,0.04)",
+    inputBorder: "rgba(43,32,23,0.12)",
+    inputFocusBorder: "rgba(156,100,37,0.5)",
+    inputFocusShadow: "0 0 0 3px rgba(156,100,37,0.12), 0 0 22px rgba(156,100,37,0.1)",
+    chipBg: "rgba(43,32,23,0.05)",
+    chipBorder: "rgba(43,32,23,0.1)",
+  },
+} as const;
 
 function DataCenterVisualization() {
   return (
@@ -133,7 +192,7 @@ function DataCenterVisualization() {
             {/* Glowing Effect */}
             <div className="absolute inset-0 bg-gradient-to-t from-cyan-500/20 via-transparent to-transparent" />
           </div>
-          
+
           {/* Egypt Flag Inside Server */}
           <div className="absolute left-2 top-2 h-16 w-24 overflow-hidden rounded-lg border-2 border-white/30 shadow-[0_0_20px_rgba(255,255,255,0.3)]">
             <div className="h-full w-full">
@@ -144,7 +203,7 @@ function DataCenterVisualization() {
               <div className="h-1/3 w-full bg-black" />
             </div>
           </div>
-          
+
           {/* Pulsing Border */}
           <motion.div
             className="absolute inset-0 rounded-3xl border-2 border-cyan-400"
@@ -152,15 +211,15 @@ function DataCenterVisualization() {
             transition={{ duration: 2, repeat: Infinity }}
           />
         </div>
-        
+
         <div className="mt-4 text-center">
           <p className="text-base font-bold text-cyan-100">Alexandria HQ</p>
           <p className="text-xs text-slate-400">Egypt Data Center 🇪🇬</p>
         </div>
-        
+
         {/* Animated Server Icon */}
         <motion.div
-          animate={{ 
+          animate={{
             scale: [1, 1.15, 1],
             boxShadow: [
               '0 0 20px rgba(34,211,238,0.3)',
@@ -215,7 +274,7 @@ function DataCenterVisualization() {
             {/* Glowing Effect */}
             <div className="absolute inset-0 bg-gradient-to-t from-emerald-500/20 via-transparent to-transparent" />
           </div>
-          
+
           {/* Saudi Flag Inside Server */}
           <div className="absolute right-2 top-2 h-16 w-24 overflow-hidden rounded-lg border-2 border-white/30 shadow-[0_0_20px_rgba(255,255,255,0.3)]">
             <div className="flex h-full w-full items-center justify-center bg-green-600">
@@ -227,7 +286,7 @@ function DataCenterVisualization() {
               </div>
             </div>
           </div>
-          
+
           {/* Pulsing Border */}
           <motion.div
             className="absolute inset-0 rounded-3xl border-2 border-emerald-400"
@@ -235,15 +294,15 @@ function DataCenterVisualization() {
             transition={{ duration: 2, repeat: Infinity, delay: 0.5 }}
           />
         </div>
-        
+
         <div className="mt-4 text-center">
           <p className="text-base font-bold text-emerald-100">Riyadh Branch</p>
           <p className="text-xs text-slate-400">KSA Data Center 🇸🇦</p>
         </div>
-        
+
         {/* Animated Database Icon */}
         <motion.div
-          animate={{ 
+          animate={{
             scale: [1, 1.15, 1],
             boxShadow: [
               '0 0 20px rgba(16,185,129,0.3)',
@@ -274,7 +333,7 @@ function DataCenterVisualization() {
             </feMerge>
           </filter>
         </defs>
-        
+
         {/* Main Connection Path */}
         <motion.path
           d="M 20% 40% Q 50% 20%, 80% 40%"
@@ -286,7 +345,7 @@ function DataCenterVisualization() {
           animate={{ pathLength: 1, opacity: 1 }}
           transition={{ duration: 2.5, delay: 1, repeat: Infinity, repeatDelay: 1 }}
         />
-        
+
         {/* Secondary Path for depth */}
         <motion.path
           d="M 20% 40% Q 50% 20%, 80% 40%"
@@ -310,7 +369,7 @@ function DataCenterVisualization() {
       >
         <div className="absolute inset-0 animate-ping rounded-full bg-cyan-400 opacity-75" />
       </motion.div>
-      
+
       <motion.div
         className="absolute h-4 w-4 rounded-full bg-emerald-400 shadow-[0_0_25px_rgba(16,185,129,1)]"
         animate={{
@@ -321,7 +380,7 @@ function DataCenterVisualization() {
       >
         <div className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-75" />
       </motion.div>
-      
+
       {/* Additional Fast Packet */}
       <motion.div
         className="absolute h-3 w-3 rounded-full bg-violet-400 shadow-[0_0_20px_rgba(167,139,250,1)]"
@@ -345,6 +404,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [isShaking, setIsShaking] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const isReady = useMemo(
     () => email.trim().length > 0 && password.length > 0,
@@ -355,7 +415,27 @@ export default function LoginPage() {
 
   useEffect(() => {
     setMounted(true);
+    try {
+      const saved = localStorage.getItem("mc_login_theme");
+      if (saved === "light" || saved === "dark") setTheme(saved);
+    } catch {
+      /* localStorage unavailable — keep default theme */
+    }
   }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("mc_login_theme", next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  const C = LOGIN_THEME[theme];
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -383,7 +463,23 @@ export default function LoginPage() {
        * the bcrypt hash and issues the signed httpOnly session cookie. This is the
        * ONLY credential check now — the password is never compared in the browser.
        */
-      let sess: { ok?: boolean; role?: string; team?: string; error?: string } | null = null;
+      let sess:
+        | {
+            ok?: boolean;
+            role?: string;
+            team?: string;
+            error?: string;
+            employeeId?: number;
+            fullName?: string;
+            jobTitle?: string;
+            departmentName?: string | null;
+            allowedPaths?: string[];
+            brand?: string | null;
+            agentRole?: string | null;
+            sipExtension?: string | null;
+            suitecrmUserId?: string | null;
+          }
+        | null = null;
       try {
         const r = await fetch("/api/auth/session", {
           method: "POST",
@@ -422,23 +518,20 @@ export default function LoginPage() {
         return;
       }
 
-      // Employee — the server already verified the password; read display data by
-      // username only (no password comparison client-side).
-      const { data: employee } = await supabase
-        .from("employees")
-        .select("id, full_name, job_title, department_id, departments(id, name)")
-        .eq("username", inputUsername)
-        .maybeSingle();
-
-      if (!employee) {
+      // Employee — /api/auth/session already verified the password AND returned the
+      // display data (served with the service role), so the browser no longer reads
+      // the employees table with the public anon key.
+      if (!sess.employeeId) {
         failLogin();
         return;
       }
+      const employee = {
+        id: sess.employeeId,
+        full_name: sess.fullName ?? "",
+        job_title: sess.jobTitle ?? "",
+      };
 
-      const departmentRecord = Array.isArray(employee.departments)
-        ? employee.departments[0]
-        : employee.departments;
-      const departmentName = String(departmentRecord?.name || "").toLowerCase();
+      const departmentName = String(sess.departmentName || "").toLowerCase();
       const isKnownItUsername = Object.prototype.hasOwnProperty.call(
         itUserProfiles,
         normalizedUsername,
@@ -449,7 +542,8 @@ export default function LoginPage() {
         departmentName.includes("information technology") ||
         departmentName === "it" ||
         departmentName.includes("it department");
-      const isCallCenterCrmManager = normalizedUsername === "m_518";
+      // dr.nessren: Dr. Nessren, given exactly Hoda's (m_518) pages on 2026-11-19.
+      const isCallCenterCrmManager = normalizedUsername === "m_518" || normalizedUsername === "dr.nessren";
 
       localStorage.setItem("ops_matrix_auth", "true");
       if (isITStaff) {
@@ -486,13 +580,15 @@ export default function LoginPage() {
         localStorage.removeItem("ops_matrix_cloud_extension");
       }
 
-      // DB-registered agent config (call_center_agents) → drives access + SIP
-      // so newly-onboarded agents work without editing hardcoded lists.
-      const { data: agentRow } = await supabase
-        .from("call_center_agents")
-        .select("allowed_paths, role, brand, sip_extension, suitecrm_user_id")
-        .eq("username", normalizedUsername)
-        .maybeSingle();
+      // DB-registered agent config (call_center_agents) → drives access + SIP.
+      // Returned by /api/auth/session (service role) instead of a browser anon read.
+      const agentRow = {
+        allowed_paths: Array.isArray(sess.allowedPaths) ? sess.allowedPaths : [],
+        role: sess.agentRole ?? null,
+        brand: sess.brand ?? null,
+        sip_extension: sess.sipExtension ?? null,
+        suitecrm_user_id: sess.suitecrmUserId ?? null,
+      };
 
       const dbAllowedPaths: string[] = Array.isArray(agentRow?.allowed_paths)
         ? (agentRow!.allowed_paths as string[])
@@ -533,12 +629,18 @@ export default function LoginPage() {
   return (
     <main
       dir={language === "ar" ? "rtl" : "ltr"}
-      className="relative min-h-screen overflow-hidden bg-[#020617] text-slate-100"
+      className="relative min-h-screen overflow-hidden transition-colors duration-300"
+      style={{ backgroundColor: C.bg, color: C.textPrimary }}
     >
-      {/* Advanced Background Effects */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(34,211,238,0.15),transparent_40%),radial-gradient(circle_at_80%_20%,rgba(167,139,250,0.12),transparent_35%),radial-gradient(circle_at_50%_80%,rgba(16,185,129,0.10),transparent_45%)]" />
-      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik0zNiAxOGMzLjMxNCAwIDYgMi42ODYgNiA2cy0yLjY4NiA2LTYgNi02LTIuNjg2LTYtNiAyLjY4Ni02IDYtNnoiIHN0cm9rZT0icmdiYSgzNCwyMTEsMjM4LDAuMSkiLz48L2c+PC9zdmc+')] opacity-30" />
-      
+      {/* Background wash — amber / terracotta / sage instead of the old cyan / violet glow */}
+      <div className="absolute inset-0" style={{ backgroundImage: C.bgWash }} />
+      <div
+        className="absolute inset-0 opacity-30"
+        style={{
+          backgroundImage: `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60'><circle cx='36' cy='24' r='6' fill='none' stroke='${encodeURIComponent(C.dotPattern)}'/></svg>")`,
+        }}
+      />
+
       {/* Static background wash */}
       {ENABLE_LOGIN_AMBIENCE && <div className="absolute inset-0">
         <div className="absolute left-1/4 top-1/4 h-96 w-96 animate-pulse rounded-full bg-cyan-500/10 blur-3xl" />
@@ -570,8 +672,8 @@ export default function LoginPage() {
           <div className={`group relative overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${product.color} shadow-[0_0_30px_rgba(0,0,0,0.3)] backdrop-blur-xl hover:scale-110 transition-transform duration-300`}>
             {/* Product Logo Image */}
             <div className="relative h-20 w-20 p-2">
-              <img 
-                src={product.image} 
+              <img
+                src={product.image}
                 alt={product.name}
                 className="h-full w-full object-contain rounded-xl"
                 onError={(e) => {
@@ -645,8 +747,18 @@ export default function LoginPage() {
       {ENABLE_LOGIN_AMBIENCE && <DataCenterVisualization />}
 
       <section className="relative z-10 flex min-h-screen items-center justify-center px-4 py-10">
-        {/* Language Switcher - Top Right */}
-        <div className="absolute right-6 top-6 z-20">
+        {/* Top-right controls: theme toggle + language switcher */}
+        <div className="absolute right-6 top-6 z-20 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={language === "ar" ? "تبديل الوضع الداكن والفاتح" : "Toggle dark and light mode"}
+            title={language === "ar" ? "تبديل الوضع" : "Toggle theme"}
+            className="flex h-10 w-10 items-center justify-center rounded-xl backdrop-blur-sm transition"
+            style={{ background: C.chipBg, border: `1px solid ${C.chipBorder}`, color: C.amber }}
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
           <LanguageSwitcher />
         </div>
 
@@ -662,17 +774,35 @@ export default function LoginPage() {
           className="login-card-3d relative w-full max-w-md"
         >
           {/* Glass Card with 3D Effect */}
-          <div className="relative rounded-[2.5rem] border border-cyan-200/30 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-8 shadow-[0_35px_100px_rgba(2,6,23,0.82),0_0_80px_rgba(34,211,238,0.24),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl">
+          <div
+            className="relative rounded-[2.5rem] p-8 backdrop-blur-xl transition-colors duration-300"
+            style={{ background: C.cardBg, border: `1px solid ${C.cardBorder}`, boxShadow: C.cardShadow }}
+          >
             {/* Top Glow Line */}
-            <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
-            
+            <div
+              className="pointer-events-none absolute inset-x-12 top-0 h-px"
+              style={{ background: `linear-gradient(to right, transparent, ${C.amber}, transparent)` }}
+            />
+
             {/* Corner Accents */}
-            <div className="pointer-events-none absolute left-0 top-0 h-32 w-32 rounded-tl-[2.5rem] bg-gradient-to-br from-cyan-500/20 to-transparent" />
-            <div className="pointer-events-none absolute bottom-0 right-0 h-32 w-32 rounded-br-[2.5rem] bg-gradient-to-tl from-violet-500/20 to-transparent" />
+            <div
+              className="pointer-events-none absolute left-0 top-0 h-32 w-32 rounded-tl-[2.5rem]"
+              style={{ background: `linear-gradient(to bottom right, ${C.glowAmber}, transparent)` }}
+            />
+            <div
+              className="pointer-events-none absolute bottom-0 right-0 h-32 w-32 rounded-br-[2.5rem]"
+              style={{ background: `linear-gradient(to top left, ${C.glowTerracotta}, transparent)` }}
+            />
 
             {/* Ambient Glow Effects */}
-            <div className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-cyan-400/20 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-20 -left-20 h-48 w-48 rounded-full bg-violet-400/20 blur-3xl" />
+            <div
+              className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full blur-3xl"
+              style={{ background: C.glowAmber }}
+            />
+            <div
+              className="pointer-events-none absolute -bottom-20 -left-20 h-48 w-48 rounded-full blur-3xl"
+              style={{ background: C.glowTerracotta }}
+            />
 
             {/* Header Section */}
             <div className="relative mb-8 text-center">
@@ -681,13 +811,18 @@ export default function LoginPage() {
                 initial={{ scale: 0, rotate: -180 }}
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-                className="mx-auto mb-5 flex h-24 w-24 items-center justify-center rounded-3xl border-2 border-cyan-200/60 bg-gradient-to-br from-slate-950 via-cyan-500/25 to-violet-500/35 p-3 text-cyan-50 shadow-[0_0_42px_rgba(34,211,238,0.38),inset_0_1px_0_rgba(255,255,255,0.22)]">
+                className="mx-auto mb-5 flex h-24 w-24 items-center justify-center rounded-3xl p-3"
+                style={{
+                  background: `linear-gradient(135deg, ${C.amberFill} 0%, ${C.terracottaFill} 100%)`,
+                  boxShadow: `0 14px 34px ${C.glowTerracotta}`,
+                }}
+              >
                 <Image
                   src="/mega-trust-logo.png"
                   alt="Mega Trust Group logo"
                   width={72}
                   height={72}
-                  className="h-full w-full object-contain drop-shadow-[0_0_18px_rgba(34,211,238,0.28)]"
+                  className="h-full w-full object-contain"
                   priority
                 />
               </motion.div>
@@ -697,10 +832,11 @@ export default function LoginPage() {
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.2 }}
-                className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-200/45 bg-cyan-400/15 px-4 py-1.5 backdrop-blur-sm"
+                className="mb-3 inline-flex items-center gap-2 rounded-full px-4 py-1.5 backdrop-blur-sm"
+                style={{ background: C.chipBg, border: `1px solid ${C.chipBorder}` }}
               >
-                <div className="h-2 w-2 animate-pulse rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.8)]" />
-                <span className="text-xs font-black uppercase tracking-widest text-cyan-50">
+                <div className="h-2 w-2 animate-pulse rounded-full" style={{ background: C.sage }} />
+                <span className="text-xs font-black uppercase tracking-widest" style={{ color: C.textSecondary }}>
                   Mega Trust Group
                 </span>
               </motion.div>
@@ -710,7 +846,8 @@ export default function LoginPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.3 }}
-                className="neon-title mb-3 text-3xl font-black tracking-normal text-white"
+                className="mc-login-title mb-3 text-3xl font-black tracking-normal"
+                style={{ color: C.textPrimary }}
               >
                 {language === 'ar' ? 'بوابة التحكم المركزية' : 'Central Control Portal'}
               </motion.h1>
@@ -720,9 +857,10 @@ export default function LoginPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.4 }}
-                className="text-sm font-semibold leading-6 text-slate-100"
+                className="text-sm font-semibold leading-6"
+                style={{ color: C.textSecondary }}
               >
-                {language === 'ar' 
+                {language === 'ar'
                   ? 'ربط تشغيلي آمن بين مراكز البيانات 🇪🇬 ↔ 🇸🇦'
                   : 'Secure operational link between data centers 🇪🇬 ↔ 🇸🇦'
                 }
@@ -738,16 +876,35 @@ export default function LoginPage() {
                 transition={{ delay: 0.5 }}
                 className="floating-field group relative block"
               >
-                <Mail className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-200 transition group-focus-within:text-cyan-100`} />
+                <Mail
+                  className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2`}
+                  style={{ color: C.amber }}
+                />
                 <input
                   type="text"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className={`peer h-14 w-full rounded-2xl border border-cyan-100/65 bg-slate-800/95 ${language === 'ar' ? 'pr-12 pl-4' : 'pl-12 pr-4'} pb-2 pt-5 text-sm font-bold text-white outline-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(2,6,23,0.34)] transition placeholder:text-transparent focus:border-cyan-100 focus:bg-slate-800 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.32),0_0_30px_rgba(34,211,238,0.24)]`}
+                  className={`peer h-14 w-full rounded-2xl ${language === 'ar' ? 'pr-12 pl-4' : 'pl-12 pr-4'} pb-2 pt-5 text-sm font-bold outline-none transition placeholder:text-transparent`}
+                  style={{
+                    background: C.inputBg,
+                    border: `1px solid ${C.inputBorder}`,
+                    color: C.textPrimary,
+                  }}
+                  onFocus={(e) => {
+                    e.currentTarget.style.borderColor = C.inputFocusBorder;
+                    e.currentTarget.style.boxShadow = C.inputFocusShadow;
+                  }}
+                  onBlur={(e) => {
+                    e.currentTarget.style.borderColor = C.inputBorder;
+                    e.currentTarget.style.boxShadow = "none";
+                  }}
                   placeholder={language === 'ar' ? 'البريد الإلكتروني أو اسم المستخدم' : 'Email or Username'}
                   autoComplete="username"
                 />
-                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold text-slate-200 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-100`}>
+                <span
+                  className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs`}
+                  style={{ color: C.textMuted }}
+                >
                   {language === 'ar' ? 'البريد الإلكتروني أو اسم المستخدم' : 'Email or Username'}
                 </span>
               </motion.label>
@@ -759,22 +916,42 @@ export default function LoginPage() {
                 transition={{ delay: 0.6 }}
                 className="floating-field group relative block"
               >
-                <LockKeyhole className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2 text-cyan-200 transition group-focus-within:text-cyan-100`} />
+                <LockKeyhole
+                  className={`pointer-events-none absolute ${language === 'ar' ? 'right-4' : 'left-4'} top-1/2 h-5 w-5 -translate-y-1/2`}
+                  style={{ color: C.amber }}
+                />
                 <input
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className={`peer h-14 w-full rounded-2xl border border-cyan-100/65 bg-slate-800/95 ${language === 'ar' ? 'pr-12 pl-12' : 'pl-12 pr-12'} pb-2 pt-5 text-sm font-bold text-white outline-none shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(2,6,23,0.34)] transition placeholder:text-transparent focus:border-cyan-100 focus:bg-slate-800 focus:shadow-[0_0_0_2px_rgba(34,211,238,0.32),0_0_30px_rgba(34,211,238,0.24)]`}
+                  className={`peer h-14 w-full rounded-2xl ${language === 'ar' ? 'pr-12 pl-12' : 'pl-12 pr-12'} pb-2 pt-5 text-sm font-bold outline-none transition placeholder:text-transparent`}
+                  style={{
+                    background: C.inputBg,
+                    border: `1px solid ${C.inputBorder}`,
+                    color: C.textPrimary,
+                  }}
+                  onFocus={(e) => {
+                    e.currentTarget.style.borderColor = C.inputFocusBorder;
+                    e.currentTarget.style.boxShadow = C.inputFocusShadow;
+                  }}
+                  onBlur={(e) => {
+                    e.currentTarget.style.borderColor = C.inputBorder;
+                    e.currentTarget.style.boxShadow = "none";
+                  }}
                   placeholder="Password"
                   autoComplete="current-password"
                 />
-                <span className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold text-slate-200 transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs peer-focus:text-cyan-100`}>
+                <span
+                  className={`pointer-events-none absolute ${language === 'ar' ? 'right-12' : 'left-12'} top-2 text-xs font-bold transition peer-placeholder-shown:top-4 peer-placeholder-shown:text-sm peer-focus:top-2 peer-focus:text-xs`}
+                  style={{ color: C.textMuted }}
+                >
                   {language === 'ar' ? 'كلمة المرور' : 'Password'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
-                  className={`absolute ${language === 'ar' ? 'left-4' : 'right-4'} top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-200 transition hover:bg-white/10 hover:text-cyan-100`}
+                  className={`absolute ${language === 'ar' ? 'left-4' : 'right-4'} top-1/2 -translate-y-1/2 rounded-lg p-2 transition`}
+                  style={{ color: C.textSecondary }}
                   aria-label={showPassword ? (language === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password') : (language === 'ar' ? 'إظهار كلمة المرور' : 'Show password')}
                 >
                   {showPassword ? (
@@ -806,11 +983,16 @@ export default function LoginPage() {
                 transition={{ delay: 0.7 }}
                 type="submit"
                 disabled={!isReady || isSubmitting}
-                className="group relative h-14 w-full overflow-hidden rounded-2xl border-2 border-cyan-100/75 bg-gradient-to-r from-cyan-600 to-blue-700 text-base font-black text-white shadow-[0_0_40px_rgba(34,211,238,0.38),inset_0_1px_0_rgba(255,255,255,0.24)] transition-all duration-300 hover:-translate-y-1 hover:border-cyan-100 hover:brightness-110 hover:shadow-[0_0_50px_rgba(34,211,238,0.52),0_10px_30px_rgba(34,211,238,0.3)] disabled:cursor-not-allowed disabled:opacity-80 disabled:saturate-75 disabled:hover:translate-y-0"
+                className="group relative h-14 w-full overflow-hidden rounded-2xl text-base font-black transition-all duration-300 hover:-translate-y-1 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
+                style={{
+                  background: `linear-gradient(135deg, ${C.amberFill} 0%, ${C.terracottaFill} 100%)`,
+                  color: C.ink,
+                  boxShadow: `0 16px 34px ${C.glowTerracotta}`,
+                }}
               >
                 {/* Shimmer Effect */}
                 <span className="absolute inset-0 translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 group-hover:-translate-x-full" />
-                
+
                 {/* Button Content */}
                 <span className="relative z-10 inline-flex items-center justify-center gap-2">
                   {isSubmitting ? (
@@ -818,7 +1000,8 @@ export default function LoginPage() {
                       <motion.div
                         animate={{ rotate: 360 }}
                         transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-                        className="h-5 w-5 rounded-full border-2 border-white/30 border-t-white"
+                        className="h-5 w-5 rounded-full border-2"
+                        style={{ borderColor: `${C.ink}4D`, borderTopColor: C.ink }}
                       />
                       {language === 'ar' ? 'جارى التحقق...' : 'Verifying...'}
                     </>
@@ -839,8 +1022,11 @@ export default function LoginPage() {
               transition={{ delay: 0.9 }}
               className="mt-6 text-center"
             >
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-slate-100 backdrop-blur-sm">
-                <div className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+              <div
+                className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold backdrop-blur-sm"
+                style={{ background: C.chipBg, border: `1px solid ${C.chipBorder}`, color: C.textSecondary }}
+              >
+                <div className="h-2 w-2 rounded-full" style={{ background: C.sage }} />
                 {language === 'ar' ? 'نظام آمن ومشفر' : 'Secure & Encrypted System'}
               </div>
             </motion.div>
@@ -848,6 +1034,9 @@ export default function LoginPage() {
         </motion.div>
       </section>
 
+      <style jsx global>{`
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500&display=swap');
+      `}</style>
       <style jsx>{`
         .login-card-3d {
           transform-style: preserve-3d;
@@ -865,22 +1054,8 @@ export default function LoginPage() {
           }
         }
 
-        @keyframes loginLed {
-          0%, 100% {
-            opacity: 0.3;
-            transform: scale(0.85);
-          }
-          50% {
-            opacity: 1;
-            transform: scale(1.15);
-          }
-        }
-
-        .neon-title {
-          text-shadow: 
-            0 0 10px rgba(34, 211, 238, 0.5),
-            0 0 20px rgba(34, 211, 238, 0.3),
-            0 0 30px rgba(34, 211, 238, 0.2);
+        .mc-login-title {
+          font-family: 'Fraunces', inherit;
         }
 
         /* Custom Scrollbar */
@@ -889,16 +1064,16 @@ export default function LoginPage() {
         }
 
         ::-webkit-scrollbar-track {
-          background: rgba(15, 23, 42, 0.5);
+          background: rgba(27, 22, 32, 0.5);
         }
 
         ::-webkit-scrollbar-thumb {
-          background: rgba(34, 211, 238, 0.3);
+          background: rgba(227, 169, 76, 0.3);
           border-radius: 10px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
-          background: rgba(34, 211, 238, 0.5);
+          background: rgba(227, 169, 76, 0.5);
         }
       `}</style>
     </main>

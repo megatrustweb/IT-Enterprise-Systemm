@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { safeEqual } from "@/lib/safe-compare";
+import { ODOO_PHONE_EXTENSIONS } from "@/lib/birdie-odoo-agents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,6 +46,19 @@ export async function POST(req: NextRequest) {
       .in("sip_extension", extensions);
     for (const a of (agents || []) as Array<{ username: string; display_name: string; sip_extension: string }>) {
       agentByExt.set(String(a.sip_extension), { username: a.username, name: a.display_name });
+    }
+    // The Birdie agents' Odoo-phone extensions (10001005..13) are not in sip_extension.
+    const odooExts = extensions.filter((e) => ODOO_PHONE_EXTENSIONS[e] && !agentByExt.has(e));
+    if (odooExts.length) {
+      const { data: odooAgents } = await supabase
+        .from("call_center_agents")
+        .select("username, display_name")
+        .in("username", odooExts.map((e) => ODOO_PHONE_EXTENSIONS[e]));
+      const nameOf = new Map((odooAgents || []).map((a: { username: string; display_name: string }) => [a.username, a.display_name]));
+      for (const e of odooExts) {
+        const username = ODOO_PHONE_EXTENSIONS[e];
+        agentByExt.set(e, { username, name: String(nameOf.get(username) || username) });
+      }
     }
   }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getAgentByUsername } from "@/lib/call-center-agents-db";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,10 +19,14 @@ function admin(): SupabaseClient | null {
  */
 export async function POST(request: NextRequest) {
   try {
+    // Identity comes from the signed session, NOT the request body — otherwise
+    // anyone could approve any transfer by passing a decidedBy of their choosing.
+    const session = readSession(request);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+
     const body = (await request.json()) as {
       transferId?: string;
       decision?: "approve" | "reject";
-      decidedBy?: string;
     };
     const transferId = String(body.transferId || "");
     const decision = body.decision;
@@ -43,6 +48,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: "transfer already decided" }, { status: 409 });
     }
 
+    // Only the current owner losing the customer, or a call-center manager/admin,
+    // may decide this transfer.
+    const decidedBy = String(session.u).toLowerCase();
+    const isOwner = decidedBy === String(transfer.from_username || "").toLowerCase();
+    if (!isOwner && !canManageCallCenter(session)) {
+      return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+    }
+
     const nowIso = new Date().toISOString();
 
     if (decision === "approve") {
@@ -53,7 +66,7 @@ export async function POST(request: NextRequest) {
           owner_username: transfer.to_username,
           owner_name: toAgent?.display_name ?? transfer.to_username,
           line_brand: toAgent?.brand ?? null,
-          assigned_by: body.decidedBy ?? "approval",
+          assigned_by: decidedBy,
           updated_at: nowIso,
         },
         { onConflict: "customer_phone" },
@@ -62,7 +75,7 @@ export async function POST(request: NextRequest) {
 
     await supabase
       .from("ownership_transfers")
-      .update({ status: decision === "approve" ? "approved" : "rejected", decided_by: body.decidedBy ?? null, decided_at: nowIso })
+      .update({ status: decision === "approve" ? "approved" : "rejected", decided_by: decidedBy, decided_at: nowIso })
       .eq("id", transferId);
 
     return NextResponse.json({ ok: true, decision, customer_phone: transfer.customer_phone, newOwner: decision === "approve" ? transfer.to_username : transfer.from_username });

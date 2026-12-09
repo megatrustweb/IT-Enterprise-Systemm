@@ -4,6 +4,7 @@ import { seedAssignedLeadIntoWhatsApp } from "@/lib/customer-owners-db";
 import { createModerationOpportunity } from "@/lib/odoo";
 import { fetchModerators } from "@/lib/moderation";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
+import { readSession, canManageCallCenter } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,12 @@ function parseRow(cells: unknown[]): { name: string; phone: string } | null {
  */
 export async function POST(request: NextRequest) {
   try {
+    // Bulk-distributing leads across moderators is a manager/admin action, not
+    // something any signed-in agent may trigger.
+    if (!canManageCallCenter(readSession(request))) {
+      return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+    }
+
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof Blob)) {

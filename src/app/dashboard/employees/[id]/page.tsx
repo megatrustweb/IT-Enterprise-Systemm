@@ -28,14 +28,13 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { supabase } from "@/lib/supabase";
 import {
   IT_ACCESS_ASSIGNMENTS_KEY,
   itAccessEntries,
   type ITAccessAssignment,
 } from "@/data/itAccessData";
+import { verifyAdminGate } from "@/lib/admin-gate";
 import {
-  EMPLOYEE_ACCESS_ADMIN_PASSWORD,
   emptyEmployeeAccessPermissions,
   INFRASTRUCTURE_ACCESS_OPTIONS,
   normalizeEmployeeAccessPermissions,
@@ -288,28 +287,50 @@ export default function EmployeeProfilePage() {
       setIsLoading(true);
 
       const [employeeResult, assetsResult, vodafoneLinesResult, ticketsResult, custodiesResult] = await Promise.all([
-        supabase
-          .from("employees")
-          .select(
-            "id, full_name, job_title, avatar_url, emails, phones, whatsapps, department_id, access_permissions"
-          )
-          .eq("id", employeeId)
-          .single(),
-        supabase.from("assets").select("*").eq("employee_id", employeeId),
-        supabase
-          .from("vodafone_lines")
-          .select("id, phone_number, package_type, package_price")
-          .eq("employee_id", employeeId),
-        supabase
-          .from("tickets")
-          .select("id, created_at, title, status, employee_id")
-          .eq("employee_id", employeeId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("temporary_custodies")
-          .select("*, assets(id, name, asset_tag, serial_number)")
-          .eq("employee_id", employeeId)
-          .order("created_at", { ascending: false }),
+        fetch(`/api/employees?resource=profile&id=${encodeURIComponent(String(employeeId))}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.employee, error: j.employee ? null : { message: "not found" } }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
+        fetch(`/api/assets?employee_id=${encodeURIComponent(String(employeeId))}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.assets as EmployeeAsset[], error: null }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
+        fetch(
+          `/api/invoices/vodafone?resource=employee-lines&employee_id=${encodeURIComponent(
+            String(employeeId),
+          )}`,
+        ).then(async (r) => {
+          const j = await r.json().catch(() => ({}));
+          return r.ok && j.ok
+            ? { data: j.lines as VodafoneLine[], error: null }
+            : { data: null, error: { message: j.error || "load failed" } };
+        }),
+        fetch(
+          `/api/employees?resource=legacy-tickets&employee_id=${encodeURIComponent(
+            String(employeeId),
+          )}`,
+        ).then(async (r) => {
+          const j = await r.json().catch(() => ({}));
+          return r.ok && j.ok
+            ? { data: j.tickets as TicketTimelineItem[], error: null }
+            : { data: null, error: { message: j.error || "load failed" } };
+        }),
+        fetch(`/api/custodies?employee_id=${encodeURIComponent(String(employeeId))}`).then(
+          async (r) => {
+            const j = await r.json().catch(() => ({}));
+            return r.ok && j.ok
+              ? { data: j.custodies as TemporaryCustody[], error: null }
+              : { data: null, error: { message: j.error || "load failed" } };
+          },
+        ),
       ]);
 
       if (!employeeResult.error) {
@@ -406,11 +427,11 @@ export default function EmployeeProfilePage() {
     });
   };
 
-  const requireAdminPassword = (actionLabel: string) => {
+  const requireAdminPassword = async (actionLabel: string) => {
     const password = window.prompt(
       `للـ${actionLabel} أدخل كلمة سر الأدمن فقط`,
     );
-    if (password !== EMPLOYEE_ACCESS_ADMIN_PASSWORD) {
+    if (!(await verifyAdminGate(password))) {
       showToast("error", "كلمة سر الأدمن غير صحيحة.");
       return false;
     }
@@ -446,10 +467,22 @@ export default function EmployeeProfilePage() {
     }
 
     setIsSavingAccess(true);
-    const { error } = await supabase
-      .from("employees")
-      .update({ access_permissions: payload })
-      .eq("id", employeeId);
+    let error: { message?: string } | null = null;
+    try {
+      const res = await fetch("/api/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          id: employeeId,
+          patch: { access_permissions: payload },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) error = { message: data?.error || "save failed" };
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : "save failed" };
+    }
     setIsSavingAccess(false);
 
     if (error) {
@@ -471,7 +504,7 @@ export default function EmployeeProfilePage() {
     });
   };
 
-  const handleClearAccessSection = (
+  const handleClearAccessSection = async (
     section:
       | "adc"
       | "tools"
@@ -484,7 +517,7 @@ export default function EmployeeProfilePage() {
       showToast("error", "المسح متاح للأدمن فقط.");
       return;
     }
-    if (!requireAdminPassword("مسح هذا القسم")) return;
+    if (!(await requireAdminPassword("مسح هذا القسم"))) return;
 
     setAccessPermissions((prev) => {
       if (section === "adc") return { ...prev, adc: { enabled: false, username: "" } };
@@ -496,12 +529,12 @@ export default function EmployeeProfilePage() {
     showToast("success", "تم مسح القسم. اضغط حفظ لتثبيت التغيير.");
   };
 
-  const handleClearAllAccessPermissions = () => {
+  const handleClearAllAccessPermissions = async () => {
     if (!isAdminUser) {
       showToast("error", "المسح متاح للأدمن فقط.");
       return;
     }
-    if (!requireAdminPassword("مسح كل الصلاحيات")) return;
+    if (!(await requireAdminPassword("مسح كل الصلاحيات"))) return;
     setAccessPermissions(emptyEmployeeAccessPermissions());
     showToast("success", "تم تفريغ كل الأقسام. اضغط حفظ لتثبيت التغيير.");
   };
@@ -513,12 +546,19 @@ export default function EmployeeProfilePage() {
       try {
         const now = new Date().toISOString();
 
-        const { error: custodyError } = await supabase
-          .from("temporary_custodies")
-          .update({ status: "تم الإرجاع", returned_at: now })
-          .eq("id", custodyId);
-
-        if (custodyError) throw custodyError;
+        const custodyRes = await fetch("/api/custodies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update",
+            id: custodyId,
+            payload: { status: "تم الإرجاع", returned_at: now },
+          }),
+        });
+        const custodyJson = await custodyRes.json().catch(() => ({}));
+        if (!custodyRes.ok || !custodyJson.ok) {
+          throw new Error(custodyJson.error || "custody update failed");
+        }
 
         let assetUpdate: any = {
           status: "في المخزن",
@@ -529,12 +569,15 @@ export default function EmployeeProfilePage() {
           assetUpdate.employee_id = sourceEmployeeId;
         }
 
-        const { error: assetError } = await supabase
-          .from("assets")
-          .update(assetUpdate)
-          .eq("id", assetId);
-
-        if (assetError) throw assetError;
+        const assetRes = await fetch("/api/assets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "update", id: assetId, payload: assetUpdate }),
+        });
+        const assetJson = await assetRes.json().catch(() => ({}));
+        if (!assetRes.ok || !assetJson.ok) {
+          throw new Error(assetJson.error || "asset update failed");
+        }
 
         showToast("success", "تم إرجاع العهدة بنجاح 🟢");
         setTemporaryCustodies((prev) =>

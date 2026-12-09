@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { readSession, canManageCallCenter } from "@/lib/session";
 import { BIRDIE_CALLS_TABLE, updateCallCenterLog } from "@/lib/call-center-db";
 import { logOdooSupportCall } from "@/lib/odoo";
 
@@ -6,10 +7,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function PATCH(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    const session = readSession(req);
+    if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     const { id } = await params;
     const body = await req.json();
 
@@ -24,7 +27,9 @@ export async function PATCH(
     if (body.duration_seconds !== undefined) patch.duration_seconds = body.duration_seconds;
     if (body.ended_at !== undefined) patch.ended_at = body.ended_at;
 
-    const { data, error } = await updateCallCenterLog(id, patch, BIRDIE_CALLS_TABLE);
+    // A manager may finalize any agent's log; an agent only their own rows.
+    const ownerScope = canManageCallCenter(session) ? undefined : String(session.u);
+    const { data, error } = await updateCallCenterLog(id, patch, BIRDIE_CALLS_TABLE, ownerScope);
 
     if (error) {
       return NextResponse.json(
@@ -35,6 +40,10 @@ export async function PATCH(
         },
         { status: 500 },
       );
+    }
+    // No row matched the id (and, for an agent, the owner filter): not theirs.
+    if (!data) {
+      return NextResponse.json({ ok: false, error: "forbidden", message: "السجل ده مش بتاعك." }, { status: 403 });
     }
 
     // When the call is finalized (duration set), mirror it onto the customer's

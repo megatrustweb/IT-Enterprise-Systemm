@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { readSession } from "@/lib/session";
+import { sessionCanAccessPage } from "@/lib/rbac";
 import { KPI_METRICS, metricsForTeam, computeActuals, loadTargets, attainment } from "@/lib/kpi";
 
 export const runtime = "nodejs";
@@ -21,6 +22,10 @@ function admin() {
 export async function GET(req: NextRequest) {
   const session = readSession(req);
   if (!session?.u) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  // Company-wide KPI scorecards are for whoever may open the HR page, not every agent.
+  if (!(await sessionCanAccessPage(session, "/dashboard/hr"))) {
+    return NextResponse.json({ ok: false, error: "forbidden", message: "صفحة الـKPI للإدارة بس." }, { status: 403 });
+  }
 
   const team = String(req.nextUrl.searchParams.get("team") || "").toLowerCase();
   const now = new Date();

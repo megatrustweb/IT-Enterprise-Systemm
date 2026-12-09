@@ -13,3 +13,10 @@ tsconfig.tsbuildinfo
 # APK signing keystore — never commit (signing secret)
 *.keystore
 *.jks
+
+# ── CI-CD baseline exclusions (added for GitHub Actions pipeline) ──
+.data/
+*.bak
+*.bak-*
+build*.log
+public/downloads/

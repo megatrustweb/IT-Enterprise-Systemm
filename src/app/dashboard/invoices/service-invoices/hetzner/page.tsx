@@ -22,7 +22,6 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { supabase } from "@/lib/supabase";
 
 type PermissionRole = "Admin" | "Developer" | "DevOps";
 
@@ -238,12 +237,15 @@ export default function HetznerServiceDashboardPage() {
 
   useEffect(() => {
     const fetchEmployees = async () => {
-      const { data } = await supabase
-        .from("employees")
-        .select("id, full_name, job_title")
-        .order("full_name", { ascending: true });
-
-      setEmployees((data as EmployeeOption[]) ?? []);
+      try {
+        const res = await fetch("/api/employees");
+        const payload = await res.json().catch(() => null);
+        setEmployees(
+          res.ok && payload?.ok ? ((payload.employees as EmployeeOption[]) ?? []) : [],
+        );
+      } catch {
+        setEmployees([]);
+      }
     };
 
     void fetchEmployees();

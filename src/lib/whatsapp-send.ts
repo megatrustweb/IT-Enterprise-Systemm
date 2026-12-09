@@ -26,7 +26,7 @@ import {
   mediaTypeForMime,
   type CloudSendResult,
 } from "@/lib/whatsapp-cloud";
-import { resolveCloudSendNumber } from "@/lib/whatsapp-cloud-numbers-db";
+import { resolveCloudSendNumber, hasCloudNumberForBrand } from "@/lib/whatsapp-cloud-numbers-db";
 
 export type WhatsAppProvider = "cloud" | "evolution";
 
@@ -41,7 +41,14 @@ export type WhatsAppProvider = "cloud" | "evolution";
 export function providerForBrand(brand?: string | null): WhatsAppProvider {
   if (!isCloudConfigured()) return "evolution"; // no official API yet → all unofficial
   const b = String(brand || "").toLowerCase();
-  if (b === "birdie_support") return "evolution"; // the support line is always Evolution
+  // The support line used to be pinned to Evolution, because that is where it
+  // lived. It is not a property of support that it must be unofficial — it was
+  // just the only option at the time, and the line has been dead since 29 August
+  // precisely because that session could not be revived. When a Cloud number is
+  // configured for support, use it; otherwise nothing changes.
+  if (b === "birdie_support") {
+    return hasCloudNumberForBrand("birdie_support") ? "cloud" : "evolution";
+  }
   const cloudBrands = (process.env.WHATSAPP_CLOUD_BRANDS || "birdie,melsya,uae")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -87,13 +94,13 @@ export async function sendWhatsAppText(
 ): Promise<SendResult> {
   return target.provider === "cloud"
     ? sendCloudText(target.routeId, to, text, replyToId)
-    : sendEvolutionText(target.routeId, to, text); // Evolution quoted-reply not wired — sends as plain text
+    : sendEvolutionText(target.routeId, to, text, replyToId);
 }
 
 export async function sendWhatsAppMedia(
   target: SendTarget,
   to: string,
-  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string },
+  params: { mediaBase64: string; mimeType: string; filename?: string; caption?: string; replyToId?: string | null },
 ): Promise<SendResult> {
   if (target.provider !== "cloud") {
     return sendEvolutionMedia(target.routeId, to, params);
@@ -108,6 +115,7 @@ export async function sendWhatsAppMedia(
     type,
     caption: params.caption,
     filename: params.filename,
+    replyToId: params.replyToId,
   });
 }
 

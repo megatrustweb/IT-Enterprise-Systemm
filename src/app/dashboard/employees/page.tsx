@@ -5,8 +5,8 @@ import { FormEvent, useEffect, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plus, Trash2, Users2, Download, UploadCloud, FileSpreadsheet, CheckCircle2, X, Search } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { supabase } from "@/lib/supabase";
 import { logAdminActivity } from "@/lib/admin-activity-client";
+import { verifyAdminGate } from "@/lib/admin-gate";
 import { useLanguage } from "@/context/LanguageContext";
 import * as XLSX from 'xlsx';
 
@@ -266,30 +266,32 @@ function isUsernameConflict(error: { message?: string; code?: string; details?: 
 }
 
 async function loadTakenEmployeeKeys(excludeId?: number) {
-  const { data, error } = await supabase
-    .from("employees")
-    .select("id, employee_code, username");
-
-  if (error) {
+  // Server-side (service role) so the browser no longer reads the employees
+  // table with the public anon key. The authenticated route returns the full
+  // lists of codes + usernames for the uniqueness pre-check.
+  try {
+    const url = excludeId
+      ? `/api/employees?resource=keys&exclude=${encodeURIComponent(String(excludeId))}`
+      : "/api/employees?resource=keys";
+    const res = await fetch(url);
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.ok) {
+      return {
+        codes: new Set<string>(),
+        usernames: new Set<string>(),
+        error: { message: payload?.error || "load failed" },
+      };
+    }
+    const codes = new Set<string>((payload.codes as string[]) || []);
+    const usernames = new Set<string>((payload.usernames as string[]) || []);
+    return { codes, usernames, error: null };
+  } catch (e) {
     return {
       codes: new Set<string>(),
       usernames: new Set<string>(),
-      error,
+      error: { message: e instanceof Error ? e.message : "load failed" },
     };
   }
-
-  const codes = new Set<string>();
-  const usernames = new Set<string>();
-
-  for (const row of data || []) {
-    if (excludeId && row.id === excludeId) continue;
-    const code = String(row.employee_code || "").trim();
-    if (code) codes.add(code.toLowerCase());
-    const username = String(row.username || "").trim().toLowerCase();
-    if (username) usernames.add(username);
-  }
-
-  return { codes, usernames, error: null };
 }
 
 async function insertEmployeeWithUniqueRetry(payload: {
@@ -303,43 +305,31 @@ async function insertEmployeeWithUniqueRetry(payload: {
   username: string;
   password: string;
 }) {
-  let username = payload.username;
-  let lastError: { message?: string; code?: string; details?: string } | null = null;
-
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const { error } = await supabase.from("employees").insert({
-      ...payload,
-      username,
+  // Server-side create: the route inserts with the service role, hashes the
+  // password with bcrypt in the database (no plaintext column is ever written),
+  // and retries the username on a unique conflict. The browser never touches
+  // the employees table with the anon key.
+  const { password, ...employee } = payload;
+  try {
+    const res = await fetch("/api/employees", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "create", employee, password }),
     });
-
-    if (!error) {
-      return { error: null, username };
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return { error: null, username: String(data.username || payload.username) };
     }
-
-    lastError = error;
-    console.error("[employees] insert conflict", {
-      attempt,
-      username,
-      employee_code: payload.employee_code,
-      error,
-    });
-
-    if (isEmployeeCodeConflict(error)) {
-      return { error, username };
-    }
-
-    if (isUsernameConflict(error) || isUniqueConflictError(error)) {
-      username = ensureUniqueUsername(
-        `${payload.username}_${Date.now().toString().slice(-4)}`,
-        new Set([username.toLowerCase()]),
-      );
-      continue;
-    }
-
-    return { error, username };
+    return {
+      error: { message: data?.error || "insert failed", code: data?.conflict },
+      username: payload.username,
+    };
+  } catch (e) {
+    return {
+      error: { message: e instanceof Error ? e.message : "insert failed" },
+      username: payload.username,
+    };
   }
-
-  return { error: lastError, username };
 }
 
 function DynamicContactRows({
@@ -569,11 +559,24 @@ export default function EmployeesPage() {
             return;
           }
 
-          // Bulk insert to Supabase
-          const { data: bulkData, error: bulkError } = await supabase
-            .from('employees')
-            .insert(parsedEmployees)
-            .select();
+          // Bulk insert via the authenticated API (service role + bcrypt hashing).
+          let count = parsedEmployees.length;
+          let bulkError: { message?: string } | null = null;
+          try {
+            const res = await fetch('/api/employees', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'bulk-create', rows: parsedEmployees }),
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok && data?.ok) {
+              count = Number(data.count) || parsedEmployees.length;
+            } else {
+              bulkError = { message: data?.error || 'Upload failed' };
+            }
+          } catch (e) {
+            bulkError = { message: e instanceof Error ? e.message : 'Upload failed' };
+          }
 
           setIsUploading(false);
 
@@ -589,7 +592,6 @@ export default function EmployeesPage() {
           }
 
           // Success!
-          const count = bulkData?.length || parsedEmployees.length;
           showToast('success', language === 'ar' ? `🟢 تم رفع عدد ${count} موظف بنجاح!` : `🟢 Successfully uploaded ${count} employees!`);
           void logAdminActivity({
             action_type: "bulk_upload",
@@ -648,33 +650,32 @@ export default function EmployeesPage() {
   };
 
   const fetchDepartments = async () => {
-    const { data, error } = await supabase
-      .from("departments")
-      .select("id, name")
-      .order("name", { ascending: true });
-
-    if (error) {
+    try {
+      const res = await fetch("/api/departments");
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) {
+        showToast("error", "فشل تحميل الإدارات.");
+        return;
+      }
+      setDepartments(payload.departments ?? []);
+    } catch {
       showToast("error", "فشل تحميل الإدارات.");
-      return;
     }
-
-    setDepartments(data ?? []);
   };
 
   const fetchEmployees = async (showLoader = true) => {
     if (showLoader) setIsLoading(true);
 
-    const { data, error } = await supabase
-      .from("employees")
-      .select(
-        "id, employee_code, full_name, job_title, department_id, emails, phones, whatsapps, username",
-      )
-      .order("id", { ascending: true });
-
-    if (error) {
+    try {
+      const res = await fetch("/api/employees?resource=full");
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) {
+        showToast("error", "فشل تحميل الموظفين.");
+      } else {
+        setEmployees((payload.employees as Employee[]) ?? []);
+      }
+    } catch {
       showToast("error", "فشل تحميل الموظفين.");
-    } else {
-      setEmployees((data as Employee[]) ?? []);
     }
 
     if (showLoader) setIsLoading(false);
@@ -849,7 +850,7 @@ export default function EmployeesPage() {
           takenUsernames: taken.usernames,
         });
 
-    const updatePayload: Record<string, unknown> = {
+    const patch: Record<string, unknown> = {
       employee_code: employeeCode,
       full_name: editData.full_name.trim(),
       job_title: editData.job_title.trim() || null,
@@ -859,14 +860,26 @@ export default function EmployeesPage() {
       whatsapps: normalizedEditWhatsapps,
       username: credentials.username,
     };
-    if (credentials.password) {
-      updatePayload.password = credentials.password;
-    }
 
-    const { error } = await supabase
-      .from("employees")
-      .update(updatePayload)
-      .eq("id", editingEmployeeId);
+    // Server-side update (service role). A changed password is hashed with
+    // bcrypt in the database; the browser never writes the employees table.
+    let error: { message?: string } | null = null;
+    try {
+      const res = await fetch("/api/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          id: editingEmployeeId,
+          patch,
+          password: credentials.password || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) error = { message: data?.error || "update failed" };
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : "update failed" };
+    }
     setIsSubmitting(false);
 
     if (error) {
@@ -912,7 +925,7 @@ export default function EmployeesPage() {
         : "Enter admin password to delete this employee"
     );
 
-    if (adminPassword !== "5608300") {
+    if (!(await verifyAdminGate(adminPassword))) {
       showToast(
         "error",
         language === "ar"
@@ -929,8 +942,19 @@ export default function EmployeesPage() {
     );
     if (!confirmed) return;
 
-    const { error } = await supabase.from("employees").delete().eq("id", id);
-    if (error) {
+    let deleteFailed = false;
+    try {
+      const res = await fetch("/api/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id }),
+      });
+      const data = await res.json().catch(() => null);
+      deleteFailed = !res.ok || !data?.ok;
+    } catch {
+      deleteFailed = true;
+    }
+    if (deleteFailed) {
       showToast(
         "error",
         language === "ar" ? "تعذر حذف الموظف." : "Unable to delete employee."

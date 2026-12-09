@@ -36,6 +36,12 @@ const PUBLIC_EXACT: readonly string[] = [
   // The WhatsApp gateway posts customer replies here; the route checks its own
   // shared secret (isAuthorizedWebhook) before touching the body.
   "/api/whatsapp/inbound/webhook",
+  // Evolution/Baileys — the container posts MESSAGES_UPSERT for a linked number.
+  // It carries no session and no signature, so the route verifies the shared
+  // EVOLUTION_WEBHOOK_TOKEN in the x-evolution-token header and refuses when the
+  // secret is missing. Walled off until now, which is why a linked number went
+  // silent the moment deny-by-default landed.
+  "/api/whatsapp/evolution/webhook",
   // Snapchat Lead Ads — each form delivery is HMAC-signed and verified in
   // handleSnapWebhook.
   "/api/snapchat/webhook",
@@ -69,6 +75,14 @@ const CRON_PATHS: readonly string[] = [
   "/api/whatsapp/evolution/monitor",
   // Support CSAT survey scan, every ten minutes.
   "/api/support/csat/scan",
+  // Ownership reconciliation sweep (real conversations with no row in
+  // customer_owners at all — see sweepUnownedConversations), every ten minutes.
+  "/api/admin/sweep-unowned-conversations",
+  // Technical Support (MC-SUP-01), every minute: the 5 PM "No Answer" rule (it acts
+  // once a day at the manager's hour) and handing out cases that waited while the
+  // whole team was on break. /no-answer is the same rule alone, for a manual run.
+  "/api/support/cron/tick",
+  "/api/support/cron/no-answer",
 ];
 
 /** Is this a cron-only path (reachable with a valid x-cron-key, never anonymously)? */

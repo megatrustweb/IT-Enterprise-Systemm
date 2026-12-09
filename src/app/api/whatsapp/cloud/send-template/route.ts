@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       raw_payload: { instance: target.numberKey, template: templateName, template_lang: language },
     });
 
-    const caught = await autoCatchOwner(phone, agentId, agentName);
+    const caught = await autoCatchOwner(phone, agentId, agentName, target.numberKey);
 
     return NextResponse.json({
       ok: true,

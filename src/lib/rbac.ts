@@ -58,3 +58,42 @@ export function pathAllowed(paths: string[], pathname: string): boolean {
   if (pathname === "/dashboard") return paths.includes("/dashboard");
   return paths.some((p) => p !== "/dashboard" && pathname.startsWith(p));
 }
+
+/**
+ * May the signed-in user reach a management dashboard PAGE — and therefore its
+ * backing API? The deny-by-default middleware only proves a caller is signed in;
+ * a sensitive /api route (employees CRUD, departments, HR, subscriptions) must
+ * additionally match the SAME audience the page is gated to, or any agent could
+ * call it directly past the page they can't open.
+ *
+ * This is a UNION of every way page access is granted, so it can never block a
+ * user the middleware would let onto the page: admin / it_staff login role, an
+ * RBAC path grant (rbac_user_roles → rbac_role_paths), or the legacy
+ * call_center_agents.allowed_paths. Identity is the signed session's username
+ * only — never a client-supplied value.
+ */
+export async function sessionCanAccessPage(
+  session: SessionPayload | null,
+  pathname: string,
+): Promise<boolean> {
+  if (!session?.u) return false;
+  const role = String(session.r || "").toLowerCase();
+  if (role === "admin" || role === "it_staff") return true;
+  const u = String(session.u).toLowerCase();
+  // RBAC-driven dashboard paths.
+  if (pathAllowed(await getUserPaths(u), pathname)) return true;
+  // Legacy per-agent allow-list.
+  const supabase = admin();
+  if (supabase) {
+    const { data } = await supabase
+      .from("call_center_agents")
+      .select("allowed_paths")
+      .eq("username", u)
+      .maybeSingle();
+    const paths = Array.isArray((data as { allowed_paths?: unknown } | null)?.allowed_paths)
+      ? (data as { allowed_paths: string[] }).allowed_paths
+      : [];
+    if (pathAllowed(paths, pathname)) return true;
+  }
+  return false;
+}

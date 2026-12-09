@@ -115,6 +115,10 @@ export async function updateCallCenterLog(
   id: string,
   patch: UpdateCallCenterLogInput,
   table: string = EGYPT_CALLS_TABLE,
+  // When set, the update only touches a row that BELONGS to this agent. A manager
+  // leaves it undefined (may edit any row); a plain agent passes their own username
+  // so they can never edit a colleague's call log by guessing its id (BOLA).
+  ownerUsername?: string,
 ) {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -129,12 +133,11 @@ export async function updateCallCenterLog(
     normalizedPatch.status = normalizeCallCenterStatus(normalizedPatch.status);
   }
 
-  return supabase
-    .from(getCallCenterTable(table))
-    .update(normalizedPatch)
-    .eq("id", id)
-    .select("*")
-    .single();
+  let q = supabase.from(getCallCenterTable(table)).update(normalizedPatch).eq("id", id);
+  if (ownerUsername) q = q.eq("agent_username", ownerUsername);
+  // maybeSingle: an id that isn't the caller's own matches 0 rows → data null, no
+  // error (the route turns that into 403), instead of .single()'s PGRST116 throw.
+  return q.select("*").maybeSingle();
 }
 
 export async function listCallCenterLogs(params: {
