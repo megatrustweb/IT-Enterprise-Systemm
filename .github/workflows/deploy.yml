@@ -26,10 +26,10 @@ jobs:
       uses: appleboy/ssh-action@v1.0.3
       with:
         # host/user/port are not secrets (known IP, root, 22) — inlined so the
-        # only required GitHub secret is SERVER_SSH_KEY (the private key).
+        # only required GitHub secret is the SSH private key, stored as MEGACHAT.
         host: 5.9.246.221
         username: root
-        key: ${{ secrets.SERVER_SSH_KEY }}
+        key: ${{ secrets.MEGACHAT }}
         port: 22
         command_timeout: 30m
         script: |
