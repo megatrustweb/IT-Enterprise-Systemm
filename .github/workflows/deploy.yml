@@ -22,14 +22,26 @@ jobs:
     - name: Checkout Code
       uses: actions/checkout@v4
 
+    # The SSH private key is stored base64-encoded (single line) in the MEGACHAT
+    # secret, so a multi-line paste can't lose its newlines. Decode it here into
+    # a multi-line env var that the ssh-action reads.
+    - name: Decode SSH key
+      env:
+        KEY_B64: ${{ secrets.MEGACHAT }}
+      run: |
+        {
+          echo "SSH_KEY<<SSHKEYEOF"
+          printf '%s' "$KEY_B64" | base64 -d
+          echo "SSHKEYEOF"
+        } >> "$GITHUB_ENV"
+
     - name: Deploy to Server via SSH
       uses: appleboy/ssh-action@v1.0.3
       with:
-        # host/user/port are not secrets (known IP, root, 22) — inlined so the
-        # only required GitHub secret is the SSH private key, stored as MEGACHAT.
+        # host/user/port are not secrets (known IP, root, 22) — inlined.
         host: 5.9.246.221
         username: root
-        key: ${{ secrets.MEGACHAT }}
+        key: ${{ env.SSH_KEY }}
         port: 22
         command_timeout: 30m
         script: |
