@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { OmnichannelInboxWorkspace } from "@/components/omnichannel-inbox-workspace";
 import { AgentViewSwitcher } from "@/components/agent-view-switcher";
 import { OdooEmbed } from "@/components/odoo-embed";
+import { BirdieSalesCounter } from "@/components/birdie-sales-counter";
 import { hasBirdieOdooTab } from "@/lib/birdie-odoo-agents";
 
 type Brand = "sanad" | "birdie" | "melsya" | "uae";
@@ -72,13 +73,19 @@ export default function AgentDeskPage() {
 
   return (
     <div className="space-y-3">
-      <AgentViewSwitcher
-        current={showingOdoo ? "odoo" : "whatsapp"}
-        callsPath={callsPathForBrand(brand)}
-        whatsappOnly={isRedesigned}
-        showOdoo={odooTab}
-        onSelect={odooTab ? selectView : undefined}
-      />
+      {/* Top bar: workspace tabs on one side, the Birdie sales target counter on
+          the other (Birdie sales agents only — the spot the counter was designed
+          for in the inbox header). */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AgentViewSwitcher
+          current={showingOdoo ? "odoo" : "whatsapp"}
+          callsPath={callsPathForBrand(brand)}
+          whatsappOnly={isRedesigned}
+          showOdoo={odooTab}
+          onSelect={odooTab ? selectView : undefined}
+        />
+        {brand === "birdie" && <BirdieSalesCounter />}
+      </div>
       {/* Cold-start (messaging brand-new numbers) is OFF — it soft-banned the Sanad
           number on 2026-08-01. Re-enable only on the official WhatsApp API. */}
       <div hidden={showingOdoo}>
