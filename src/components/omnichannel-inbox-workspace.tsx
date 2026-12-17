@@ -1331,6 +1331,29 @@ export function OmnichannelInboxWorkspace({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.message || t("تعذّر تسجيل البيع", "Could not record the sale"));
+      // Birdie sales target tracker: log this sale as PENDING (counts once its
+      // installation is confirmed) and refresh the agent's counter. Fire-and-forget
+      // so it never blocks or fails the CRM record above.
+      if (isBirdieSalesAgentView) {
+        void fetch("/api/sales-targets/record", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: active.phone,
+            customerName: active.customer_name || "",
+            productId: product?.id || null,
+            productName: product ? (isAr ? product.ar : product.en) : null,
+            amount,
+            currency: saleCurrency,
+            source: saleSource,
+          }),
+        }).catch(() => {});
+        try {
+          window.dispatchEvent(new Event("birdie-sale-recorded"));
+        } catch {
+          /* non-browser / event unsupported — ignore */
+        }
+      }
       setSaleMsg(t("💰 تم تسجيل البيع في الـ CRM", "💰 Sale recorded in the CRM"));
       setSaleAmount("");
       setSaleProductId("");

@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Target,
   UserCircle2,
   Users2,
   Wallet,
@@ -129,6 +130,9 @@ const callCenterCrmManagerAllowedPaths = [
   // out on the line and who answered it, and the page is read-only, so it sits
   // with the rest of their supervision pages rather than behind IT.
   "/dashboard/calls/gateway",
+  // Birdie sales target tracker — the manager sets targets, confirms installs,
+  // and watches commissions for the Birdie sales agents.
+  "/dashboard/birdie-sales-targets",
 ];
 
 const adminAllowedPaths = [
@@ -139,6 +143,7 @@ const adminAllowedPaths = [
   "/dashboard/costs",
   "/dashboard/call-center",
   "/dashboard/call-center/manager",
+  "/dashboard/birdie-sales-targets",
   "/dashboard/departments",
   "/dashboard/employees",
   "/dashboard/assets",
@@ -477,6 +482,16 @@ const navItemsConfig: NavItem[] = [
     iconClass: "text-emerald-300",
   },
   {
+    href: "/dashboard/birdie-sales-targets",
+    labelKey: "agentNav",
+    descriptionKey: "agentDescription",
+    icon: Target,
+    activeClass:
+      "border-violet-300/70 bg-violet-500/15 text-violet-100 shadow-[0_0_28px_rgba(167,139,250,0.3)]",
+    hoverClass: "hover:border-violet-300/50 hover:bg-violet-500/10 hover:text-violet-100",
+    iconClass: "text-violet-300",
+  },
+  {
     href: "/dashboard/support",
     labelKey: "supportNav",
     descriptionKey: "supportDescription",
@@ -624,7 +639,7 @@ const navGroupsConfig: NavGroup[] = [
     activePanelClass: "border-blue-400 bg-blue-200/85",
     badgeClass: "border-blue-200 bg-white text-blue-700",
     headerIconClass: "border-blue-200 bg-white text-blue-700",
-    itemHrefs: ["/dashboard/call-center/manager"],
+    itemHrefs: ["/dashboard/call-center/manager", "/dashboard/birdie-sales-targets"],
   },
   {
     id: "crm",
@@ -727,6 +742,10 @@ const navItemCopy: Record<
   "/dashboard/calls/gateway": {
     ar: { title: "سجل الخطوط الأرضية", description: "كل مكالمة صادرة وواردة على الجيتواى" },
     en: { title: "Landline Call Log", description: "Every inbound and outbound call on the gateway" },
+  },
+  "/dashboard/birdie-sales-targets": {
+    ar: { title: "تارجت مبيعات بيردي", description: "تحديد التارجت وتأكيد التركيب ومتابعة العمولات" },
+    en: { title: "Birdie Sales Targets", description: "Set targets, confirm installs, track commissions" },
   },
   "/dashboard/taskedin-migration": {
     ar: { title: "ترحيل Taskedin", description: "تدقيق وترحيل بيانات التشغيل القديمة" },
