@@ -120,7 +120,8 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
  * more name here.
  */
 // dr.nessren: Dr. Nessren, given exactly Hoda's page and powers by the owner on 2026-11-19.
-const TEAM_MANAGER_USERNAMES: ReadonlySet<string> = new Set(["m_518", "dr.nessren"]);
+// reem.youssif: Reem Youssif (Business Development Manager), same powers as Nessren (2026-12-17).
+const TEAM_MANAGER_USERNAMES: ReadonlySet<string> = new Set(["m_518", "dr.nessren", "reem.youssif"]);
 /** Only birdie and melsya lines are auto-distributed, so only they can carry a list. */
 const SALES_BRANDS: ReadonlySet<string> = new Set(["birdie", "melsya"]);
 

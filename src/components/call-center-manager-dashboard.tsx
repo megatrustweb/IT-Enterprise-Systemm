@@ -116,8 +116,9 @@ export function CallCenterManagerDashboard() {
 
   useEffect(() => {
     // Dr. Nessren (dr.nessren) has exactly Hoda's page since 2026-11-19.
+    // Reem Youssif (reem.youssif) was given the same page on 2026-12-17.
     const signedInAs = (localStorage.getItem("ops_matrix_username") || "").toLowerCase().trim();
-    const huda = signedInAs === "m_518" || signedInAs === "dr.nessren";
+    const huda = signedInAs === "m_518" || signedInAs === "dr.nessren" || signedInAs === "reem.youssif";
     setIsHuda(huda);
     setIsHodaOnly(signedInAs === "m_518");
     // She has no Overview tab at all, so land her on her own first tab instead of a
@@ -690,17 +691,18 @@ export function CallCenterManagerDashboard() {
             ? [
                 { key: "overview", label: t("نظرة عامة", "Overview"), icon: TrendingUp },
                 { key: "recordings", label: t("تسجيلات المكالمات", "Call recordings"), icon: FileAudio },
-                { key: "odoo", label: t("داشبورد أودو", "Odoo dashboard"), icon: ExternalLink },
               ]
             : []),
+          // Odoo follow-up dashboard: Hoda (m_518), Dr. Nessren and Reem — every isHuda manager (2026-12-17).
+          { key: "odoo", label: t("داشبورد أودو", "Odoo dashboard"), icon: ExternalLink },
           { key: "megachat", label: t("داشبورد ميجا شات", "MegaChat dashboard"), icon: BarChart3 },
           { key: "campaigns", label: t("حملات واتساب", "WhatsApp Campaigns"), icon: Megaphone },
           { key: "agents", label: t("الإيجنتس", "Agents"), icon: Users },
           { key: "lines", label: t("الخطوط", "Lines"), icon: Smartphone },
           { key: "live", label: t("لايف داشبورد", "Live dashboard"), icon: Radar },
         ]}
-        activeExtra={view === "megachat" || view === "campaigns" || view === "agents" || view === "lines" || view === "live" || (isHodaOnly && (view === "overview" || view === "recordings" || view === "odoo")) ? view : null}
-        onSelectExtra={(key) => setView(key === "megachat" || key === "campaigns" || key === "agents" || key === "lines" || key === "live" || (isHodaOnly && (key === "overview" || key === "recordings" || key === "odoo")) ? key : "whatsapp")}
+        activeExtra={view === "megachat" || view === "campaigns" || view === "agents" || view === "lines" || view === "live" || view === "odoo" || (isHodaOnly && (view === "overview" || view === "recordings")) ? view : null}
+        onSelectExtra={(key) => setView(key === "megachat" || key === "campaigns" || key === "agents" || key === "lines" || key === "live" || key === "odoo" || (isHodaOnly && (key === "overview" || key === "recordings")) ? key : "whatsapp")}
         extraContent={
           isHodaOnly && view === "overview" ? (
             // The classic Overview (calls, live board, product lines, leaderboard), light look.
@@ -734,7 +736,7 @@ export function CallCenterManagerDashboard() {
             <div className="mc-redesign min-h-full p-4" data-mc-theme="light" dir={isAr ? "rtl" : "ltr"}>
               <ManagerRecordings />
             </div>
-          ) : isHodaOnly && view === "odoo" ? (
+          ) : view === "odoo" ? (
             // Opens as her own Odoo user (SSO), in her page's language.
             <div className="min-h-full p-3">
               <OdooEmbed path="/web#action=crm.crm_lead_action_pipeline" title="Odoo" height="calc(100vh - 110px)" />

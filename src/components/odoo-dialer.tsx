@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { Grid3x3, Loader2, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 
 /**
  * The agent's phone, inside the Odoo workspace — Phase 4.
@@ -34,6 +34,10 @@ export function OdooDialer() {
   const [caller, setCaller] = useState("");
   const [muted, setMuted] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  // In-call DTMF keypad — for IVRs that ask to "press 1". Zoiper could send tones;
+  // this softphone now sends RFC4733 digits over the live WebRTC audio sender (2026-12-17).
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const [dtmfSent, setDtmfSent] = useState("");
 
   const uaRef = useRef<{ start: () => Promise<void>; stop: () => Promise<void> } | null>(null);
   const regRef = useRef<{ register: () => Promise<void>; unregister: () => Promise<void> } | null>(null);
@@ -58,6 +62,8 @@ export function OdooDialer() {
     setCaller("");
     setSeconds(0);
     setMuted(false);
+    setKeypadOpen(false);
+    setDtmfSent("");
     setPhase("registered");
     if (!call) return;
     try {
@@ -171,6 +177,20 @@ export function OdooDialer() {
     setMuted(next);
   };
 
+  // Send a DTMF digit on the live call (RFC4733 telephone-event — same tone Zoiper sent).
+  const sendDtmf = (digit: string) => {
+    const pc = callRef.current?.sessionDescriptionHandler?.peerConnection;
+    const sender = pc?.getSenders().find((s) => s.track?.kind === "audio");
+    const dtmf = sender?.dtmf;
+    if (!dtmf) return;
+    try {
+      dtmf.insertDTMF(digit, 200, 100);
+      setDtmfSent((prev) => (prev + digit).slice(-20));
+    } catch {
+      /* the browser refused the tone; nothing else to do */
+    }
+  };
+
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
   const dot =
@@ -249,12 +269,45 @@ export function OdooDialer() {
           </button>
           <button
             type="button"
+            onClick={() => setKeypadOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black ${
+              keypadOpen
+                ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            <Grid3x3 className="h-3.5 w-3.5" />
+            لوحة الأرقام
+          </button>
+          <button
+            type="button"
             onClick={() => void endCall()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-black text-white hover:bg-rose-700"
           >
             <PhoneOff className="h-3.5 w-3.5" />
             إنهاء
           </button>
+          {keypadOpen && (
+            <div className="mt-1 w-full border-t border-slate-100 pt-2">
+              {dtmfSent && (
+                <div className="mb-2 text-center font-mono text-sm font-black tracking-widest text-slate-700">
+                  {dtmfSent}
+                </div>
+              )}
+              <div className="mx-auto grid max-w-[220px] grid-cols-3 gap-1.5" dir="ltr">
+                {["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => sendDtmf(d)}
+                    className="rounded-lg border border-slate-200 bg-white py-2 text-base font-black text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 active:bg-indigo-100"
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 

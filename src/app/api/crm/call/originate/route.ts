@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCallCenterAgentProfile } from "@/lib/call-center-agents";
 import { originateClickToCall } from "@/lib/asterisk-ami";
+import { readSession, isReadOnlyMonitor } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,12 +35,29 @@ function formatCrmPhoneForIax(rawPhone: string) {
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
 
+  // Per-route authorization on top of the middleware floor. Before this, ANY
+  // signed-in account — including a read-only campaign monitor — could POST a
+  // leadPhone and make the PBX dial it from the shared extension, with identity
+  // taken from forgeable x-* headers. Now a valid signed session is required,
+  // read-only monitors are blocked, and attribution comes from the session only.
+  const session = readSession(request);
+  if (!session?.u) {
+    return NextResponse.json({ ok: false, message: "unauthorized" }, { status: 401 });
+  }
+  if (isReadOnlyMonitor(session)) {
+    return NextResponse.json(
+      { ok: false, message: "وضع المتابعة فقط — مينفعش تبدأ مكالمات." },
+      { status: 403 },
+    );
+  }
+
   try {
     const body = (await request.json()) as OriginatePayload;
+    // Identity for attribution comes from the signed session, never client headers.
     const agentProfile = resolveCallCenterAgentProfile({
-      username: request.headers.get("x-ops-username"),
-      suiteCrmUserId: request.headers.get("x-suitecrm-user-id"),
-      extension: request.headers.get("x-agent-extension"),
+      username: session.u,
+      suiteCrmUserId: null,
+      extension: null,
     });
     const agentExtension = pbxDialPlan.extension;
     const leadPhone = String(body.leadPhone || "").trim();
@@ -76,12 +94,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log("Initiating IAX outbound CRM dial payload:", {
-      ...iaxDialPayload,
+    // Log metadata only — never the dialed number or the lead's name (PII in prod logs).
+    console.log("Initiating IAX outbound CRM dial:", {
+      extension: iaxDialPayload.extension,
+      protocol: iaxDialPayload.protocol,
       agentUsername: agentProfile.username,
-      suiteCrmUserId: agentProfile.suiteCrmUserId,
       leadId: body.leadId,
-      leadName,
       pbxHost: pbxDialPlan.server,
       amiPort: pbxDialPlan.amiPort,
     });

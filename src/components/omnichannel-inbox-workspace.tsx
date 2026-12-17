@@ -620,7 +620,7 @@ export function OmnichannelInboxWorkspace({
   // branding bar, no Groups tab/count, and groups excluded from what gets fetched
   // at all (not just hidden) — see the excludeGroups param on the inbox fetch below.
   // Dr. Nessren (dr.nessren) has exactly Hoda's page since 2026-11-19.
-  const isHudaLight = me?.username === "m_518" || me?.username === "dr.nessren";
+  const isHudaLight = me?.username === "m_518" || me?.username === "dr.nessren" || me?.username === "reem.youssif";
   // Read-only "campaign monitor" (e.g. Marketing following a campaign): may VIEW the
   // filtered pool inbox but every reply/action is hidden + blocked server-side.
   const [readOnly, setReadOnly] = useState(false);
@@ -876,7 +876,7 @@ export function OmnichannelInboxWorkspace({
     // Full-inbox oversight: the system admin, the CRM manager (m_518), and any
     // call-center MANAGER (by role or job title) see every conversation and get the
     // brand/agent filters + start-any-number chat.
-    const isManager = role === "admin" || role === "manager" || username === "m_518" || username === "dr.nessren" || title.includes("manager") || title.includes("مدير");
+    const isManager = role === "admin" || role === "manager" || username === "m_518" || username === "dr.nessren" || username === "reem.youssif" || title.includes("manager") || title.includes("مدير");
     const seeAll = !scopedAgentUsername && isManager;
     setMe({
       username: scopedAgentUsername || username,

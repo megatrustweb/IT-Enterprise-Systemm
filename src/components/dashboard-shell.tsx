@@ -108,7 +108,7 @@ const m2031AllowedPaths = [
 const m5000AllowedPaths = ["/dashboard/call-center-ksa", "/dashboard/agent-desk", "/dashboard/agent-crm", "/dashboard/agent"];
 const callCenterEgyOnlyUsernames = ["m_4058", "m_748"];
 const callCenterEgyAllowedPaths = ["/dashboard/call-center-egy", "/dashboard/agent-desk", "/dashboard/agent-crm"];
-const callCenterCrmManagerUsernames = ["m_518", "dr.nessren", "m_7003"];
+const callCenterCrmManagerUsernames = ["m_518", "dr.nessren", "m_7003", "reem.youssif"];
 // m_518 (CRM manager) and dr.nessren (Dr. Nessren, given exactly Hoda's pages on
 // 2026-11-19): CRM section only — full admin powers there, but deletes
 // require the admin delete password (enforced on the delete APIs).
@@ -1378,7 +1378,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   // header. Keyed to the username AND the page (the manager list also holds
   // m_7003, and their other pages keep the usual look).
   const isHudaMegaChatPage =
-    ((sessionUsername === "m_518" || sessionUsername === "dr.nessren") &&
+    ((sessionUsername === "m_518" || sessionUsername === "dr.nessren" || sessionUsername === "reem.youssif") &&
       pathname.startsWith("/dashboard/call-center/manager")) ||
     // Asmaa Ahmed (operations & specialists manager, 2026-11-24): her one page, the
     // customer archive, on the same MegaChat chrome.
