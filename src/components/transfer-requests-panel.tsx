@@ -27,7 +27,7 @@ export function TransferRequestsPanel() {
   useEffect(() => {
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
     const role = localStorage.getItem("user_role") || "";
-    setMe({ username, seeAll: role === "admin" || username === "m_518" || username === "dr.nessren" });
+    setMe({ username, seeAll: role === "admin" || username === "m_518" || username === "dr.nessren" || username === "reem.youssif" });
   }, []);
 
   const load = useCallback(async () => {

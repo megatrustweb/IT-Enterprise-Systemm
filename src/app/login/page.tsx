@@ -543,7 +543,8 @@ export default function LoginPage() {
         departmentName === "it" ||
         departmentName.includes("it department");
       // dr.nessren: Dr. Nessren, given exactly Hoda's (m_518) pages on 2026-11-19.
-      const isCallCenterCrmManager = normalizedUsername === "m_518" || normalizedUsername === "dr.nessren";
+      // reem.youssif: Reem Youssif (Business Development Manager), same pages as Nessren (2026-12-17).
+      const isCallCenterCrmManager = normalizedUsername === "m_518" || normalizedUsername === "dr.nessren" || normalizedUsername === "reem.youssif";
 
       localStorage.setItem("ops_matrix_auth", "true");
       if (isITStaff) {

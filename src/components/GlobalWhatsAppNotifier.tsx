@@ -189,7 +189,7 @@ export function GlobalWhatsAppNotifier() {
   useEffect(() => {
     const role = (localStorage.getItem("user_role") || "").toLowerCase();
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
-    const suppress = role === "admin" || username === "admin" || username === "m_518" || username === "dr.nessren" || username === "asmaa.ahmed";
+    const suppress = role === "admin" || username === "admin" || username === "m_518" || username === "dr.nessren" || username === "reem.youssif" || username === "asmaa.ahmed";
     isAdminRef.current = suppress;
     setIsAdminUser(suppress);
   }, []);

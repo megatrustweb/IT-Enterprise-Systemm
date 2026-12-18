@@ -227,7 +227,7 @@ const SHELL_FIXED_EXTENSION: ReadonlySet<string> = new Set(["m_2030", "m_2031", 
  * Accounts whose pages the shell itself fixes, with redirects (m5000AllowedPaths,
  * callCenterEgyAllowedPaths, the CRM-manager list): page changes saved here would not take effect.
  */
-const SHELL_FIXED_PAGES: ReadonlySet<string> = new Set(["m_5000", "m_4058", "m_748", "m_518", "dr.nessren", "m_7003"]);
+const SHELL_FIXED_PAGES: ReadonlySet<string> = new Set(["m_5000", "m_4058", "m_748", "m_518", "dr.nessren", "m_7003", "reem.youssif"]);
 
 /** This browser's memory of renames whose customer copies are still behind (the server asked for the same name again). */
 const NAME_REPAIR_KEY = "team_agents_name_repairs";

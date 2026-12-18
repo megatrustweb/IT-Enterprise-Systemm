@@ -87,7 +87,7 @@ export function canManageBirdieSales(session: SessionPayload | null): boolean {
   if (!session?.u) return false;
   if (isAdmin(session) || canManageCallCenter(session)) return true;
   const u = String(session.u).toLowerCase();
-  return u === "m_518" || u === "dr.nessren" || u === "m_7003";
+  return u === "m_518" || u === "dr.nessren" || u === "m_7003" || u === "reem.youssif";
 }
 
 /** Is this session a Birdie sales agent (so the counter applies to them)? */
