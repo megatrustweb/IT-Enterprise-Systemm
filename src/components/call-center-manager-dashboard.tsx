@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock, BadgeDollarSign,
   TrendingUp, Users, RefreshCw, Loader2, ExternalLink, Package,
-  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, BarChart3, Smartphone, Radar,
+  Pause, Play, Download, FileAudio, MessageCircle, Megaphone, BarChart3, Smartphone, Radar, ShieldCheck, Target,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { ManagerRecordings } from "@/components/manager-recordings";
+import { ModerationLinesManager } from "@/components/moderation-lines-manager";
+import { BirdieSalesTargetsManager } from "@/components/birdie-sales-targets-manager";
 import { CampaignsWorkspace } from "@/components/campaigns-workspace";
 import { CampaignDashboard } from "@/components/campaign-dashboard";
 import { CampaignDashboardRedesign } from "@/components/campaign-dashboard-redesign";
@@ -99,8 +101,10 @@ export function CallCenterManagerDashboard() {
   const [isHuda, setIsHuda] = useState(false);
   // Hoda herself (m_518): also Overview, Call recordings and the Odoo dashboard (2026-12-02).
   const [isHodaOnly, setIsHodaOnly] = useState(false);
+  // Reem Youssif + Dr. Nessren: also the Moderation WhatsApp Lines page.
+  const [isModManager, setIsModManager] = useState(false);
 
-  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo" | "landline" | "lines" | "live">("overview");
+  const [view, setView] = useState<"overview" | "recordings" | "whatsapp" | "campaigns" | "agents" | "megachat" | "odoo" | "landline" | "lines" | "live" | "modlines" | "targets">("overview");
   const [scope, setScope] = useState<Scope>("all");
   const [period, setPeriod] = useState<Period>("month");
   const [customFrom, setCustomFrom] = useState("");
@@ -121,6 +125,7 @@ export function CallCenterManagerDashboard() {
     const huda = signedInAs === "m_518" || signedInAs === "dr.nessren" || signedInAs === "reem.youssif";
     setIsHuda(huda);
     setIsHodaOnly(signedInAs === "m_518");
+    setIsModManager(signedInAs === "dr.nessren" || signedInAs === "reem.youssif");
     // She has no Overview tab at all, so land her on her own first tab instead of a
     // view with nothing to show for it.
     if (huda) setView("megachat");
@@ -700,9 +705,16 @@ export function CallCenterManagerDashboard() {
           { key: "agents", label: t("الإيجنتس", "Agents"), icon: Users },
           { key: "lines", label: t("الخطوط", "Lines"), icon: Smartphone },
           { key: "live", label: t("لايف داشبورد", "Live dashboard"), icon: Radar },
+          // Reem + Dr. Nessren: the sales-target tracker and the moderation lines page.
+          ...(isModManager
+            ? [
+                { key: "targets", label: t("تارجت المبيعات", "Sales targets"), icon: Target },
+                { key: "modlines", label: t("خطوط واتساب المودريشن", "Moderation WhatsApp Lines"), icon: ShieldCheck },
+              ]
+            : []),
         ]}
-        activeExtra={view === "megachat" || view === "campaigns" || view === "agents" || view === "lines" || view === "live" || view === "odoo" || (isHodaOnly && (view === "overview" || view === "recordings")) ? view : null}
-        onSelectExtra={(key) => setView(key === "megachat" || key === "campaigns" || key === "agents" || key === "lines" || key === "live" || key === "odoo" || (isHodaOnly && (key === "overview" || key === "recordings")) ? key : "whatsapp")}
+        activeExtra={view === "megachat" || view === "campaigns" || view === "agents" || view === "lines" || view === "live" || view === "odoo" || view === "targets" || view === "modlines" || (isHodaOnly && (view === "overview" || view === "recordings")) ? view : null}
+        onSelectExtra={(key) => setView(key === "megachat" || key === "campaigns" || key === "agents" || key === "lines" || key === "live" || key === "odoo" || key === "targets" || key === "modlines" || (isHodaOnly && (key === "overview" || key === "recordings")) ? key : "whatsapp")}
         extraContent={
           isHodaOnly && view === "overview" ? (
             // The classic Overview (calls, live board, product lines, leaderboard), light look.
@@ -759,6 +771,16 @@ export function CallCenterManagerDashboard() {
           ) : view === "live" ? (
             // Every message as it happens, in 3D. Its own night look in either page theme.
             <LiveDashboard />
+          ) : view === "targets" ? (
+            // The sales-target tracker (set targets, confirm installs, commissions).
+            <div className="mc-redesign min-h-full p-4" data-mc-theme="light" dir={isAr ? "rtl" : "ltr"}>
+              <BirdieSalesTargetsManager />
+            </div>
+          ) : view === "modlines" ? (
+            // Add / link the moderation lines and import their backups.
+            <div className="min-h-full p-3">
+              <ModerationLinesManager />
+            </div>
           ) : null
         }
       />
