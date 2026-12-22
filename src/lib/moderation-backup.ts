@@ -4,6 +4,7 @@ import { autoCatchOwner } from "@/lib/customer-owners-db";
 import { evolutionLine, evolutionLineAgents } from "@/lib/whatsapp-evolution-lines";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { normalizeCallCenterBrand, type CallCenterBrand } from "@/lib/call-center-workspaces";
+import type { MsgRow } from "@/lib/msgstore-reader";
 
 /**
  * Full-backup ingestion for a moderation line (the second backup method).
@@ -120,4 +121,30 @@ export async function ingestModerationBackup(line: string, rows: BackupRow[]): P
     if (owner) await autoCatchOwner(phone, owner, null, key).catch(() => null);
   }
   return { ok: true, stored, conversations: latest.size };
+}
+
+/**
+ * Ingest messages pulled straight out of a decrypted `.crypt15` (the in-app
+ * decryptor path), batched through the same quiet/idempotent loader above so a
+ * message lands once no matter which method brought it in.
+ */
+export async function ingestCrypt15Rows(line: string, rows: MsgRow[]): Promise<BackupIngestResult> {
+  const cfg = evolutionLine(lower(line));
+  if (!cfg?.moderation) return { ok: false, stored: 0, conversations: 0, error: "bad_line", message: "الخط ده مش من خطوط المودريشن" };
+  let stored = 0;
+  const phones = new Set<string>();
+  for (let i = 0; i < rows.length; i += BACKUP_BATCH_MAX) {
+    const batch = rows.slice(i, i + BACKUP_BATCH_MAX).map((m) => ({
+      phone: m.phone,
+      text: m.text,
+      fromMe: m.fromMe,
+      ts: m.ts,
+      wa_id: m.waId,
+    }));
+    const r = await ingestModerationBackup(line, batch);
+    if (!r.ok) return r;
+    stored += r.stored;
+    for (const b of batch) phones.add(b.phone);
+  }
+  return { ok: true, stored, conversations: phones.size };
 }

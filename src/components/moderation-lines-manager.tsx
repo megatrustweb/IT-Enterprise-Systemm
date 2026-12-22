@@ -248,8 +248,81 @@ export function ModerationLinesManager() {
 
 function BackupButton({ lineKey }: { lineKey: string }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const cryptRef = useRef<HTMLInputElement | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cryptOpen, setCryptOpen] = useState(false);
+  const [cryptFile, setCryptFile] = useState<File | null>(null);
+  const [cryptKey, setCryptKey] = useState("");
+
+  // Server-side .crypt15 import: upload the raw file in chunks (to beat the body
+  // cap), then finalize with the key — the server decrypts + parses + loads it.
+  const onCrypt15 = useCallback(async () => {
+    if (!cryptFile) {
+      setStatus("اختار ملف .crypt15 الأول");
+      return;
+    }
+    if (cryptKey.replace(/[^0-9a-fA-F]/g, "").length !== 64) {
+      setStatus("المفتاح لازم 64 خانة (hex)");
+      return;
+    }
+    setBusy(true);
+    try {
+      setStatus("بيبدأ الرفع…");
+      const initRes = await fetch("/api/whatsapp/moderation-lines/backup-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ line: lineKey, action: "init" }),
+      });
+      const init = (await initRes.json()) as { ok: boolean; uploadId?: string; message?: string };
+      if (!init.ok || !init.uploadId) {
+        setStatus(init.message || "فشل بدء الرفع");
+        setBusy(false);
+        return;
+      }
+      const uploadId = init.uploadId;
+      const buf = new Uint8Array(await cryptFile.arrayBuffer());
+      const CHUNK = 4 * 1024 * 1024; // 4 MB raw per request (base64 stays under the cap)
+      for (let off = 0; off < buf.length; off += CHUNK) {
+        const slice = buf.subarray(off, off + CHUNK);
+        let bin = "";
+        for (let i = 0; i < slice.length; i++) bin += String.fromCharCode(slice[i]);
+        const dataB64 = btoa(bin);
+        setStatus(`بيرفع ${Math.min(off + CHUNK, buf.length)} / ${buf.length} بايت…`);
+        const cRes = await fetch("/api/whatsapp/moderation-lines/backup-file", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "chunk", uploadId, dataB64 }),
+        });
+        const c = (await cRes.json()) as { ok: boolean; message?: string };
+        if (!c.ok) {
+          setStatus(c.message || "فشل رفع جزء من الملف");
+          setBusy(false);
+          return;
+        }
+      }
+      setStatus("بيفك التشفير ويحمّل الرسايل…");
+      const finRes = await fetch("/api/whatsapp/moderation-lines/backup-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ line: lineKey, action: "finalize", uploadId, key: cryptKey }),
+      });
+      const fin = (await finRes.json()) as { ok: boolean; stored?: number; conversations?: number; total?: number; message?: string };
+      if (!fin.ok) {
+        setStatus(fin.message || "فشل فك التشفير");
+        setBusy(false);
+        return;
+      }
+      setStatus(`تم — اتخزّن ${fin.stored ?? 0} رسالة على ${fin.conversations ?? 0} محادثة`);
+      setCryptOpen(false);
+      setCryptFile(null);
+      setCryptKey("");
+    } catch {
+      setStatus("فشل رفع ملف crypt15");
+    } finally {
+      setBusy(false);
+    }
+  }, [cryptFile, cryptKey, lineKey]);
 
   const onFile = useCallback(
     async (file: File) => {
@@ -316,15 +389,74 @@ function BackupButton({ lineKey }: { lineKey: string }) {
           e.target.value = "";
         }}
       />
+      <input
+        ref={cryptRef}
+        type="file"
+        accept=".crypt15"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            setCryptFile(f);
+            setStatus(null);
+          }
+          e.target.value = "";
+        }}
+      />
       <button
         type="button"
         disabled={busy}
         onClick={() => inputRef.current?.click()}
         className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-600 bg-slate-800/50 px-3 py-1.5 text-[11px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
       >
-        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+        {busy && !cryptOpen ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
         رفع باك أب كامل (.json)
       </button>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setCryptOpen((v) => !v);
+          setStatus(null);
+        }}
+        className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-600 bg-slate-800/50 px-3 py-1.5 text-[11px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+      >
+        <ShieldCheck className="h-3 w-3" />
+        رفع ملف ‎.crypt15‎ بالمفتاح
+      </button>
+
+      {cryptOpen && (
+        <div className="mt-1.5 space-y-1.5 rounded-lg border border-slate-700 bg-slate-900/60 p-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => cryptRef.current?.click()}
+            className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-slate-600 bg-slate-800/50 px-2 py-1.5 text-[10px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+          >
+            {cryptFile ? `✓ ${cryptFile.name}` : "اختار ملف .crypt15"}
+          </button>
+          <input
+            type="password"
+            dir="ltr"
+            value={cryptKey}
+            disabled={busy}
+            onChange={(e) => setCryptKey(e.target.value)}
+            placeholder="مفتاح الباك أب (64 خانة)"
+            className="w-full rounded-md border border-slate-600 bg-slate-800/50 px-2 py-1.5 text-center text-[10px] text-slate-200 placeholder:text-slate-500 focus:border-teal-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void onCrypt15()}
+            className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-teal-600 bg-teal-600/20 px-2 py-1.5 text-[10px] text-teal-300 transition hover:bg-teal-600/30 disabled:opacity-50"
+          >
+            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+            فك وتحميل
+          </button>
+        </div>
+      )}
+
       {status && <p className="mt-1 text-center text-[10px] text-slate-400">{status}</p>}
     </div>
   );
