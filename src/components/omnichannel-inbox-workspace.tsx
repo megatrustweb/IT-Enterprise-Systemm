@@ -377,7 +377,7 @@ function leadStatusOf(value: string | null | undefined) {
 
 type LocalNote = { id: string; body: string; at: string; author: string };
 
-type SessionUser = { username: string; displayName: string; seeAll: boolean; extension: string };
+type SessionUser = { username: string; displayName: string; seeAll: boolean; extension: string; jobTitle: string };
 
 type AgentOption = { username: string; display_name: string; brand: string | null };
 
@@ -876,7 +876,8 @@ export function OmnichannelInboxWorkspace({
     const username = (localStorage.getItem("ops_matrix_username") || "").toLowerCase();
     const displayName = localStorage.getItem("ops_matrix_display_name") || username;
     const role = localStorage.getItem("user_role") || "";
-    const title = (localStorage.getItem("ops_matrix_display_title") || "").toLowerCase();
+    const rawTitle = localStorage.getItem("ops_matrix_display_title") || "";
+    const title = rawTitle.toLowerCase();
     const extension =
       localStorage.getItem("ops_matrix_sip_extension") ||
       localStorage.getItem("ops_matrix_cloud_extension") ||
@@ -891,6 +892,7 @@ export function OmnichannelInboxWorkspace({
       displayName,
       seeAll,
       extension,
+      jobTitle: rawTitle,
     });
   }, [scopedAgentUsername]);
 
@@ -3314,7 +3316,9 @@ export function OmnichannelInboxWorkspace({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-black text-slate-800">{me?.displayName || ""}</p>
                 <p className="truncate text-[10px] font-semibold text-slate-400">
-                  {me?.username === "asmaa.ahmed"
+                  {me?.username === "reem.youssif" && me?.jobTitle
+                    ? me.jobTitle
+                    : me?.username === "asmaa.ahmed"
                     ? t("مديرة الأوبريشن والأخصائيات", "Operations & specialists manager")
                     : forceRedesign && readOnly
                     ? t("متابعة الحملات", "Campaign monitor")

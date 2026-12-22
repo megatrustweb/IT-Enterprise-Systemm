@@ -1085,12 +1085,19 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         return;
       }
 
-      setDisplayName(data.full_name || "MegaMatrix User");
+      // Reem Youssif asked to show the short Latin name ("Reem Youssif") in the
+      // header and the sidebar footer instead of her long Arabic full name. Keyed
+      // on her username so it changes for nobody else; both spots read this value.
+      const shortName =
+        data.username?.toLowerCase().trim() === "reem.youssif"
+          ? "Reem Youssif"
+          : data.full_name || "MegaMatrix User";
+      setDisplayName(shortName);
       setDisplayTitle(data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"));
       setAvatarUrl(
         (data as { avatar_url?: string | null }).avatar_url || null,
       );
-      localStorage.setItem("ops_matrix_display_name", data.full_name || "MegaMatrix User");
+      localStorage.setItem("ops_matrix_display_name", shortName);
       localStorage.setItem(
         "ops_matrix_display_title",
         data.job_title || (userRole === "it_staff" ? "IT Department" : "Employee"),
