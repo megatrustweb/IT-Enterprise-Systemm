@@ -52,6 +52,23 @@ export type EvolutionLine = {
    * hours late, so the 24-hour lock refused replies to customers still waiting.
    */
   free_reply?: boolean;
+  /**
+   * True for one of the moderation backup lines provisioned from the Moderation
+   * Lines page (reem.youssif / dr.nessren). Purely a marker so that page can list
+   * and group them; it changes no routing on its own — the line still routes by
+   * its own distribute_to like any other.
+   */
+  moderation?: boolean;
+  /**
+   * The line's own display mark, set when it is linked, so an agent reading a
+   * merged thread can tell at a glance which of her lines a message came in on.
+   * `label` is the short chip text, `color` an optional hex accent, `logo` an
+   * optional public /Logos path. Only the moderation lines set these today; every
+   * other line leaves them unset and renders exactly as before (see numberTag).
+   */
+  label?: string;
+  color?: string;
+  logo?: string;
 };
 
 const FILE = path.join(process.cwd(), ".data", "evolution-lines.json");
@@ -88,6 +105,10 @@ function load(): EvolutionLine[] {
             replies_only: Boolean(l.replies_only),
             unrestricted: Boolean(l.unrestricted),
             free_reply: Boolean(l.free_reply),
+            moderation: Boolean(l.moderation),
+            label: typeof l.label === "string" && l.label.trim() ? String(l.label).trim() : undefined,
+            color: typeof l.color === "string" && l.color.trim() ? String(l.color).trim() : undefined,
+            logo: typeof l.logo === "string" && l.logo.trim() ? String(l.logo).trim() : undefined,
           }))
       : [];
     cache = { at: Date.now(), mtime: stat.mtimeMs, lines };
@@ -109,6 +130,19 @@ export function evolutionLine(key: unknown): EvolutionLine | null {
 /** Every configured line key — what the QR page and the monitor iterate. */
 export function evolutionLineKeys(): string[] {
   return Array.from(new Set([...load(), ...FALLBACK].map((l) => l.key)));
+}
+
+/** The full path of the lines file — the moderation-lines writer takes the same lock. */
+export const EVOLUTION_LINES_FILE = FILE;
+
+/** Every line provisioned as a moderation backup line (moderation: true). */
+export function moderationLines(): EvolutionLine[] {
+  return load().filter((l) => l.moderation);
+}
+
+/** Drop the in-process cache so the next read reflects a line just written. */
+export function resetEvolutionLinesCache(): void {
+  cache = null;
 }
 
 /** The agents a line's new leads should go to, or null for "the brand's own". */

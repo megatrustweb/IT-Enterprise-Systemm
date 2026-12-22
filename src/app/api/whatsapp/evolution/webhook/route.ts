@@ -470,6 +470,88 @@ async function handleUpsert(instance: string, data: EvoMessage) {
 }
 
 /**
+ * A full-history batch (event MESSAGES_SET), delivered after a number with
+ * syncFullHistory links — the moderation backup lines. Stored QUIETLY: the whole
+ * point is to bring a number's existing conversations into the inbox, not to raise
+ * alerts, bump unread, open Odoo leads or re-run campaign attribution the way a live
+ * inbound does. Idempotent — insertWhatsAppMessage dedups by wa_message_id, so a
+ * re-sync (or overlapping batches) never doubles a message.
+ *
+ * Scoped to moderation lines on purpose: a batch on any other line is ignored rather
+ * than bulk-assigning a pile of strangers to an owner. Each stored thread is pinned
+ * to the line's own moderator (autoCatchOwner never overrides an existing owner), so
+ * the history lands in exactly her inbox, tied to this number.
+ */
+async function handleHistorySet(instance: string, items: EvoMessage[]): Promise<number> {
+  if (!items.length) return 0;
+  const line = evolutionLine(instance);
+  if (!line?.moderation) return 0;
+  const brand = (line.brand || normalizeCallCenterBrand(instance)) as string;
+  const owner = (evolutionLineAgents(instance) || [])[0] || null;
+
+  // Newest message per customer, so the conversation's last_message_at is the real
+  // tail of the thread rather than whichever history row happened to arrive last.
+  const latest = new Map<string, { body: string; at: string; outbound: boolean }>();
+  let stored = 0;
+
+  for (const data of items) {
+    const remoteJid = String(data.key?.remoteJid || "");
+    if (!remoteJid || remoteJid.includes("status@broadcast") || remoteJid.endsWith("@g.us")) continue;
+    // A @lid with no resolvable number cannot be joined to a customer — skip in bulk.
+    if (/@lid$/i.test(remoteJid)) continue;
+    const rawPhone = remoteJid.replace(/@s\.whatsapp\.net$/i, "");
+    const customerPhone = normalizeWhatsAppPhone(rawPhone) || rawPhone.replace(/\D/g, "");
+    if (!customerPhone) continue;
+
+    const outbound = Boolean(data.key?.fromMe);
+    const body = extractText(data.message).trim() || "(no text)";
+    const ts = data.messageTimestamp != null ? Number(data.messageTimestamp) * 1000 : NaN;
+    const messageIso = Number.isFinite(ts) && ts > 0 ? new Date(ts).toISOString() : new Date().toISOString();
+    const media = mediaDescriptorFor(data.message);
+
+    const result = await insertWhatsAppMessage({
+      customer_phone: customerPhone,
+      body,
+      direction: outbound ? "outbound" : "inbound",
+      status: outbound ? "sent" : "received",
+      wa_message_id: data.key?.id ?? null,
+      created_at: messageIso,
+      brand: brand as unknown as CallCenterBrand,
+      raw_payload: {
+        source: "evolution",
+        instance,
+        history: true,
+        pushName: data.pushName || null,
+        ...(data.messageTimestamp != null ? { messageTimestamp: data.messageTimestamp } : {}),
+        ...(media ? { media } : {}),
+      },
+    }).catch(() => null);
+    if (!result || (result as { duplicate?: boolean })?.duplicate) continue;
+    stored++;
+
+    const prev = latest.get(customerPhone);
+    if (!prev || prev.at < messageIso) latest.set(customerPhone, { body, at: messageIso, outbound });
+  }
+
+  // One quiet conversation upsert per customer (its newest message), then pin the
+  // thread to this line's moderator so it shows in her inbox.
+  for (const [customerPhone, tail] of latest) {
+    await upsertWhatsAppConversation({
+      customer_phone: customerPhone,
+      last_message: tail.body,
+      last_message_at: tail.at,
+      incrementUnread: false,
+      keepUnread: true,
+      isGroup: false,
+      direction: tail.outbound ? "outbound" : "inbound",
+      instance,
+    }).catch(() => null);
+    if (owner) await autoCatchOwner(customerPhone, owner, null, instance).catch(() => null);
+  }
+  return stored;
+}
+
+/**
  * Evolution posts events here (configured via /webhook/set/{instance}).
  *
  * Authenticated with EVOLUTION_WEBHOOK_TOKEN, sent as the `x-evolution-token`
@@ -533,6 +615,24 @@ export async function POST(request: NextRequest) {
         if (res?.ok) edited++;
       }
       return NextResponse.json({ ok: true, edited });
+    }
+
+    /**
+     * A full-history batch after a sync (moderation backup lines). The payload is
+     * either an array of messages or an object with a `messages` array, depending
+     * on the Evolution build — accept both.
+     */
+    if (event === "messages.set") {
+      const batch = Array.isArray(payload.data)
+        ? (payload.data as EvoMessage[])
+        : Array.isArray((payload.data as { messages?: EvoMessage[] } | null)?.messages)
+          ? ((payload.data as { messages: EvoMessage[] }).messages)
+          : [];
+      const stored = await handleHistorySet(instance, batch).catch((err) => {
+        console.warn("[Evolution webhook] history set failed:", err instanceof Error ? err.message : err);
+        return 0;
+      });
+      return NextResponse.json({ ok: true, historyStored: stored });
     }
 
     if (event && event !== "messages.upsert") {
