@@ -71,7 +71,7 @@ import {
 import { WhatsAppMessageMedia, type MessageMedia } from "@/components/whatsapp-message-media";
 import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { registerActiveWhatsAppThread } from "@/lib/whatsapp-active-thread";
-import { numberTag, realBrandForInstance } from "@/lib/whatsapp-number-tags";
+import { numberTag, realBrandForInstance, registerNumberTags } from "@/lib/whatsapp-number-tags";
 import { serviceWindow, formatRemaining, formatSince } from "@/lib/whatsapp-service-window";
 import { productsForBrand, findProduct } from "@/lib/product-catalog";
 import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
@@ -172,12 +172,19 @@ function NumberTagChip({
   const tag = numberTag(instance);
   if (!tag) return null;
   const isBrand = tag.tone === "brand";
+  // A line with its own colour mark (the moderation backup lines) draws in that
+  // colour; everything else keeps the brand/new palette exactly as before.
+  const colored = !onDark && tag.color && /^#[0-9a-fA-F]{6}$/.test(tag.color) ? tag.color : null;
+  const coloredStyle = colored ? { borderColor: colored, color: colored, backgroundColor: `${colored}1A` } : undefined;
   return (
     <span
       title={tag.title}
       dir="auto"
+      style={coloredStyle}
       className={`inline-flex shrink-0 items-center gap-1 rounded-full border font-bold ${
-        onDark
+        colored
+          ? ""
+          : onDark
           ? "border-white/40 bg-white/20 text-white"
           : isBrand
             ? "border-rose-200 bg-rose-50 text-rose-700"
@@ -191,11 +198,12 @@ function NumberTagChip({
           alt=""
           className={`rounded-full object-cover ${compact ? "h-3 w-3" : "h-3.5 w-3.5"}`}
         />
-      ) : isBrand ? (
-        // A brand with no logo file yet: its initial in a round badge.
+      ) : isBrand || colored ? (
+        // A brand/line with no logo file yet: its initial in a round badge.
         <span
+          style={colored ? { backgroundColor: colored, color: "#fff" } : undefined}
           className={`flex items-center justify-center rounded-full font-black ${
-            onDark ? "bg-white/30 text-white" : "bg-rose-600 text-white"
+            colored ? "" : onDark ? "bg-white/30 text-white" : "bg-rose-600 text-white"
           } ${compact ? "h-3 w-3 text-[7px]" : "h-3.5 w-3.5 text-[8px]"}`}
         >
           {tag.label.charAt(0)}
@@ -1417,6 +1425,9 @@ export function OmnichannelInboxWorkspace({
         key === lastListRef.current.key && text === lastListRef.current.text && openPhone === lastListRef.current.open;
       const json = JSON.parse(text);
       if (json.ok) {
+        // Pick up any runtime line marks (moderation backup lines) so their chips
+        // draw in their own colour. Static brand tags are unaffected.
+        if (json.lineTags) registerNumberTags(json.lineTags);
         // This always asks for page 0 (no offset) — the 12s poll and every other
         // caller of this function never paginate. Replacing the array outright
         // would therefore drop whatever "Load more" had appended beyond page 0,

@@ -37,6 +37,13 @@ export type NumberTag = {
    * call-center workspace, departments page).
    */
   logo?: string;
+  /**
+   * An explicit accent colour (hex) for the chip, used by lines whose mark is set
+   * at link time rather than hardcoded here — the moderation backup lines, where
+   * each of an agent's six lines gets its own colour so she can tell a merged
+   * thread apart. Static brand tags leave this unset and keep their palette.
+   */
+  color?: string;
 };
 
 /**
@@ -95,11 +102,31 @@ const TAGS: Readonly<Record<string, NumberTag>> = {
   },
 };
 
+/**
+ * Tags that are not hardcoded above because they are created at runtime — the
+ * moderation backup lines, whose label/colour are set when the line is linked.
+ * The server knows them (from .data/evolution-lines.json); the client hydrates
+ * this registry once from the inbox API (registerNumberTags) so the chip can draw
+ * them with no fs/env in this client-safe module. Static TAGS always win.
+ */
+let DYNAMIC_TAGS: Readonly<Record<string, NumberTag>> = {};
+
+/** Merge runtime line tags in (client: from the inbox API; server: optional). */
+export function registerNumberTags(map: Record<string, NumberTag> | null | undefined): void {
+  if (!map || typeof map !== "object") return;
+  const next: Record<string, NumberTag> = { ...DYNAMIC_TAGS };
+  for (const [k, v] of Object.entries(map)) {
+    const key = String(k ?? "").trim().toLowerCase();
+    if (key && v && typeof v === "object" && typeof v.label === "string") next[key] = v;
+  }
+  DYNAMIC_TAGS = next;
+}
+
 /** The tag for a line, or null when the line needs no calling out. */
 export function numberTag(instance: unknown): NumberTag | null {
   const key = String(instance ?? "").trim().toLowerCase();
   if (!key) return null;
-  return TAGS[key] ?? null;
+  return TAGS[key] ?? DYNAMIC_TAGS[key] ?? null;
 }
 
 /** Does this line carry a tag? Cheaper than numberTag when only the test matters. */

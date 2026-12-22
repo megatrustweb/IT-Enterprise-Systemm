@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Plus, QrCode, X, CheckCircle2, Smartphone, ShieldCheck } from "lucide-react";
+import { Loader2, RefreshCw, Plus, QrCode, X, CheckCircle2, Smartphone, ShieldCheck, Upload } from "lucide-react";
 
 /**
  * Moderation WhatsApp Lines (Reem Youssif / Dr. Nessren).
@@ -194,6 +194,8 @@ export function ModerationLinesManager() {
                       </p>
                     )}
 
+                    {slot.provisioned && <BackupButton lineKey={slot.key} />}
+
                     <div className="mt-2 flex items-center gap-2">
                       {!slot.provisioned ? (
                         <button
@@ -240,6 +242,90 @@ export function ModerationLinesManager() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+function BackupButton({ lineKey }: { lineKey: string }) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const onFile = useCallback(
+    async (file: File) => {
+      setBusy(true);
+      setStatus("بيقرأ الملف…");
+      try {
+        const text = await file.text();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          setStatus("الملف مش JSON صالح");
+          setBusy(false);
+          return;
+        }
+        const rows: unknown[] = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray((parsed as { messages?: unknown[] })?.messages)
+            ? (parsed as { messages: unknown[] }).messages
+            : [];
+        if (!rows.length) {
+          setStatus("مفيش رسايل في الملف");
+          setBusy(false);
+          return;
+        }
+        const CHUNK = 500;
+        let stored = 0;
+        for (let i = 0; i < rows.length; i += CHUNK) {
+          const batch = rows.slice(i, i + CHUNK);
+          setStatus(`بيرفع ${Math.min(i + CHUNK, rows.length)} / ${rows.length}…`);
+          const res = await fetch("/api/whatsapp/moderation-lines/backup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ line: lineKey, messages: batch }),
+          });
+          const data = (await res.json()) as { ok: boolean; stored?: number; message?: string };
+          if (!data.ok) {
+            setStatus(data.message || "فشل الرفع");
+            setBusy(false);
+            return;
+          }
+          stored += data.stored || 0;
+        }
+        setStatus(`تم — اتخزّن ${stored} رسالة`);
+      } catch {
+        setStatus("فشل الرفع");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [lineKey],
+  );
+
+  return (
+    <div className="mt-2">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void onFile(f);
+          e.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+        className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-600 bg-slate-800/50 px-3 py-1.5 text-[11px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+      >
+        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+        رفع باك أب كامل (.json)
+      </button>
+      {status && <p className="mt-1 text-center text-[10px] text-slate-400">{status}</p>}
     </div>
   );
 }

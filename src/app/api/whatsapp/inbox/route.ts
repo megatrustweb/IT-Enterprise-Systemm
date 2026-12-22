@@ -5,7 +5,8 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsappPhoneUtils";
 import { readSession, canReadSupport } from "@/lib/session";
 import { SUPPORT_INSTANCE, SUPPORT_TEAM } from "@/lib/whatsapp-support";
 import { locksEnabled } from "@/lib/whatsapp-locks-db";
-import { realBrandForInstance } from "@/lib/whatsapp-number-tags";
+import { realBrandForInstance, type NumberTag } from "@/lib/whatsapp-number-tags";
+import { moderationLines } from "@/lib/whatsapp-evolution-lines";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -684,7 +685,22 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, conversations, count: conversations.length, hasMore });
+    // Runtime line marks (the moderation backup lines) so the inbox chip can draw
+    // each line's own colour. Hardcoded brand tags live in whatsapp-number-tags and
+    // win there; these only cover the lines whose mark is set at link time.
+    const lineTags: Record<string, NumberTag> = {};
+    for (const l of moderationLines()) {
+      if (!l.label && !l.color) continue;
+      lineTags[l.key] = {
+        label: l.label || l.key,
+        title: l.label ? `خط مودريشن: ${l.label}` : l.key,
+        tone: "brand",
+        ...(l.color ? { color: l.color } : {}),
+        ...(l.logo ? { logo: l.logo } : {}),
+      };
+    }
+
+    return NextResponse.json({ ok: true, conversations, count: conversations.length, hasMore, lineTags });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load inbox";
     return NextResponse.json({ ok: false, error: message, conversations: [] }, { status: 500 });
