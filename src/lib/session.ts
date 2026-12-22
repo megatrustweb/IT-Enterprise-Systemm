@@ -164,6 +164,20 @@ export function canManageCallCenter(session: SessionPayload | null): boolean {
 }
 
 /**
+ * May this session open the Moderation WhatsApp Lines page (add the backup lines
+ * and link them)? Reem Youssif and Dr. Nessren run it; the system admin also
+ * qualifies. Deliberately narrow — this page provisions real WhatsApp numbers and
+ * pulls their history, so no broad call-centre-manager grant. Identity is the
+ * signed session only.
+ */
+export function canManageModerationLines(session: SessionPayload | null): boolean {
+  if (!session?.u) return false;
+  if (isAdmin(session)) return true;
+  const u = String(session.u).toLowerCase();
+  return u === "reem.youssif" || u === "dr.nessren";
+}
+
+/**
  * A read-only "campaign monitor" (e.g. Marketing following a campaign): may VIEW
  * the sales + moderation inbox but must NOT send, reply, or mutate anything. Send/
  * mutation routes call this to reject such callers.

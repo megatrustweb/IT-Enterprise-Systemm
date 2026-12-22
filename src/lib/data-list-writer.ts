@@ -156,6 +156,116 @@ function sameExceptList(before: unknown[], after: unknown, index: number, list: 
   return JSON.stringify(newEntry.distribute_to) === JSON.stringify(list);
 }
 
+export type AppendEntryResult = {
+  ok: boolean;
+  added?: boolean;
+  error?: "invalid_input" | "unreadable" | "unsafe_file" | "changed_on_disk" | "backup_failed" | "write_failed";
+  message?: string;
+};
+
+/**
+ * Append ONE new entry to a .data line list (evolution-lines.json), leaving every
+ * existing entry byte-for-byte unchanged. This is how a line is ADDED without any
+ * risk to the lines already configured: it refuses to touch an existing entry, and
+ * if the key is already present it changes nothing and reports `added: false`.
+ *
+ * Same guard rails as setListMembership — same lock, re-read inside it, layout kept,
+ * backup first, atomic temp+rename, aborts if the file changed on disk. The new
+ * entry must carry a `key` that is not already in the file.
+ */
+export function appendListEntry(opts: {
+  file: string;
+  backupName: string;
+  entry: Record<string, unknown>;
+}): Promise<AppendEntryResult> {
+  const entry = opts.entry;
+  const key = lower((entry as { key?: unknown })?.key);
+  if (!entry || typeof entry !== "object" || Array.isArray(entry) || !KEY_RE.test(key)) {
+    return Promise.resolve({ ok: false, error: "invalid_input", message: "invalid entry or line key" });
+  }
+  return withFileLock(opts.file, async (): Promise<AppendEntryResult> => {
+    let realFile: string;
+    let raw: string;
+    let before: Stats;
+    try {
+      realFile = await fs.realpath(opts.file);
+      before = await fs.stat(realFile);
+      raw = await fs.readFile(realFile, "utf8");
+    } catch {
+      return { ok: false, error: "unreadable", message: `${opts.backupName}: file missing or unreadable` };
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: "unreadable", message: `${opts.backupName}: file is not valid JSON` };
+    }
+    if (!Array.isArray(parsed)) {
+      return { ok: false, error: "unreadable", message: `${opts.backupName}: file is not a list` };
+    }
+    if (hasUnsafeNumber(parsed) || hasUnsafeNumber(entry)) {
+      return { ok: false, error: "unsafe_file", message: `${opts.backupName}: holds a number too large to rewrite safely` };
+    }
+
+    // Already there — change nothing (idempotent re-provision).
+    if (parsed.some((e) => e && typeof e === "object" && !Array.isArray(e) && lower((e as { key?: unknown }).key) === key)) {
+      return { ok: true, added: false };
+    }
+
+    const updated = [...parsed, entry];
+    const layout = detectLayout(raw);
+    const text = render(updated, layout);
+
+    let reparsed: unknown;
+    try {
+      reparsed = JSON.parse(text);
+    } catch {
+      return { ok: false, error: "write_failed", message: `${opts.backupName}: rewritten text did not parse` };
+    }
+    // The rewrite must be exactly the old list plus the one new entry at the end.
+    if (
+      !Array.isArray(reparsed) ||
+      reparsed.length !== parsed.length + 1 ||
+      JSON.stringify((reparsed as unknown[]).slice(0, parsed.length)) !== JSON.stringify(parsed) ||
+      JSON.stringify((reparsed as unknown[])[parsed.length]) !== JSON.stringify(entry)
+    ) {
+      return { ok: false, error: "write_failed", message: `${opts.backupName}: rewrite would change more than the appended entry` };
+    }
+
+    const backupsDir = path.join(path.dirname(opts.file), "backups");
+    if (!(await backupCurrent(realFile, backupsDir, opts.backupName))) {
+      return { ok: false, error: "backup_failed", message: `${opts.backupName}: could not write the backup copy, nothing changed` };
+    }
+
+    const tmp = `${realFile}.tmp-${process.pid}-${Date.now()}`;
+    try {
+      const handle = await fs.open(tmp, "wx", before.mode & 0o777);
+      try {
+        await handle.writeFile(text, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      try {
+        if (typeof process.getuid === "function" && process.getuid() === 0) await fs.chown(tmp, before.uid, before.gid);
+      } catch {
+        /* best effort */
+      }
+      const now = await fs.stat(realFile);
+      if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
+        await fs.unlink(tmp).catch(() => undefined);
+        return { ok: false, error: "changed_on_disk", message: `${opts.backupName} changed while it was being edited — try again` };
+      }
+      await fs.rename(tmp, realFile);
+    } catch {
+      await fs.unlink(tmp).catch(() => undefined);
+      return { ok: false, error: "write_failed", message: `${opts.backupName}: write failed, the file is unchanged` };
+    }
+    return { ok: true, added: true };
+  });
+}
+
 export function setListMembership(opts: {
   file: string;
   backupName: string;

@@ -205,6 +205,41 @@ export async function reconnectInstance(instance: string): Promise<boolean> {
   return res.ok;
 }
 
+/**
+ * Ask Evolution for the current QR image / pairing code for an instance that is
+ * waiting to link. Evolution hands back whatever code is live without opening a
+ * new socket, so this is safe to poll. Returns nulls when there is no code yet.
+ */
+export async function getInstanceQr(
+  instance: string,
+): Promise<{ ok: boolean; qr: string | null; pairingCode: string | null }> {
+  const res = await evoFetch(`/instance/connect/${instance}`);
+  const j = (res.json || {}) as {
+    base64?: string;
+    pairingCode?: string | null;
+    qrcode?: { base64?: string; pairingCode?: string };
+  };
+  const qr = j.base64 || j.qrcode?.base64 || null;
+  return {
+    ok: res.ok,
+    qr: qr && qr.startsWith("data:image/") ? qr : null,
+    pairingCode: j.pairingCode || j.qrcode?.pairingCode || null,
+  };
+}
+
+/** All Evolution instances in one call, as a map of name → connectionStatus/ownerJid. */
+export async function fetchAllInstanceStates(): Promise<Record<string, { status: string | null; ownerJid: string | null }>> {
+  const res = await evoFetch(`/instance/fetchInstances`);
+  const list = Array.isArray(res.json)
+    ? (res.json as Array<{ name?: string; connectionStatus?: string | null; ownerJid?: string | null }>)
+    : [];
+  const out: Record<string, { status: string | null; ownerJid: string | null }> = {};
+  for (const i of list) {
+    if (i?.name) out[i.name] = { status: i.connectionStatus ?? null, ownerJid: i.ownerJid ?? null };
+  }
+  return out;
+}
+
 export async function deleteInstance(instance: string): Promise<void> {
   await evoFetch(`/instance/logout/${instance}`, { method: "DELETE" }).catch(() => null);
   await evoFetch(`/instance/delete/${instance}`, { method: "DELETE" }).catch(() => null);
@@ -214,6 +249,26 @@ export async function createInstance(instance: string): Promise<boolean> {
   const res = await evoFetch(`/instance/create`, {
     method: "POST",
     body: JSON.stringify({ instanceName: instance, integration: "WHATSAPP-BAILEYS", qrcode: true }),
+  });
+  return res.ok || res.status === 403 || res.status === 409;
+}
+
+/**
+ * Create an instance that pulls the number's FULL WhatsApp history the moment it
+ * links (the moderation backup lines). `syncFullHistory` tells Baileys to request
+ * the whole on-device history after the QR scan; those messages arrive on the
+ * webhook as a MESSAGES_SET batch (subscribed in setInstanceWebhookWithHistory).
+ * Returns true when the instance exists (created now, or already there: 403/409).
+ */
+export async function createInstanceWithHistory(instance: string): Promise<boolean> {
+  const res = await evoFetch(`/instance/create`, {
+    method: "POST",
+    body: JSON.stringify({
+      instanceName: instance,
+      integration: "WHATSAPP-BAILEYS",
+      qrcode: true,
+      syncFullHistory: true,
+    }),
   });
   return res.ok || res.status === 403 || res.status === 409;
 }
@@ -243,6 +298,31 @@ export async function setInstanceWebhook(instance: string, url: string): Promise
         // without it leaves a number that looks connected and is silently
         // rejected on every message — and this runs on RECOVERY, so it would
         // have broken the line at the exact moment it came back.
+        headers: { "x-evolution-token": process.env.EVOLUTION_WEBHOOK_TOKEN || "" },
+      },
+    }),
+  });
+  return res.ok;
+}
+
+/**
+ * Like setInstanceWebhook, but also subscribes MESSAGES_SET — the batch of
+ * historical messages Baileys delivers after a full-history sync. Used for the
+ * moderation backup lines so the number's existing conversations land on the
+ * webhook the moment it links. (The handler that stores that batch is added
+ * with the history feature; subscribing it here is harmless until then — an
+ * unhandled event is simply acknowledged and ignored.)
+ */
+export async function setInstanceWebhookWithHistory(instance: string, url: string): Promise<boolean> {
+  const res = await evoFetch(`/webhook/set/${instance}`, {
+    method: "POST",
+    body: JSON.stringify({
+      webhook: {
+        enabled: true,
+        url,
+        webhookByEvents: false,
+        webhookBase64: false,
+        events: ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "MESSAGES_SET"],
         headers: { "x-evolution-token": process.env.EVOLUTION_WEBHOOK_TOKEN || "" },
       },
     }),

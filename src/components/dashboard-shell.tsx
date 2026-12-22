@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   LogOut,
   MessagesSquare,
+  Smartphone,
   Package,
   PhoneCall,
   Search,
@@ -170,6 +171,7 @@ const adminAllowedPaths = [
   "/dashboard/admin/whatsapp-onboarding",
   "/dashboard/admin/snapchat",
   "/dashboard/admin/messenger",
+  "/dashboard/moderation-lines",
 ];
 
 const extensionDirectoryGroups: ExtensionDirectoryGroup[] = [
@@ -492,6 +494,16 @@ const navItemsConfig: NavItem[] = [
     iconClass: "text-violet-300",
   },
   {
+    href: "/dashboard/moderation-lines",
+    labelKey: "agentNav",
+    descriptionKey: "agentDescription",
+    icon: Smartphone,
+    activeClass:
+      "border-teal-300/70 bg-teal-500/15 text-teal-100 shadow-[0_0_28px_rgba(45,212,191,0.3)]",
+    hoverClass: "hover:border-teal-300/50 hover:bg-teal-500/10 hover:text-teal-100",
+    iconClass: "text-teal-300",
+  },
+  {
     href: "/dashboard/support",
     labelKey: "supportNav",
     descriptionKey: "supportDescription",
@@ -626,7 +638,7 @@ const navGroupsConfig: NavGroup[] = [
     activePanelClass: "border-teal-400 bg-teal-200/85",
     badgeClass: "border-teal-200 bg-white text-teal-700",
     headerIconClass: "border-teal-200 bg-white text-teal-700",
-    itemHrefs: ["/dashboard/moderation", "/dashboard/birdie-support"],
+    itemHrefs: ["/dashboard/moderation", "/dashboard/moderation-lines", "/dashboard/birdie-support"],
   },
   {
     id: "call-center",
@@ -746,6 +758,10 @@ const navItemCopy: Record<
   "/dashboard/birdie-sales-targets": {
     ar: { title: "تارجت مبيعات بيردي", description: "تحديد التارجت وتأكيد التركيب ومتابعة العمولات" },
     en: { title: "Birdie Sales Targets", description: "Set targets, confirm installs, track commissions" },
+  },
+  "/dashboard/moderation-lines": {
+    ar: { title: "خطوط واتساب المودريشن", description: "تجهيز وربط خطوط المودريشن الجديدة مع الحماية" },
+    en: { title: "Moderation WhatsApp Lines", description: "Provision and link the new moderation lines with warm-up" },
   },
   "/dashboard/taskedin-migration": {
     ar: { title: "ترحيل Taskedin", description: "تدقيق وترحيل بيانات التشغيل القديمة" },
@@ -902,9 +918,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
       : effectiveUserRole === "it_staff"
         ? itStaffAllowedPaths
         : [];
+  // The Moderation WhatsApp Lines page is for Reem Youssif and Dr. Nessren only
+  // (the API gate, canManageModerationLines, is the same). It is not given to the
+  // other CRM managers (Hoda, m_7003), so it is added per-username here rather than
+  // to the shared manager list. The admin already has it via adminAllowedPaths.
+  const moderationLinesPaths =
+    sessionUsername === "reem.youssif" || sessionUsername === "dr.nessren" ? ["/dashboard/moderation-lines"] : [];
   // Merge hardcoded + DB paths (DB paths let newly-onboarded agents in).
   const currentAllowedPaths = Array.from(
-    new Set([...hardcodedAllowedPaths, ...(isAdminUser ? [] : dbAllowedPaths)]),
+    new Set([...hardcodedAllowedPaths, ...moderationLinesPaths, ...(isAdminUser ? [] : dbAllowedPaths)]),
   );
 
   useEffect(() => {
