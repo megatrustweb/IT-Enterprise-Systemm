@@ -777,8 +777,10 @@ export function CallCenterManagerDashboard() {
               <BirdieSalesTargetsManager />
             </div>
           ) : view === "modlines" ? (
-            // Add / link the moderation lines and import their backups.
-            <div className="min-h-full p-3">
+            // Add / link the moderation lines and import their backups. Forced to the
+            // light redesign palette (like Sales targets / Campaigns) so it never
+            // inherits the washed-out dark look.
+            <div className="mc-redesign min-h-full p-4" data-mc-theme="light" dir={isAr ? "rtl" : "ltr"}>
               <ModerationLinesManager />
             </div>
           ) : null

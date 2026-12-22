@@ -12,6 +12,11 @@ import { Loader2, RefreshCw, Plus, QrCode, X, CheckCircle2, Smartphone, ShieldCh
  * starts the Melsya-style warm-up. Everything is additive — the lines already given
  * to moderation are untouched; these are extra. All reads/writes go through
  * /api/whatsapp/moderation-lines (gated to the two managers).
+ *
+ * Theming follows whatsapp-lines-board.tsx: neutral (white/slate) + violet classes
+ * for chrome, which `.mc-redesign` remaps to the warm amber palette; semantic colours
+ * (emerald / amber / rose) only as light tints, dots and rings. The page is rendered
+ * inside `.mc-redesign[data-mc-theme="light"]`.
  */
 
 const SLOT_COLORS = ["#f59e0b", "#14b8a6", "#6366f1", "#ec4899", "#22c55e", "#0ea5e9"];
@@ -42,10 +47,10 @@ type LinkState = {
 };
 
 function stateBadge(slot: Slot): { text: string; cls: string } {
-  if (!slot.provisioned) return { text: "لم يُجهَّز", cls: "border-slate-600 bg-slate-700/40 text-slate-300" };
-  if (slot.connected) return { text: "متصل", cls: "border-emerald-500/60 bg-emerald-500/15 text-emerald-200" };
-  if (slot.state === "connecting") return { text: "بيربط…", cls: "border-amber-500/60 bg-amber-500/15 text-amber-200" };
-  return { text: "غير متصل", cls: "border-rose-500/60 bg-rose-500/15 text-rose-200" };
+  if (!slot.provisioned) return { text: "لم يُجهَّز", cls: "bg-slate-100 text-slate-600 ring-slate-200" };
+  if (slot.connected) return { text: "متصل", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" };
+  if (slot.state === "connecting") return { text: "بيربط…", cls: "bg-amber-50 text-amber-700 ring-amber-200" };
+  return { text: "غير متصل", cls: "bg-rose-50 text-rose-700 ring-rose-200" };
 }
 
 export function ModerationLinesManager() {
@@ -109,26 +114,26 @@ export function ModerationLinesManager() {
   const totalSlots = (board?.agents.length ?? 0) * (board?.slotsPerAgent ?? 0);
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-6xl px-4 py-6 text-slate-100">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div dir="rtl" className="mx-auto w-full max-w-6xl space-y-6 text-slate-800">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-medium text-white">خطوط واتساب المودريشن</h1>
-          <p className="mt-1 text-sm text-slate-300">
+          <h1 className="text-xl font-semibold text-slate-800">خطوط واتساب المودريشن</h1>
+          <p className="mt-1 text-sm text-slate-500">
             ٦ خطوط لكل إيجنت — تُجهَّز وتُربط بالتدريج. الخطوط الحالية للمودريشن متتشلش، دي إضافة فوقها.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-800/60 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-700"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 ring-violet-300 transition hover:bg-slate-50 focus:outline-none focus:ring-2"
         >
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw className="h-4 w-4 text-violet-600" />
           تحديث
         </button>
       </header>
 
       {board && (
-        <div className="mb-6 grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-3 gap-3">
           <Stat label="إجمالي الخطوط" value={String(totalSlots)} />
           <Stat label="مُجهَّزة" value={`${provisionedCount} / ${totalSlots}`} />
           <Stat label="متصلة" value={`${connectedCount} / ${totalSlots}`} />
@@ -136,34 +141,34 @@ export function ModerationLinesManager() {
       )}
 
       {board && !board.configured && (
-        <p className="mb-4 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+        <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-slate-700 ring-1 ring-amber-200">
           Evolution مش متظبط على السيرفر — التجهيز والربط مش هيشتغلوا لحد ما يتظبط.
         </p>
       )}
 
       {loading && (
-        <div className="flex items-center justify-center gap-2 py-16 text-slate-300">
+        <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin" />
           بيحمّل…
         </div>
       )}
 
       {error && !loading && (
-        <p className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
+        <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-slate-800 ring-1 ring-rose-200">{error}</p>
       )}
 
       {!loading && board && board.agents.length === 0 && (
-        <p className="rounded-lg border border-slate-600 bg-slate-800/40 px-4 py-6 text-center text-sm text-slate-300">
+        <p className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
           مفيش إيجنتس مودريشن متسجّلين لسه.
         </p>
       )}
 
       <div className="space-y-6">
         {board?.agents.map((agent) => (
-          <section key={agent.username} className="rounded-xl border border-slate-700 bg-slate-900/50 p-4">
+          <section key={agent.username} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-medium text-white">{agent.displayName}</h2>
-              <span className="text-xs text-slate-400">{agent.username}</span>
+              <h2 className="text-base font-semibold text-slate-800">{agent.displayName}</h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">{agent.username}</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {agent.slots.map((slot) => {
@@ -172,24 +177,24 @@ export function ModerationLinesManager() {
                 return (
                   <div
                     key={slot.key}
-                    className="rounded-lg border border-slate-700 bg-slate-800/50 p-3"
+                    className="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200"
                   >
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span
-                          className="inline-block h-3 w-3 rounded-full border border-white/20"
+                          className="inline-block h-3 w-3 rounded-full ring-1 ring-black/10"
                           style={{ background: slot.color || SLOT_COLORS[(slot.slot - 1) % SLOT_COLORS.length] }}
                         />
-                        <span className="text-sm text-slate-100">{slot.label || `خط ${slot.slot}`}</span>
+                        <span className="text-sm font-semibold text-slate-800">{slot.label || `خط ${slot.slot}`}</span>
                       </div>
-                      <span className={`rounded-full border px-2 py-[4px] text-[11px] ${badge.cls}`}>{badge.text}</span>
+                      <span className={`rounded-full px-2 py-[4px] text-[11px] font-semibold ring-1 ${badge.cls}`}>{badge.text}</span>
                     </div>
 
-                    {slot.number && <p className="mb-2 text-xs text-slate-300" dir="ltr">{slot.number}</p>}
+                    {slot.number && <p className="mb-2 text-xs text-slate-500" dir="ltr">{slot.number}</p>}
 
                     {slot.provisioned && slot.warmupDay > 0 && (
-                      <p className="mb-2 flex items-center gap-1 text-[11px] text-slate-400">
-                        <ShieldCheck className="h-3 w-3" />
+                      <p className="mb-2 flex items-center gap-1 text-[11px] text-slate-500">
+                        <ShieldCheck className="h-3 w-3 text-violet-600" />
                         حماية: يوم {slot.warmupDay} — حد اليوم {slot.warmupCap ?? "—"}
                       </p>
                     )}
@@ -202,13 +207,13 @@ export function ModerationLinesManager() {
                           type="button"
                           disabled={busy || !board.configured}
                           onClick={() => void provision(agent.username, slot.slot)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-indigo-500/60 bg-indigo-500/15 px-3 py-2 text-xs text-indigo-100 transition hover:bg-indigo-500/25 disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white ring-violet-300 transition hover:bg-violet-700 focus:outline-none focus:ring-2 disabled:opacity-50"
                         >
                           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                           تجهيز الخط
                         </button>
                       ) : slot.connected ? (
-                        <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                        <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           متصل وشغّال
                         </span>
@@ -217,7 +222,7 @@ export function ModerationLinesManager() {
                           type="button"
                           disabled={!board.configured}
                           onClick={() => setLinking({ key: slot.key, label: slot.label || `خط ${slot.slot}` })}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-teal-500/60 bg-teal-500/15 px-3 py-2 text-xs text-teal-100 transition hover:bg-teal-500/25 disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white ring-violet-300 transition hover:bg-violet-700 focus:outline-none focus:ring-2 disabled:opacity-50"
                         >
                           <QrCode className="h-3.5 w-3.5" />
                           ربط بالـ QR
@@ -407,9 +412,9 @@ function BackupButton({ lineKey }: { lineKey: string }) {
         type="button"
         disabled={busy}
         onClick={() => inputRef.current?.click()}
-        className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-600 bg-slate-800/50 px-3 py-1.5 text-[11px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+        className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 ring-violet-300 transition hover:bg-slate-50 focus:outline-none focus:ring-2 disabled:opacity-50"
       >
-        {busy && !cryptOpen ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+        {busy && !cryptOpen ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-violet-600" />}
         رفع باك أب كامل (.json)
       </button>
 
@@ -420,19 +425,19 @@ function BackupButton({ lineKey }: { lineKey: string }) {
           setCryptOpen((v) => !v);
           setStatus(null);
         }}
-        className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-600 bg-slate-800/50 px-3 py-1.5 text-[11px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+        className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 ring-violet-300 transition hover:bg-slate-50 focus:outline-none focus:ring-2 disabled:opacity-50"
       >
-        <ShieldCheck className="h-3 w-3" />
+        <ShieldCheck className="h-3 w-3 text-violet-600" />
         رفع ملف ‎.crypt15‎ بالمفتاح
       </button>
 
       {cryptOpen && (
-        <div className="mt-1.5 space-y-1.5 rounded-lg border border-slate-700 bg-slate-900/60 p-2">
+        <div className="mt-1.5 space-y-1.5 rounded-2xl bg-white p-2 ring-1 ring-slate-200">
           <button
             type="button"
             disabled={busy}
             onClick={() => cryptRef.current?.click()}
-            className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-slate-600 bg-slate-800/50 px-2 py-1.5 text-[10px] text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-semibold text-slate-700 ring-violet-300 transition hover:bg-slate-100 focus:outline-none focus:ring-2 disabled:opacity-50"
           >
             {cryptFile ? `✓ ${cryptFile.name}` : "اختار ملف .crypt15"}
           </button>
@@ -443,13 +448,13 @@ function BackupButton({ lineKey }: { lineKey: string }) {
             disabled={busy}
             onChange={(e) => setCryptKey(e.target.value)}
             placeholder="مفتاح الباك أب (64 خانة)"
-            className="w-full rounded-md border border-slate-600 bg-slate-800/50 px-2 py-1.5 text-center text-[10px] text-slate-200 placeholder:text-slate-500 focus:border-teal-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center text-[10px] text-slate-800 placeholder:text-slate-400 ring-violet-300 focus:outline-none focus:ring-2"
           />
           <button
             type="button"
             disabled={busy}
             onClick={() => void onCrypt15()}
-            className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-teal-600 bg-teal-600/20 px-2 py-1.5 text-[10px] text-teal-300 transition hover:bg-teal-600/30 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-violet-600 px-2 py-1.5 text-[10px] font-semibold text-white ring-violet-300 transition hover:bg-violet-700 focus:outline-none focus:ring-2 disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
             فك وتحميل
@@ -457,16 +462,16 @@ function BackupButton({ lineKey }: { lineKey: string }) {
         </div>
       )}
 
-      {status && <p className="mt-1 text-center text-[10px] text-slate-400">{status}</p>}
+      {status && <p className="mt-1 text-center text-[10px] text-slate-500">{status}</p>}
     </div>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-800/50 px-4 py-3 text-center">
-      <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-1 text-lg font-medium text-white">{value}</p>
+    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-center shadow-sm">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 text-lg font-semibold text-slate-800">{value}</p>
     </div>
   );
 }
@@ -505,39 +510,39 @@ function LinkDialog({ lineKey, label, onClose }: { lineKey: string; label: strin
   const connected = state?.phase === "connected";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" dir="rtl">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100">
+    <div className="mc-redesign fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" data-mc-theme="light" dir="rtl">
+      <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-5 text-slate-800 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-medium text-white">ربط {label}</h3>
-          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white">
+          <h3 className="text-base font-semibold text-slate-800">ربط {label}</h3>
+          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-slate-500 ring-violet-300 transition hover:bg-slate-100 focus:outline-none focus:ring-2">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {connected ? (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
-            <CheckCircle2 className="h-12 w-12 text-emerald-400" />
-            <p className="text-sm text-emerald-200">اتربط بنجاح — الحماية بدأت والباك أب بيتسحب.</p>
-            {state?.number && <p className="text-xs text-slate-300" dir="ltr">{state.number}</p>}
+            <CheckCircle2 className="h-12 w-12 text-emerald-500" />
+            <p className="text-sm font-semibold text-emerald-700">اتربط بنجاح — الحماية بدأت والباك أب بيتسحب.</p>
+            {state?.number && <p className="text-xs text-slate-500" dir="ltr">{state.number}</p>}
           </div>
         ) : error ? (
-          <p className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-4 py-3 text-center text-sm text-rose-200">{error}</p>
+          <p className="rounded-2xl bg-rose-50 px-4 py-3 text-center text-sm text-slate-800 ring-1 ring-rose-200">{error}</p>
         ) : state?.qr ? (
           <div className="flex flex-col items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={state.qr} alt="QR" className="h-56 w-56 rounded-lg bg-white p-2" />
-            <p className="flex items-center gap-1 text-xs text-slate-300">
-              <Smartphone className="h-3.5 w-3.5" />
+            <img src={state.qr} alt="QR" className="h-56 w-56 rounded-2xl bg-white p-2 ring-1 ring-slate-200" />
+            <p className="flex items-center gap-1 text-xs text-slate-600">
+              <Smartphone className="h-3.5 w-3.5 text-violet-600" />
               من موبايل الخط: واتساب ← الأجهزة المرتبطة ← ربط جهاز، وامسحي الكود.
             </p>
             {state.pairingCode && (
-              <p className="text-xs text-slate-400">
-                أو كود الربط: <span dir="ltr" className="font-medium text-slate-100">{state.pairingCode}</span>
+              <p className="text-xs text-slate-500">
+                أو كود الربط: <span dir="ltr" className="font-semibold text-slate-800">{state.pairingCode}</span>
               </p>
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-2 py-10 text-slate-300">
+          <div className="flex items-center justify-center gap-2 py-10 text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin" />
             بيجهّز الكود…
           </div>
@@ -547,7 +552,7 @@ function LinkDialog({ lineKey, label, onClose }: { lineKey: string; label: strin
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-600 bg-slate-800 px-5 py-2 text-sm text-slate-200 transition hover:bg-slate-700"
+            className="rounded-xl bg-violet-600 px-5 py-2 text-sm font-semibold text-white ring-violet-300 transition hover:bg-violet-700 focus:outline-none focus:ring-2"
           >
             {connected ? "تمام" : "إغلاق"}
           </button>
